@@ -54,7 +54,10 @@ function conciseFailureMessage(error) {
 
 function classifyRuntimeUpdateFailure(error) {
   const message = conciseFailureMessage(error);
-  const normalized = message.toLowerCase();
+  const normalized = String(error?.message || error || "").toLowerCase();
+  if (normalized.includes("github") && /rate limit|too many requests|\b429\b/.test(normalized)) {
+    return { code: "UPDATE_GITHUB_RATE_LIMIT", category: "GitHub rate limit reached", retryable: true, message, recovery: "GitHub temporarily limited release requests. Try again later." };
+  }
   // camoufox-python.cjs: no usable Python, and uv could not download one.
   if (/camoufox_python_missing/.test(normalized)) {
     return { code: "UPDATE_PYTHON_MISSING", category: "Python is missing", retryable: true, message, recovery: "Install Python 3.13 from python.org (on Windows, not the Microsoft Store version), then retry." };

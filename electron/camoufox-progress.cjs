@@ -1,9 +1,11 @@
 // Observe Camoufox's download callback without replacing its release selection,
 // checksum checks, extraction, or activation. Older packages keep working with
 // indeterminate progress if they do not expose the callback.
-const CAMOUFOX_FETCH_PROGRESS_SCRIPT = String.raw`
+const releaseFallback = require("node:fs").readFileSync(require("node:path").join(__dirname, "camoufox-release-fallback.py"), "utf8");
+const CAMOUFOX_FETCH_PROGRESS_SCRIPT = releaseFallback + String.raw`
 import inspect, json, runpy, sys, time
 import camoufox.pkgman as pkgman
+enable_release_fallback(pkgman)
 original = pkgman.webdl
 def emit(**data):
     print("NBC_CAMOUFOX_PROGRESS " + json.dumps(data), file=sys.stderr, flush=True)

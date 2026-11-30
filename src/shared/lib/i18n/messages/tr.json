@@ -1,4 +1,9 @@
 {
+  "Could not update %1": "%1 güncellenemedi",
+  "GitHub rate limit reached": "GitHub istek sınırına ulaşıldı",
+  "GitHub temporarily limited release requests. Try again later.": "GitHub sürüm bilgisi isteklerini geçici olarak sınırlandırdı. Daha sonra tekrar deneyin.",
+  "Some browser toolsets need attention. Completed installations were kept.": "Bazı tarayıcılar yüklenemedi. Tamamlanan kurulumlar korundu.",
+  "The browser toolset updates could not be installed.": "Tarayıcı güncellemeleri yüklenemedi.",
   " Development builds do not send error reports.": " Geliştirme yapıları hata raporlarını göndermez.",
   " It retries automatically while this device is awake.": " Bu cihaz uyanırken otomatik olarak geri çekilir.",
   " NVIDIA is included with your Nextbrowser account.": " NVIDIA sizinle birlikte dahil Nextbrowser Hesap için.",

@@ -36,6 +36,11 @@ test("unrelated output and malformed or unbounded data do not become progress", 
 });
 
 const python = [process.env.PYTHON_BIN, "python3", "python"].filter(Boolean).find((file) => spawnSync(file, ["--version"], { windowsHide: true }).status === 0);
+test("paired release metadata falls back only on throttling and retains the manifest and digests", { skip: !python }, () => {
+  const file = path.join(__dirname, "..", "scripts", "test-camoufox-release-fallback.py");
+  const result = spawnSync(python, ["-B", file], { encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+});
 for (const callback of [true, false]) test(`actual Python bridge preserves the fetch command (${callback ? "download callback" : "older package fallback"})`, { skip: !python }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "nextbrowser-camoufox-progress-"));
   try {

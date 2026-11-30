@@ -1,4 +1,9 @@
 {
+  "Could not update %1": "%1 konnte nicht aktualisiert werden",
+  "GitHub rate limit reached": "GitHub-Anfragelimit erreicht",
+  "GitHub temporarily limited release requests. Try again later.": "GitHub begrenzt vorübergehend die Anfragen für Releases. Versuche es später erneut.",
+  "Some browser toolsets need attention. Completed installations were kept.": "Einige Browser konnten nicht installiert werden. Erfolgreiche Installationen bleiben erhalten.",
+  "The browser toolset updates could not be installed.": "Die Browserupdates konnten nicht installiert werden.",
   " Development builds do not send error reports.": " Entwicklungs-Baute senden keine Fehlerberichte.",
   " It retries automatically while this device is awake.": " Es geht automatisch zurück, während dieses Gerät aufwacht.",
   " NVIDIA is included with your Nextbrowser account.": " NVIDIA ist mit Ihrem Nextbrowser-Konto integriert.",

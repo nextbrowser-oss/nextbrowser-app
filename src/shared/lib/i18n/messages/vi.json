@@ -1,4 +1,9 @@
 {
+  "Could not update %1": "Không thể cập nhật %1",
+  "GitHub rate limit reached": "Đã đạt giới hạn yêu cầu của GitHub",
+  "GitHub temporarily limited release requests. Try again later.": "GitHub đang tạm giới hạn yêu cầu về bản phát hành. Vui lòng thử lại sau.",
+  "Some browser toolsets need attention. Completed installations were kept.": "Không thể cài đặt một số trình duyệt. Các trình duyệt đã cài đặt thành công vẫn được giữ lại.",
+  "The browser toolset updates could not be installed.": "Không thể cài đặt bản cập nhật trình duyệt.",
   " Development builds do not send error reports.": " Các xây dựng phát triển không gửi báo cáo lỗi.",
   " It retries automatically while this device is awake.": " Nó tự động rút lại trong khi thiết bị này thức dậy.",
   " NVIDIA is included with your Nextbrowser account.": " NVIDIA được bao gồm với tài khoản Nextbrowser của bạn.",

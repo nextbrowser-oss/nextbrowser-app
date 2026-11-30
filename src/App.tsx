@@ -195,6 +195,7 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
   const partial = status.status === "partial";
   const needsAttention = failed || partial;
   const errors = status.errors ?? [];
+  const progressItems = status.items?.filter(item => !errors.some(error => error.runtime === item.runtime));
   const retryRuntimes = status.runtimes ?? [];
   // A failure with no per-runtime detail (for example the initial update check
   // could not reach the network) still needs an actionable retry.
@@ -208,7 +209,7 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
       )}
       <div className="runtime-update-progress-copy">
         <strong>{installing ? translate("Setting up %1", status.currentName ?? "browsers") : status.status === "cancelled" ? translate("Browser setup stopped") : failed ? translate("Browser setup failed") : partial ? translate("Some browsers need attention") : translate("Browsers ready")}</strong>
-        <span className="muted small">{status.message}</span>
+        <span className="muted small">{status.message && translate(status.message)}</span>
         {installing && <>
           {status.percent !== undefined && <span className="small">{status.percent}{translate("% downloaded")}</span>}
           <button className="mini" disabled={status.cancelRequested} onClick={() => onCancel()}>{status.cancelRequested ? translate("Stopping…") : status.items?.length ? translate("Stop all installations") : status.canCancel ? translate("Cancel update") : translate("Stop after this component")}</button>
@@ -218,12 +219,12 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
             {errors.map((error) => (
               <section className="runtime-update-error" key={error.runtime}>
                 <div className="runtime-update-error-heading">
-                  <span>{error.name} {translate("couldn’t update")}</span>
-                  {error.code && <Tooltip content={error.code}><span className="runtime-update-error-code">{error.category ?? translate("Update could not finish")}</span></Tooltip>}
+                  <span>{translate("Could not update %1", error.name)}</span>
+                  {error.code && <Tooltip content={error.code}><span className="runtime-update-error-code">{translate(error.category ?? "Update could not finish")}</span></Tooltip>}
                 </div>
                 {/* The next step is what the user needs first; the raw message is
                     supporting detail, not the headline. */}
-                <p className="runtime-update-recovery">{error.recovery ?? translate("Keep Nextbrowser open, then try again.")}</p>
+                <p className="runtime-update-recovery">{translate(error.recovery ?? "Keep Nextbrowser open, then try again.")}</p>
                 <p className="muted small runtime-update-detail">{error.message}</p>
                 <div className="row runtime-update-error-actions">
                   {error.retryable !== false && <button className="secondary small" onClick={() => onRetry([error.runtime])}>{translate("Retry")} {error.name}</button>}
@@ -238,7 +239,7 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
             <button className="secondary small" onClick={() => onRetry(retryRuntimes)}>{translate("Retry")}</button>
           </div>
         )}
-        {needsAttention && <p className="runtime-update-requirements">{translate("Before retrying: keep Nextbrowser open, use a stable connection, make sure there is free disk space, and close any running browser toolset.")}</p>}
+        {needsAttention && !errors.some(error => error.recovery) && <p className="runtime-update-requirements">{translate("Before retrying: keep Nextbrowser open, use a stable connection, make sure there is free disk space, and close any running browser toolset.")}</p>}
       </div>
       {/* Hiding never cancels: the update keeps running behind a top-bar chip. */}
       <Tooltip content={installing ? translate("Hide — the update keeps running") : translate("Dismiss")}><button
@@ -248,7 +249,8 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
       >
         <Icon name="xmark" size={12} />
       </button></Tooltip>
-      {!!status.items?.length && <div className="runtime-install-items">{status.items.map((item) => <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} />)}</div>}
+      {!!progressItems?.length && <div className="runtime-install-items">{progressItems.map(item =>
+        <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} />)}</div>}
       {installing && !status.items?.length && <InstallationProgress label={translate("Updating %1", status.currentName ?? "browser toolsets")} percent={status.percent} />}
     </div>
   );

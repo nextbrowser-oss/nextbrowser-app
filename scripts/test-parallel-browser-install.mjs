@@ -14,7 +14,7 @@ let browser;
 let page;
 const errors = [];
 async function setup() {
-  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", (route) => route.request().url().startsWith(url) || route.request().url().startsWith("data:") ? route.continue() : route.abort());
@@ -69,6 +69,7 @@ async function setup() {
   await page.addInitScript(() => {
     const listeners = new Map();
     localStorage.setItem("nextbrowser.theme", "light");
+    localStorage.setItem("nextbrowser.interfaceLanguage", "en");
     window.__runtimeEmit = (name, payload) => { for (const listener of listeners.get(name) || []) listener(payload); };
     window.nextbrowser = {
       invoke: (command, args = {}) => window.__runtimeInvoke(command, args),
@@ -135,6 +136,19 @@ try {
   test.controls.get("clawbrowser").resolve(); test.controls.get("camoufox").resolve();
   await test.modal.getByText("0.5.9 · Up to date", { exact: true }).waitFor();
   assert.equal(await test.modal.getByRole("button", { name: "Download all", exact: true }).isDisabled(), true);
+  await page.close();
+  test = await setup();
+  await test.install("Camoufox");
+  await page.evaluate(async () => {
+    const { selectInterfaceLanguage } = await import("/src/lib/interfaceLanguage.ts");
+    await selectInterfaceLanguage("ru");
+  });
+  test.controls.get("camoufox").reject(new Error("403 Client Error: rate limit exceeded for url: https://api.github.com/repos/daijro/camoufox/releases/tags/v158.0.1-beta.41"));
+  const failure = page.locator(".runtime-update-progress-card.needs-attention").first();
+  await failure.getByText("Достигнут лимит запросов GitHub", { exact: true }).waitFor();
+  await failure.getByText("Не удалось обновить Camoufox", { exact: true }).waitFor();
+  assert.equal(await failure.getByText("GitHub временно ограничил запросы к релизам. Повторите попытку позже.", { exact: true }).count(), 1);
+  assert.doesNotMatch(await failure.innerText(), /диск|disk space|need attention|could not finish/i);
   assert.deepEqual(errors, []);
   console.log("Parallel installation journey passed: individual installs overlap, Download all, independent progress, retry during another download, per-browser cancellation, installed-browser skip and narrow layout.");
 } catch (error) {

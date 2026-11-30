@@ -1,4 +1,9 @@
 {
+  "Could not update %1": "无法更新 %1",
+  "GitHub rate limit reached": "已达到 GitHub 请求上限",
+  "GitHub temporarily limited release requests. Try again later.": "GitHub 暂时限制了对发布信息的请求。请稍后重试。",
+  "Some browser toolsets need attention. Completed installations were kept.": "部分浏览器安装失败。已成功安装的浏览器仍可使用。",
+  "The browser toolset updates could not be installed.": "无法安装浏览器更新。",
   " Development builds do not send error reports.": " 开发构件不会发送错误报告。",
   " It retries automatically while this device is awake.": " 它在该设备醒来时自动退出。",
   " NVIDIA is included with your Nextbrowser account.": " NVIDIA 已与您的 Nextbrowser 帐户包含。",
