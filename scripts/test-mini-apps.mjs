@@ -22,6 +22,10 @@ async function start() {
   delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({ args: [root, '--user-data-dir=' + path.join(profile, 'app')], executablePath: createRequire(import.meta.url)('electron'), env });
   page = await app.firstWindow();
+  // The assertions use English control names, independently of the host's keyboard layout.
+  await page.addInitScript(() => {
+    if (location.protocol === 'file:') localStorage.setItem('nextbrowser.interfaceLanguage', 'en');
+  });
   const url = new URL('dist/index.html', new URL('../', import.meta.url));
   url.searchParams.set('preview', 'main');
   await page.goto(url.href);
