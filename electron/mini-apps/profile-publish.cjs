@@ -249,6 +249,7 @@ function createProfilePublisher({ endpointFor, tmpRoot = path.join(os.tmpdir(), 
   const touch = (job, patch) => { Object.assign(job, patch, { updatedAt: now() }); };
   async function run(job, input) {
     const dir = path.join(tmpRoot, job.id);
+    let outcome;
     try {
       if (job.cancelled) throw new Stop('cancelled', 'Cancelled.');
       touch(job, { state: 'running', step: 'Downloading the video' });
@@ -264,17 +265,23 @@ function createProfilePublisher({ endpointFor, tmpRoot = path.join(os.tmpdir(), 
         final: async () => { if (job.cancelled) throw new Stop('cancelled', 'Cancelled.'); if (dryRun) throw new Stop('dry', 'Ready to post. Test mode stopped before the final click.'); },
       };
       const result = await PLATFORMS[job.platform].flow(job.page, { file, title: input.title, caption: input.caption, description: input.caption }, ctx);
-      touch(job, { state: 'done', step: 'Posted', url: result?.url ?? null });
+      outcome = { state: 'done', step: 'Posted', url: result?.url ?? null };
       await job.page.close().catch(() => {});
       job.page = null;
     } catch (error) {
       const kind = job.cancelled ? 'cancelled' : error instanceof Stop ? error.kind : 'failed';
-      touch(job, { state: kind === 'dry' ? 'ready' : kind, error: kind === 'cancelled' ? 'Cancelled.' : String(error.message || 'Publishing failed.').slice(0, 300) });
+      outcome = { state: kind === 'dry' ? 'ready' : kind, error: kind === 'cancelled' ? 'Cancelled.' : String(error.message || 'Publishing failed.').slice(0, 300) };
       if (kind === 'signin') await job.page?.navigate(PLATFORMS[job.platform].signIn).catch(() => {});
       // The tab stays open on failure so the person can see what the site showed.
       if (job.page) { await job.page.front(); job.page.detach(); job.page = null; }
     } finally {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      try {
+        await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      } catch {
+        const warning = 'The temporary video folder could not be removed.';
+        outcome.error = outcome.error ? outcome.error + ' ' + warning : warning;
+      }
+      touch(job, outcome);
     }
   }
   function publish({ owner, profile, platform, contentId, title, caption, download, endpoint }) {
