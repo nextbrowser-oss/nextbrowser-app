@@ -50,6 +50,8 @@ jobs:
         run: npm run test:critical
       - run: npm test
       - name: Build Windows installer
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
         run: npm run dist:win
       - name: Verify production Settings blur
         run: node node_modules/electron/cli.js scripts/test-settings-blur.cjs

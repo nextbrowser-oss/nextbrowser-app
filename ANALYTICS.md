@@ -6,6 +6,26 @@ The desktop app identifies events with `event_source=nextbrowser_desktop` and
 `app_surface=desktop`, so app traffic can be separated from website traffic in
 reports and explorations.
 
+## Which Builds Report
+
+Only builds made by the release workflows report to `G-MDQWQ9LRCN`. The
+`release.yml`, `build-installers.yml` and `package-macos.yml` build steps set
+`NEXTBROWSER_ANALYTICS=1`, and Vite bakes it into the app as
+`__ANALYTICS_ENABLED__`.
+
+The app sends nothing in these cases:
+
+- `npm run dev` (the Vite dev server), even when the flag is set;
+- local `npm run build`, `npm run pack` and `npm run dist:*` without the flag;
+- CI test builds in `ci.yml`.
+
+Each of these builds starts with a fresh app instance id, so before this rule
+every local or CI build showed up in GA4 as a new user.
+
+To check events from a local build, point it at a separate GA4 stream with
+`VITE_GA4_MEASUREMENT_ID=G-XXXXXXX`. An explicit value is used by any build,
+and an empty value turns analytics off.
+
 ## Collection Rules
 
 - Every event includes `session_id`, `session_number`, `engagement_time_msec`,

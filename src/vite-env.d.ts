@@ -12,6 +12,7 @@ declare global {
   }
 
   const __APP_VERSION__: string;
+  const __ANALYTICS_ENABLED__: boolean;
 
   namespace JSX {
     interface IntrinsicElements {
