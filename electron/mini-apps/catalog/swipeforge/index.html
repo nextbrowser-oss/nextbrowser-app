@@ -154,6 +154,18 @@ main{height:100%;overflow:auto;min-width:0}
 .publish-status li[data-state=sent] small{color:var(--ok)}
 .publish-status li[data-state=failed] small{color:var(--danger)}
 .menu .opt.account{grid-template-columns:32px minmax(0,1fr) 16px}
+.menu .note.group{margin-top:4px;padding-top:10px;border-top:1px solid var(--menu-line)}
+.menu .opt small .change{color:var(--mint);font-weight:600;cursor:pointer;border-radius:4px}
+.menu .opt small .change:hover{text-decoration:underline}
+.caption-field{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted)}
+.caption-field textarea{width:100%;resize:vertical;min-height:76px;max-height:220px;padding:9px 11px;border:1px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font:inherit;font-size:13px;font-weight:400;line-height:1.45;transition:border-color .16s ease,box-shadow .2s ease}
+.caption-field textarea:hover{border-color:color-mix(in srgb,var(--line),var(--ink) 22%)}
+.caption-field textarea:focus-visible{outline:none;border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.publish-status li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;column-gap:9px;row-gap:1px;align-items:center}
+.publish-status li .badge{grid-row:1/3}
+.publish-status li .ellipsis{min-width:0;font-weight:500}
+.publish-status li small{grid-column:2;grid-row:2;margin:0;line-height:1.35;overflow-wrap:anywhere}
+.publish-status li .tiny{grid-column:3;grid-row:1/3;padding:4px 10px;font-size:11px;border-radius:8px;border:1px solid var(--line)}
 .menu .opt.account .badge{width:32px;height:32px;border-radius:9px;font-size:11px}
 .menu .more{display:flex;align-items:center;gap:8px;margin-top:4px;padding:9px 12px;border-top:1px solid var(--menu-line);color:var(--muted);font-size:12px;cursor:pointer;border-radius:0 0 10px 10px}
 .menu .more:hover{color:var(--ink);background:var(--hover)}
@@ -317,6 +329,7 @@ body[data-view=tile] #tile{display:flex;align-items:center;gap:8px;width:100vw;h
     <div class="row"><h2 class="grow" id="viewer-title"></h2><button type="button" class="ghost" id="viewer-close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
     <p class="muted small" id="viewer-meta"></p>
     <p class="viewer-text" id="viewer-text"></p>
+    <label class="caption-field" id="publish-caption-field" hidden><span>Caption for browser uploads</span><textarea id="publish-caption" rows="4" maxlength="5000" placeholder="What viewers read under the video"></textarea></label>
     <ul class="publish-status" id="publish-status" aria-live="polite"></ul>
     <div class="viewer-actions"><div class="split" id="viewer-publish"><button class="primary" type="button" id="publish-go"><svg class="icon"><use href="#i-send"/></svg><span id="publish-label">Publish</span></button><button class="primary split-arrow" type="button" id="publish-to" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose where to publish"><svg class="icon"><use href="#i-chev"/></svg></button></div><button type="button" id="viewer-open"><svg class="icon"><use href="#i-open"/></svg>Open in SwipeForge</button><button type="button" id="viewer-delete" aria-label="Delete creation"><svg class="icon"><use href="#i-trash"/></svg></button></div>
   </div>
@@ -1028,14 +1041,21 @@ async function openViewer(item) {
   });
   el('viewer-publish').hidden = !ready;
   el('publish-status').replaceChildren();
+  el('publish-caption').value = '';
+  state.captionDraft = item.title || '';
   syncPublishLabel();
   if (ready && !state.accounts) void ops.list_accounts().then(syncPublishLabel).catch(() => {});
+  if (ready && item.type === 'video') void (state.profiles ? Promise.resolve() : loadProfiles()).then(() => { syncPublishLabel(); return watchProfileJobs(); });
   el('viewer').hidden = false;
   el('viewer-close').focus();
   const detail = await ops.get_creation({ id:item.id }).catch(() => null);
   if (state.viewing !== item || !detail) return;
   const prompt = detail.prompt && !detail.prompt.startsWith((item.title || '').replace(/…$/, '')) ? detail.prompt : '';
   el('viewer-text').textContent = item.type === 'text' ? detail.text || detail.prompt || '' : detail.error || prompt;
+  if (detail.text?.trim()) {
+    state.captionDraft = detail.text.trim();
+    if (!el('publish-caption').value || el('publish-caption').value === item.title) el('publish-caption').value = state.captionDraft;
+  }
 }
 function closeViewer() {
   if (el('viewer').hidden) return;
@@ -1047,71 +1067,135 @@ function closeViewer() {
 el('viewer-close').onclick = closeViewer;
 el('viewer').addEventListener('click', event => { if (event.target === el('viewer')) closeViewer(); });
 // Publish: the arrow picks destinations (kept per installation); the button sends to all of them.
+// SwipeForge accounts publish through SwipeForge after an approval; videos can also go out
+// through the person's own browser profiles, where Nextbrowser uploads them on the site itself.
 const STUDIO_ONLY = new Set(['tiktok', 'youtube']);
+const PROFILE_PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook'];
 const badgeText = platform => ({ tiktok:'TT', instagram:'IG', youtube:'YT', x:'X', facebook:'FB', linkedin:'IN' })[platform] ?? (platform ?? '?').slice(0, 2).toUpperCase();
 const chosenAccounts = () => (settings().publishTo ?? []).filter(id => state.accounts?.some(a => a.id === id));
+async function loadProfiles() {
+  state.profiles = await bridge('profiles').catch(() => ({ profiles:[], platforms:[] }));
+  return state.profiles;
+}
+const usableProfiles = () => (state.profiles?.profiles ?? []).filter(p => p.supported);
+const profileFor = platform => usableProfiles().find(p => p.name === (settings().profileTargets ?? {})[platform]) ?? null;
+const viaProfiles = () => state.viewing?.type === 'video';
+const chosenProfilePlatforms = () => viaProfiles() ? (settings().publishTo ?? []).filter(id => id.startsWith('profile:')).map(id => id.slice(8)).filter(p => PROFILE_PLATFORMS.includes(p) && profileFor(p)) : [];
+function togglePublishTarget(id, on) {
+  const now = (settings().publishTo ?? []).filter(x => x !== id);
+  saveSettings({ publishTo:on ? [...now, id] : now });
+}
 function syncPublishLabel() {
-  const chosen = (state.accounts ?? []).filter(a => chosenAccounts().includes(a.id));
-  el('publish-label').textContent = !chosen.length ? 'Publish' : chosen.length <= 2 ? 'Publish to ' + chosen.map(a => platformName(a.platform)).join(' and ') : `Publish to ${chosen.length} accounts`;
+  const names = [...(state.accounts ?? []).filter(a => chosenAccounts().includes(a.id)).map(a => platformName(a.platform)), ...chosenProfilePlatforms().map(platformName)];
+  el('publish-label').textContent = !names.length ? 'Publish' : names.length <= 2 ? 'Publish to ' + names.join(' and ') : `Publish to ${names.length} places`;
+  const caption = el('publish-caption-field');
+  const show = chosenProfilePlatforms().length > 0 && !el('viewer-publish').hidden;
+  if (show && caption.hidden && !el('publish-caption').value) el('publish-caption').value = state.captionDraft ?? '';
+  caption.hidden = !show;
 }
 async function openDestinations() {
   if (!state.accounts) await act(() => ops.list_accounts());
+  if (!state.profiles && viaProfiles()) await loadProfiles();
   const button = el('publish-to');
   if (menuFor?.picker === button) return;
   closeMenu();
-  menuFor = { picker:button, multi:true };
+  menuFor = { picker:button, multi:true, view:null };
   renderDestinations();
   placeMenu(button, true);
 }
+function destinationRow({ badge, title, sub, selected, onClick, onChange }) {
+  const small = node('small', {}, node('span', { text:sub }));
+  if (onChange) {
+    const change = node('span', { class:'change', role:'button', tabindex:'-1', text:'Change' });
+    change.onclick = event => { event.stopPropagation(); onChange(); };
+    small.append(' · ', change);
+  }
+  const item = node('div', { class:'opt account', role:'option', 'aria-selected':String(selected) },
+    node('span', { class:'badge', text:badge }), node('span', {}, node('b', { text:title }), small), icon('#i-check', 'check'));
+  item.onclick = onClick;
+  return item;
+}
 function renderDestinations() {
+  if (!menuFor) return;
+  if (menuFor.view) return renderProfileChoice(menuFor.view);
   const chosen = chosenAccounts();
-  const rows = (state.accounts ?? []).map(account => {
-    const selected = chosen.includes(account.id);
-    const item = node('div', { class:'opt account', role:'option', 'aria-selected':String(selected) },
-      node('span', { class:'badge', text:badgeText(account.platform) }),
-      node('span', {}, node('b', { text:account.name || platformName(account.platform) }), node('small', { text:platformName(account.platform) + (STUDIO_ONLY.has(account.platform) ? ' · finishes in SwipeForge' : '') })),
-      icon('#i-check', 'check'));
-    item.onclick = () => {
-      const now = chosenAccounts();
-      saveSettings({ publishTo:now.includes(account.id) ? now.filter(id => id !== account.id) : [...now, account.id] });
-      syncPublishLabel(); renderDestinations();
-    };
-    return item;
-  });
+  const rows = (state.accounts ?? []).map(account => destinationRow({ badge:badgeText(account.platform), title:account.name || platformName(account.platform),
+    sub:platformName(account.platform) + (STUDIO_ONLY.has(account.platform) ? ' · finishes in SwipeForge' : ''), selected:chosen.includes(account.id),
+    onClick:() => { togglePublishTarget(account.id, !chosen.includes(account.id)); syncPublishLabel(); renderDestinations(); } }));
+  const profiles = viaProfiles() ? usableProfiles() : [];
+  const viaRows = profiles.length ? PROFILE_PLATFORMS.map(platform => {
+    const profile = profileFor(platform);
+    const selected = chosenProfilePlatforms().includes(platform);
+    const pick = () => { menuFor.view = platform; renderDestinations(); };
+    return destinationRow({ badge:badgeText(platform), title:platformName(platform), sub:profile ? 'Profile ' + profile.label : 'Choose a browser profile', selected,
+      onChange:profile ? pick : null,
+      onClick:() => { if (!profile) return pick(); togglePublishTarget('profile:' + platform, !selected); syncPublishLabel(); renderDestinations(); } });
+  }) : [];
   const more = node('div', { class:'more', role:'button', tabindex:'0' }, icon('#i-open'), node('span', { text:'Schedule or more options…' }));
   more.onclick = () => { const item = state.viewing; closeMenu(); if (item) { closeViewer(); void openPublish(item); } };
   const keep = menu.scrollTop;
-  menu.replaceChildren(node('div', { class:'note', text:rows.length ? 'Publish to' : 'No social accounts yet. Connect one in SwipeForge.' }), ...rows, more);
-  rows.forEach((row, i) => { row.onmouseenter = () => setActive(i); });
+  const empty = !rows.length && !viaRows.length;
+  const unsupported = viaProfiles() && !profiles.length && (state.profiles?.profiles ?? []).length;
+  menu.replaceChildren(node('div', { class:'note', text:empty ? 'No social accounts yet. Connect one in SwipeForge.' : rows.length ? 'SwipeForge accounts' : 'Publish to' }), ...rows,
+    ...(viaRows.length ? [node('div', { class:'note group', text:'Upload from a browser profile' }), ...viaRows] : []),
+    ...(unsupported ? [node('div', { class:'note group', text:'Browser profiles in this workspace use Camoufox, which cannot upload yet.' })] : []), more);
+  [...menu.querySelectorAll('.opt')].forEach((row, i) => { row.onmouseenter = () => setActive(i); });
   menu.scrollTop = keep;
+}
+function renderProfileChoice(platform) {
+  const current = profileFor(platform);
+  const rows = usableProfiles().map(profile => destinationRow({ badge:(profile.label[0] ?? '?').toUpperCase(), title:profile.label,
+    sub:profile.label === profile.name ? (profile.runtime === 'dasbrowser' ? 'Dasbrowser' : 'Clawbrowser') : profile.name, selected:current?.name === profile.name,
+    onClick:() => {
+      saveSettings({ profileTargets:{ ...(settings().profileTargets ?? {}), [platform]:profile.name } });
+      togglePublishTarget('profile:' + platform, true);
+      menuFor.view = null; syncPublishLabel(); renderDestinations();
+    } }));
+  const back = node('div', { class:'more', role:'button', tabindex:'0' }, node('span', { text:'‹ Back' }));
+  back.onclick = () => { menuFor.view = null; renderDestinations(); };
+  menu.replaceChildren(node('div', { class:'note', text:`Upload to ${platformName(platform)} from` }), ...rows,
+    node('div', { class:'note group', text:`The profile must be signed in to ${platformName(platform)}. Nextbrowser opens the site there and posts for you.` }), back);
+  [...menu.querySelectorAll('.opt')].forEach((row, i) => { row.onmouseenter = () => setActive(i); });
+  setActive(Math.max(0, usableProfiles().findIndex(p => p.name === current?.name)));
 }
 let hoverTimer;
 el('publish-to').onclick = () => menuFor?.picker === el('publish-to') ? closeMenu() : void openDestinations();
 el('publish-to').onmouseenter = () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => void openDestinations(), 160); };
 el('publish-to').onmouseleave = () => clearTimeout(hoverTimer);
+const statusLine = (platform, name, text, stateName) =>
+  node('li', { 'data-state':stateName }, node('span', { class:'badge', text:badgeText(platform) }), node('span', { class:'ellipsis', text:name }), node('small', { text }));
 el('publish-go').onclick = () => act(async () => {
   const item = state.viewing;
   if (!item) return;
   if (!state.accounts) await ops.list_accounts();
+  if (!state.profiles && viaProfiles()) await loadProfiles();
   const targets = (state.accounts ?? []).filter(a => chosenAccounts().includes(a.id));
-  if (!targets.length) return openDestinations();
+  const viaPlatforms = chosenProfilePlatforms();
+  if (!targets.length && !viaPlatforms.length) return openDestinations();
+  const caption = el('publish-caption').value.trim();
+  if (viaPlatforms.length && !caption) { el('publish-caption').focus(); throw Error('Write a caption for the browser profile uploads.'); }
   const list = el('publish-status');
-  const line = (account, text, stateName) => {
-    const li = node('li', { 'data-state':stateName }, node('span', { class:'badge', text:badgeText(account.platform) }), node('span', { text:account.name || platformName(account.platform) }), node('small', { text }));
-    return li;
-  };
   list.replaceChildren();
   const waiting = [];
+  for (const platform of viaPlatforms) {
+    const profile = profileFor(platform);
+    try {
+      const { job } = await bridge('profile_publish', { contentId:item.id, platform, profile:profile.name, title:item.title || 'Video', caption });
+      state.profileJobs.set(job.id, job);
+    } catch (error) { list.append(statusLine(platform, platformName(platform) + ' · ' + profile.label, error.message, 'failed')); }
+  }
+  renderProfileJobs();
+  void watchProfileJobs();
   for (const account of targets) {
-    if (STUDIO_ONLY.has(account.platform)) { list.append(line(account, 'Finish in SwipeForge', 'studio')); continue; }
+    if (STUDIO_ONLY.has(account.platform)) { list.append(statusLine(account.platform, account.name || platformName(account.platform), 'Finish in SwipeForge', 'studio')); continue; }
     const request = uuid().replace(/-/g, '');
     const settingsFor = account.platform === 'x' ? { kind:item.type === 'video' ? 'video' : 'post' } : {};
     try {
       const prepared = await ops.prepare_post({ content_id:item.id, account_id:account.id, mode:'publish', platform_settings:settingsFor, request_id:request }, { open:false });
-      const li = line(account, 'Waiting for your approval', 'waiting');
+      const li = statusLine(account.platform, account.name || platformName(account.platform), 'Waiting for your approval', 'waiting');
       list.append(li);
       waiting.push({ action:prepared.action_id, request, li });
-    } catch (error) { list.append(line(account, error.message, 'failed')); }
+    } catch (error) { list.append(statusLine(account.platform, account.name || platformName(account.platform), error.message, 'failed')); }
   }
   if (waiting.length) await bridge('open', { path:'/settings/mcp' }).catch(() => {});
   if (targets.some(a => STUDIO_ONLY.has(a.platform))) await ops.open_in_swipeforge({ page:'creation', id:item.id }).catch(() => {});
@@ -1135,6 +1219,53 @@ async function watchMany(waiting) {
   }
   if (state.section === 'posts') void refresh({ quiet:true });
 }
+// Browser-profile uploads run in Nextbrowser, so they keep going when the viewer closes;
+// the viewer shows the ones for the creation it is showing.
+state.profileJobs = new Map();
+const JOB_TEXT = { queued:'Waiting', done:'Posted', ready:'Ready to post', cancelled:'Cancelled' };
+const jobActive = job => job.state === 'queued' || job.state === 'running';
+function renderProfileJobs() {
+  const list = el('publish-status');
+  const item = state.viewing;
+  for (const old of list.querySelectorAll('li[data-job]')) old.remove();
+  if (!item) return;
+  for (const job of [...state.profileJobs.values()].filter(j => j.contentId === item.id)) {
+    const stateName = job.state === 'done' ? 'sent' : jobActive(job) ? 'waiting' : job.state === 'ready' || job.state === 'cancelled' ? 'studio' : 'failed';
+    const li = statusLine(job.platform, platformName(job.platform) + ' · ' + job.profileLabel, job.state === 'running' ? job.step + '…' : job.error ?? JOB_TEXT[job.state] ?? job.state, stateName);
+    li.dataset.job = job.id;
+    if (jobActive(job)) {
+      const stop = node('button', { type:'button', class:'ghost tiny', text:'Cancel' });
+      stop.onclick = () => act(async () => { const { job:next } = await bridge('profile_cancel', { id:job.id }); state.profileJobs.set(next.id, next); renderProfileJobs(); });
+      li.append(stop);
+    } else if (['signin', 'blocked', 'failed'].includes(job.state)) {
+      const retry = node('button', { type:'button', class:'ghost tiny', text:'Retry' });
+      retry.onclick = () => act(async () => {
+        const profile = usableProfiles().find(p => p.name === job.profile);
+        if (!profile) throw Error('That browser profile is no longer in this workspace.');
+        const { job:next } = await bridge('profile_publish', { contentId:item.id, platform:job.platform, profile:profile.name, title:item.title || 'Video', caption:el('publish-caption').value.trim() || state.captionDraft || item.title || '' });
+        state.profileJobs.delete(job.id); state.profileJobs.set(next.id, next); renderProfileJobs(); void watchProfileJobs();
+      });
+      li.append(retry);
+    }
+    li.title = job.error ?? job.step ?? '';
+    list.append(li);
+  }
+}
+let watchingJobs = false;
+async function watchProfileJobs() {
+  if (watchingJobs) return;
+  watchingJobs = true;
+  try {
+    for (;;) {
+      const { jobs } = await bridge('profile_jobs').catch(() => ({ jobs:[] }));
+      for (const job of jobs) state.profileJobs.set(job.id, job);
+      renderProfileJobs();
+      if (!jobs.some(jobActive)) break;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  } finally { watchingJobs = false; }
+}
+el('publish-caption').addEventListener('input', () => { state.captionDraft = el('publish-caption').value; });
 el('viewer-open').onclick = () => act(() => ops.open_in_swipeforge({ page:'creation', id:state.viewing.id }));
 el('viewer-delete').onclick = () => { const item = state.viewing; closeViewer(); if (item) ask('Delete this creation?', 'It is removed from your SwipeForge library.', () => ops.delete_creation({ id:item.id, confirm:true })); };
 function postRow(post) {

@@ -1,5 +1,8 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const { createWriteStream } = require('node:fs');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { secureStorageAvailable } = require('../multilogin-credential.cjs');
@@ -14,6 +17,8 @@ const CONNECT_MS = 10 * 60_000;
 const GRANT_MS = 30 * 24 * 3600_000;
 const CALL_MS = 25_000;
 const THUMB_BYTES = 400 * 1024;
+const VIDEO_BYTES = 4 * 1024 ** 3;
+const PROFILE_RUNTIMES = new Set(['clawbrowser', 'dasbrowser']);
 
 function resolveBase(raw) {
   let url;
@@ -51,7 +56,8 @@ function errorText(value, fallback) {
 }
 
 function createSwipeForge({ root, safeStorage, openExternal, fetch: fetchImpl = globalThis.fetch, baseUrl = process.env.NEXTBROWSER_SWIPEFORGE_URL || DEFAULT_BASE,
-  platform = process.platform, now = Date.now, clientName = 'Nextbrowser', signInConnection = process.env.NEXTBROWSER_SWIPEFORGE_CONNECTION, onConnected = () => {} }) {
+  platform = process.platform, now = Date.now, clientName = 'Nextbrowser', signInConnection = process.env.NEXTBROWSER_SWIPEFORGE_CONNECTION, onConnected = () => {},
+  profilePublisher = null }) {
   const base = resolveBase(baseUrl);
   // Production SwipeForge signs people in through their Nextbrowser account
   // (the Auth0 "Nextbrowser" connection). A loopback development stack has
@@ -348,6 +354,47 @@ function createSwipeForge({ root, safeStorage, openExternal, fetch: fetchImpl = 
     for (const name of ['content-length', 'content-range']) if (upstream.headers.get(name)) headers[name] = upstream.headers.get(name);
     return new Response(upstream.body, { status: upstream.status, headers });
   }
+  // Saves a finished video next to its publishing job so a browser profile can upload it.
+  async function download(key, contentId, dir, title) {
+    const url = await mediaUrl(key, contentId);
+    if (!url) throw Error('This creation has no video file yet.');
+    const response = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout(20 * 60_000) });
+    const type = response.headers.get('content-type')?.split(';')[0].trim() ?? '';
+    if (!response.ok || !response.body || !/^video\//.test(type)) throw Error('SwipeForge did not return the video file. Try again in a minute.');
+    if (Number(response.headers.get('content-length')) > VIDEO_BYTES) throw Error('This video is too large to upload from Nextbrowser.');
+    const extension = { 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }[type] ?? 'mp4';
+    const name = String(title ?? '').normalize('NFC').replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().toLowerCase().replace(/[\s_-]+/g, '-').slice(0, 60).replace(/-$/, '') || 'swipeforge-video';
+    const file = path.join(dir, `${name}.${extension}`);
+    let bytes = 0;
+    const body = Readable.fromWeb(response.body);
+    body.on('data', chunk => { bytes += chunk.length; if (bytes > VIDEO_BYTES) body.destroy(Error('This video is too large to upload from Nextbrowser.')); });
+    await pipeline(body, createWriteStream(file, { mode: 0o600 }));
+    return file;
+  }
+  function profileFor(scope, name) {
+    const profile = scope?.profiles?.find(p => p.name === name);
+    if (!profile) throw Error('Choose a browser profile from this workspace.');
+    if (!PROFILE_RUNTIMES.has(profile.runtime)) throw Error('Publishing works from Clawbrowser and Dasbrowser profiles. Camoufox profiles are not supported yet.');
+    return profile;
+  }
+  async function profileAction(binding, key, input, scope) {
+    if (!profilePublisher) throw Error('Publishing through browser profiles is unavailable here.');
+    switch (input.action) {
+      case 'profiles': return { platforms: profilePublisher.platforms, dryRun: profilePublisher.dryRun,
+        profiles: (scope?.profiles ?? []).map(p => ({ name: p.name, label: p.label, runtime: p.runtime, supported: PROFILE_RUNTIMES.has(p.runtime) })) };
+      case 'profile_jobs': return { jobs: profilePublisher.list(binding.owner) };
+      case 'profile_cancel': return { job: await profilePublisher.cancel(binding.owner, String(input.id ?? '')) };
+      case 'profile_publish': {
+        const { contentId, platform, title, caption } = input;
+        if (typeof contentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(contentId)) throw Error('Invalid creation ID.');
+        if (typeof caption !== 'string' || caption.length > 6000 || typeof title !== 'string' || title.length > 400) throw Error('The caption is too long.');
+        const profile = profileFor(scope, input.profile);
+        return { job: profilePublisher.publish({ owner: binding.owner, profile, platform, contentId, title, caption,
+          download: dir => download(key, contentId, dir, title) }) };
+      }
+      default: throw Error('Unknown SwipeForge action.');
+    }
+  }
   function target(input) {
     if (typeof input.url === 'string') {
       let url;
@@ -377,10 +424,11 @@ function createSwipeForge({ root, safeStorage, openExternal, fetch: fetchImpl = 
       await forget(key);
     });
   }
-  async function action(binding, input, active) {
+  async function action(binding, input, active, scope) {
     if (!input || typeof input.action !== 'string') throw Error('Expected a SwipeForge action.');
     if (!active()) throw Error('The active account changed.');
     const key = keyOf(binding);
+    if (input.action.startsWith('profile')) return profileAction(binding, key, input, scope);
     switch (input.action) {
       case 'status': return status(key);
       case 'connect': await connect(key); return status(key);

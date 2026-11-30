@@ -33,11 +33,30 @@ function focusMainWindow() {
   if (process.platform === 'darwin') app.focus({ steal: true });
   else { window.setAlwaysOnTop(true); window.focus(); window.setAlwaysOnTop(false); }
 }
+// Starts (or reuses) a workspace profile so the SwipeForge app can publish
+// through it, and returns its local CDP endpoint.
+async function miniAppProfileEndpoint({ name, runtime }) {
+  const read = result => { try { return JSON.parse(result.stdout); } catch { return null; } };
+  const status = read(await executeNextctl(["status", "--profile", name, "--runtime", runtime, "--format", "json"], { timeoutMs: 30_000 }));
+  if (status?.data?.status === "running" && status.data.session?.endpoint) return status.data.session.endpoint;
+  const result = await executeNextctl(["start", "--profile", name, "--runtime", runtime, "--format", "json"], { timeoutMs: 240_000 });
+  const started = read(result);
+  if (result.code !== 0 || !started?.data?.session?.endpoint) {
+    throw userError(`Profile ${name} did not start: ${started?.error?.message || result.stderr?.trim().split("\n").pop() || "unknown error"}`.slice(0, 300));
+  }
+  emit("mini-apps:profile-started", [name]);
+  return started.data.session.endpoint;
+}
+let profilePublisher;
+function miniAppProfilePublisher() {
+  return profilePublisher ??= require('./mini-apps/profile-publish.cjs').createProfilePublisher({
+    endpointFor: miniAppProfileEndpoint, tmpRoot: path.join(app.getPath('temp'), 'nextbrowser-swipeforge-uploads') });
+}
 let miniAppsHost;
 function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
     root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, libraryChanged: () => emit('mini-apps:changed'),
-    safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow,
+    safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
     catalogRequest: async (owner, route, body) => {
       const { apiKey, baseURL } = await runtimeBackendEndpoint();
       if (!apiKey) throw Error('Sign in to Nextbrowser to use the community catalog.');

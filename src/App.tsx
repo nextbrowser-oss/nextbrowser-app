@@ -909,16 +909,25 @@ export function App() {
   const activeWorkspaceId = useStore(s => s.activeWorkspaceId);
   const currentMiniAppOwner = useMiniAppsOwner();
   const miniAppOwner = authed || preview === 'main' ? currentMiniAppOwner : undefined;
+  // The SwipeForge app publishes through this workspace's browser profiles; a
+  // string keeps the selector stable between renders.
+  const miniAppProfiles = useStore(s => {
+    const workspace = s.workspaces.find(w => w.id === s.activeWorkspaceId);
+    return JSON.stringify((workspace?.profileNames ?? []).map(name => [name, workspace?.profileToolsets[name] ?? 'clawbrowser',
+      s.profiles.find(p => p.name === name)?.display_name ?? '']));
+  });
+  useEffect(() => window.nextbrowser?.on('mini-apps:profile-started', () => { void useStore.getState().refreshProfileStatuses(); }), []);
   useEffect(() => {
     if (!window.nextbrowser) return;
-    void invoke('mini_apps_context', { owner: miniAppOwner, workspaceId: activeWorkspaceId }).catch(console.warn);
+    const profiles = (JSON.parse(miniAppProfiles) as [string, string, string][]).map(([name, runtime, label]) => ({ name, runtime, label }));
+    void invoke('mini_apps_context', { owner: miniAppOwner, workspaceId: activeWorkspaceId, profiles }).catch(console.warn);
     return window.nextbrowser.on('mini-apps:agent-open', payload => {
       const target = payload as { owner: string; workspaceId: string; id: string };
       if (miniAppOwner && target.owner === miniAppOwner && target.workspaceId === activeWorkspaceId) {
         setTab('mini-apps', { owner: miniAppOwner, id: target.id });
       }
     });
-  }, [miniAppOwner, activeWorkspaceId, setTab]);
+  }, [miniAppOwner, activeWorkspaceId, miniAppProfiles, setTab]);
   const openPermissionChat = useCallback((id: string) => {
     const state = useStore.getState();
     if (!state.conversations.some(conv => conv.id === id && (!conv.workspaceId || conv.workspaceId === state.activeWorkspaceId))) return;

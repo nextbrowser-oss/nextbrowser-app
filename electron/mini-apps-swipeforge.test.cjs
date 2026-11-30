@@ -283,3 +283,34 @@ test('creations play through the host with Range, without exposing the storage a
   assert.equal((await sf.media(binding, 'not-a-uuid', null)).status, 400);
   assert.equal((await sf.media(binding, '00000000-0000-4000-8000-000000000002', null)).status, 404);
 });
+
+test('videos go out through workspace browser profiles only, downloaded for the upload', async t => {
+  const clip = Buffer.from('fake-video-bytes');
+  const files = http.createServer((request, response) => { response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': clip.length }); response.end(clip); });
+  await new Promise(resolve => files.listen(0, '127.0.0.1', resolve));
+  t.after(() => files.close());
+  const id = '00000000-0000-4000-8000-000000000001';
+  const fake = await fakeSwipeForge(t, { onCall: params => params.name === 'list_media' ? { structuredContent: { status: 200, data: {
+    items: [{ id: 'm1', contentId: id, format: 'mp4', processedUrl: `http://127.0.0.1:${files.address().port}/clip.mp4` }] } } } : null });
+  const published = [];
+  const profilePublisher = { platforms: ['youtube', 'tiktok', 'instagram', 'facebook'], dryRun: false,
+    publish: request => { published.push(request); return { id: 'job-1', state: 'queued' }; }, list: owner => [{ id: 'job-1', owner }], cancel: async (owner, jobId) => ({ id: jobId, owner }) };
+  const { sf } = await connected(t, fake, { profilePublisher });
+  const scope = { profiles: [{ name: 'main', label: 'Main', runtime: 'clawbrowser' }, { name: 'fox', label: 'fox', runtime: 'camoufox' }] };
+  const listed = await sf.action(binding, { action: 'profiles' }, active, scope);
+  assert.deepEqual(listed.profiles.map(p => [p.name, p.supported]), [['main', true], ['fox', false]]);
+  await assert.rejects(sf.action(binding, { action: 'profile_publish', contentId: id, platform: 'tiktok', profile: 'other', title: 'T', caption: 'C' }, active, scope), /Choose a browser profile from this workspace/);
+  await assert.rejects(sf.action(binding, { action: 'profile_publish', contentId: id, platform: 'tiktok', profile: 'fox', title: 'T', caption: 'C' }, active, scope), /Camoufox/);
+  await assert.rejects(sf.action(binding, { action: 'profile_publish', contentId: 'nope', platform: 'tiktok', profile: 'main', title: 'T', caption: 'C' }, active, scope), /Invalid creation ID/);
+  const { job } = await sf.action(binding, { action: 'profile_publish', contentId: id, platform: 'tiktok', profile: 'main', title: 'Coffee pour: slow!', caption: 'Hello' }, active, scope);
+  assert.equal(job.id, 'job-1');
+  assert.equal(published[0].owner, binding.owner);
+  assert.deepEqual(published[0].profile, scope.profiles[0]);
+  const dir = fixture(t);
+  const file = await published[0].download(dir);
+  assert.equal(path.basename(file), 'coffee-pour-slow.mp4');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'fake-video-bytes');
+  await sf.action(binding, { action: 'profile_publish', contentId: id, platform: 'facebook', profile: 'main', title: 'Танцующий медведь в шляпе', caption: 'Hello' }, active, scope);
+  assert.equal(path.basename(await published[1].download(fixture(t))), 'танцующий-медведь-в-шляпе.mp4');
+  assert.deepEqual(await sf.action(binding, { action: 'profile_jobs' }, active, scope), { jobs: [{ id: 'job-1', owner: binding.owner }] });
+});

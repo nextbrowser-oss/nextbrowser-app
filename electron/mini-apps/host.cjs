@@ -48,7 +48,7 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest }) {
+function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, profilePublisher }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
   const store = createStore(root, id => parsePackage(catalog(id)));
   const bindings = new Map();
@@ -59,7 +59,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   const music = createMusicPlayer({ session, BrowserWindow, dialog, guestSessions, store, browserRoot: path.join(root,'music-browsers') });
   const officialPlayer = parsePackage(catalog('music-player'));
   // Only the bundled package reaches the SwipeForge bridge; its tokens stay in this process.
-  const swipeforge = createSwipeForge({ root: path.join(root, 'swipeforge'), safeStorage, openExternal, onConnected: focusApp });
+  const swipeforge = createSwipeForge({ root: path.join(root, 'swipeforge'), safeStorage, openExternal, onConnected: focusApp, profilePublisher });
   const officialSwipeForge = parsePackage(catalog('swipeforge'));
   function prepare(window, owner, id, blockId, surface, popover = false) {
     if (typeof popover !== 'boolean' || (popover && !blockId)) throw Error('Invalid widget view.');
@@ -121,7 +121,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
           const payload = await readStateRequest(request);
           const active = () => bindings.has(partition) && scopes.get(binding.shellId)?.owner === binding.owner;
           if (!active()) return json(null, 410);
-          try { return json(await swipeforge.action(binding, payload, active)); }
+          try { return json(await swipeforge.action(binding, payload, active, scopes.get(binding.shellId))); }
           catch (e) { return json({ error: e.message }, 400); }
         }
         if (request.url.startsWith(swipeforgeMediaURL) && request.method === 'GET') {
@@ -210,17 +210,24 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
       guest.once('destroyed', () => { if (binding.guest === guest) binding.guest = undefined; });
     });
   }
-  function setScope(window, owner, workspaceId) {
+  // The renderer sends the active workspace's browser profiles with the scope;
+  // the SwipeForge app may publish through them and through nothing else.
+  function scopeProfiles(list) {
+    if (!Array.isArray(list)) return [];
+    return list.slice(0, 200).filter(p => p && typeof p.name === 'string' && /^[^\0\r\n/\\]{1,128}$/.test(p.name) && ['clawbrowser', 'dasbrowser', 'camoufox'].includes(p.runtime))
+      .map(p => ({ name: p.name, runtime: p.runtime, label: typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, 80) : p.name }));
+  }
+  function setScope(window, owner, workspaceId, profiles) {
     const shellId = window.webContents.id;
     const previous = scopes.get(shellId);
-    if (previous?.owner === owner && previous?.workspaceId === workspaceId) return;
+    if (previous?.owner === owner && previous?.workspaceId === workspaceId) { previous.profiles = scopeProfiles(profiles); return; }
     scopes.delete(shellId);
     if (previous?.owner !== owner) {
       music.closeForShell(shellId);
       for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) bindings.delete(key);
     }
     if (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId) {
-      scopes.set(shellId, { owner, workspaceId, window, shellId });
+      scopes.set(shellId, { owner, workspaceId, window, shellId, profiles: scopeProfiles(profiles) });
     }
   }
   function agentScope(sender, workspaceId) {
@@ -315,7 +322,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         if (scope && scope.owner === owner && pending?.scope === scope && pending.id === id) pending.resolve();
         return;
       }
-      case 'mini_apps_context': return setScope(window, owner, args.workspaceId);
+      case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
       case 'mini_apps_list': return { installed: store.list(owner), catalog: catalogIds.map(catalogEntry) };
       case 'mini_apps_set_widget':
         store.setWidget(owner, id, args.blockId, args.surface, args.size);
