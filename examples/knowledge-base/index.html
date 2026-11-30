@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Knowledge Base</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 15px/1.5 system-ui;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(12rem, 1fr) 3fr;
+      min-height: 100vh;
+    }
+    nav,
+    section {
+      padding: 1rem;
+      min-width: 0;
+    }
+    nav {
+      border-inline-end: 1px solid GrayText;
+    }
+    ul {
+      padding-inline-start: 1rem;
+      list-style: none;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+    }
+    button {
+      margin: 0.2em;
+      cursor: pointer;
+    }
+    input,
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.5rem;
+    }
+    textarea {
+      min-height: 12rem;
+    }
+    pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    output {
+      display: block;
+    }
+    fieldset {
+      border: 0;
+      padding: 0;
+    }
+    @media (max-width: 520px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      nav {
+        border: 0;
+      }
+      #tree {
+        max-height: 14rem;
+        overflow: auto;
+      }
+    }
+  </style>
+  <main>
+    <nav aria-label="Notes">
+      <h1>Knowledge Base</h1>
+      <button id="root">New root note</button><button id="sync">Sync</button>
+      <ul id="tree"></ul>
+    </nav>
+    <section>
+      <fieldset id="editor" disabled>
+        <label>Title<input id="title" maxlength="120" /></label
+        ><label
+          >Paragraphs<textarea id="body" maxlength="3800"></textarea></label
+        ><button id="save">Save</button
+        ><button id="child">New child note</button>
+      </fieldset>
+      <div id="conflict" hidden>
+        <h2>Change from another device</h2>
+        <pre id="remote"></pre>
+        <button id="resolve">Use my edited version</button>
+      </div>
+      <output id="status" aria-live="polite"></output>
+    </section>
+  </main>
+  <script>
+    /* app */
+  </script>
+</html>
