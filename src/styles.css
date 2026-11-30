@@ -1389,6 +1389,7 @@ body.is-resizing-sidebar {
   min-height: var(--hit);
 }
 .agent-row:hover { background: var(--surface-2); }
+.agent-row-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .active-agent-banner {
   display: flex;
   align-items: center;
@@ -6472,7 +6473,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 /* Guide */
 .guide-page {
   line-height: 1.6;
-  max-width: 1180px;
   padding-bottom: 64px;
 }
 .guide-header {
@@ -6714,7 +6714,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 /* Guide animated demos */
 .usage-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 16px;
 }
 .usage-card {
