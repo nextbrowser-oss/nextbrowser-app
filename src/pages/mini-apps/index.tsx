@@ -38,6 +38,7 @@ function LibraryView({ owner }: { owner: string }) {
   const [railHidden, setRailHidden] = useState(() => settingsStorage.getItem('miniAppRailHidden') === 'true');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pendingPin, setPendingPin] = useState<{ id: string; pinned: boolean }>();
   const file = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
   async function run(action: () => Promise<void>) {
@@ -49,6 +50,17 @@ function LibraryView({ owner }: { owner: string }) {
     finally { locked.current = false; setBusy(false); }
   }
   function open(id?: string) { setTab('mini-apps', id ? { owner, id } : undefined); }
+  function changePin(id: string, pinned: boolean) {
+    void run(async () => {
+      setPendingPin({ id, pinned });
+      try {
+        await invoke('mini_apps_set_pinned', { owner, id, pinned });
+        await refresh();
+      } finally {
+        setPendingPin(undefined);
+      }
+    });
+  }
   async function importFile(selected: File) {
     if (selected.size > 256 * 1024) throw Error('Package exceeds 256 KiB.');
     const raw = await selected.text();
@@ -109,11 +121,8 @@ function LibraryView({ owner }: { owner: string }) {
           </IconButton>
           <MiniAppIcon app={current} /><h2>{current.name}</h2>
           <label className="mini-apps-pin">{translate("Show in rail")} <span className="toggle">
-            <input type="checkbox" role="switch" checked={current.pinned} disabled={busy}
-              onChange={event => { const pinned = event.target.checked; void run(async () => {
-                await invoke('mini_apps_set_pinned', { owner, id: current.id, pinned });
-                await refresh();
-              }); }} />
+            <input type="checkbox" role="switch" checked={pendingPin?.id === current.id ? pendingPin.pinned : current.pinned} disabled={busy}
+              onChange={event => changePin(current.id, event.currentTarget.checked)} />
             <span className="toggle-track"><span className="toggle-knob" /></span></span>
           </label>
           <OpenInSession id={current.id} />
