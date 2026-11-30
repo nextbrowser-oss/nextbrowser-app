@@ -16,7 +16,9 @@ const second = path.join(profile, 'second.nbmini.json');
 await writeFile(second, JSON.stringify({ ...pkg, name: 'Work board', id: 'work-board', icon: 'notebook' }));
 let app, page;
 async function start() {
-  const env = { ...process.env, NEXTBROWSER_DEV_DATA_ROOT: profile, NBC_AUTO_UPDATE: '0', NEXTBROWSER_ERROR_REPORTING: '0', NEXTBROWSER_DEVICE_REPORTING: '0' };
+  // NEXTBROWSER_SMOKE_LAUNCH skips the startup install of missing browsers: on a
+  // fresh profile its progress card floats over the guest's toolbar and takes clicks.
+  const env = { ...process.env, NEXTBROWSER_DEV_DATA_ROOT: profile, NBC_AUTO_UPDATE: '0', NEXTBROWSER_ERROR_REPORTING: '0', NEXTBROWSER_DEVICE_REPORTING: '0', NEXTBROWSER_SMOKE_LAUNCH: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({ args: [root, '--user-data-dir=' + path.join(profile, 'app')], executablePath: createRequire(import.meta.url)('electron'), env });
   page = await app.firstWindow();
