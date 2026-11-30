@@ -2,6 +2,7 @@ const { parsePackage } = require('./store.cjs');
 const base = '/v1/catalog/apps';
 function catalogCommand(name, args, request) {
   const { id, version, file, publication } = args;
+  if (name === 'mini_apps_publisher_warnings') return request('/v1/mini-app-publisher/warnings');
   if (name === 'mini_apps_community_list') {
     const after = args.after || '';
     if (after && !/^[a-z][a-z0-9-]{1,47}$/.test(after)) throw Error('Invalid catalog cursor.');

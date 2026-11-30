@@ -4,6 +4,8 @@ Any v3 mini app can keep JSON documents across devices. Nextbrowser provisions o
 
 ## Connect your mini app
 
+In a matching desktop build, open **Extensions → Skills → Utilities → Mini App Builder** and select **Run** to build and connect a package with the agent. The same package can be installed from **Extensions → Mini Apps → Install from file**.
+
 Start with a [v2 mini app package](https://github.com/0nliner/kanban-mini-app/blob/main/docs/mini-apps-v2.md). Set these fields in your package and keep its HTML, tool declarations and other required fields.
 
 ```json
@@ -56,6 +58,12 @@ A document has `id`, `version`, `localEdit`, `status` and `value`. A conflict ad
 The host calls `GET` and `PUT /v1/mini-app-sync/{space}/collections/{collection}` over HTTPS. The shorter `/v1/mini-app-sync/{space}` selects the default collection. The host derives space from the installed package identity. The server takes the account UUID from the verified bearer credential and requires the same UUID in `X-Nextbrowser-Account`. The Nextbrowser host retains the account credential. A guest receives access through its bound app session. Administrative tools holding a full account credential have the access of that account.
 
 GET returns `{"records":[{"id":"…","version":1,"value":{}}]}`. PUT accepts `{id,baseVersion,operationId,value}`. The server commits the document and operation receipt in one transaction. An identical retry of the most recent operation returns the same version. A stale revision or reuse of that operation ID with different bytes returns 409. A quota violation returns 413. Each account has up to 16 app databases. Each database holds up to 128 documents across all collections, including tombstones, at 16 KiB per JSON value.
+
+## When sync is paused
+
+If a sync request returns 429 or 503, wait for the seconds in `Retry-After` before retrying. The desktop enforces the pause across this app's collections on that device. Local edits stay queued. Group edits into one sync pass and avoid overlapping calls. A 413 indicates a document size or storage quota limit. Retrying the same oversized write consumes more requests.
+
+For a catalog publication, its owner can open **Extensions → Mini Apps** to see the latest sync warning for each affected app, its time and a suggested fix. This view refreshes once a minute while open. File imports have no catalog publisher. A service provider can configure a private publisher webhook for its own app space.
 
 ## Operate Nextbrowser hosting
 

@@ -181,3 +181,33 @@ test('named collections can reuse an ID and sync independently on two devices', 
   }
   await assert.rejects(b('list', '../another'), /Invalid collection/);
 });
+
+test('a provider retry interval pauses other collections while local edits remain available', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sync-backoff-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let networkCalls = 0;
+  const action = createRecordSync(root, async () => {
+    networkCalls++;
+    return { status: 429, retryAfter: 3 };
+  });
+  const ctx = { owner: 'account/one', space: 'tasks', provider: 'nextbrowser' };
+  for (const collection of ['a', 'b']) {
+    await assert.rejects(
+      action(ctx, { action: 'sync', collection }, () => true),
+      (e) => e.status === 429 && e.retryAfter > 0,
+    );
+  }
+  assert.equal(networkCalls, 1);
+  const local = await action(
+    ctx,
+    {
+      action: 'put',
+      id: randomUUID(),
+      version: 0,
+      localEdit: null,
+      value: { draft: true },
+    },
+    () => true,
+  );
+  assert.equal(local.status, 'pending');
+});

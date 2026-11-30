@@ -34,6 +34,7 @@ function clearSyncCache(root, context) {
 }
 function createRecordSync(root, request) {
   const running = new Map();
+  const paused = new Map();
   function database(key, run) {
     const { DatabaseSync } = require('node:sqlite');
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -86,9 +87,34 @@ function createRecordSync(root, request) {
   }
   async function cycle(key, context, active) {
     const { collection } = context;
-    const remote = (method, body) => {
+    const remote = async (method, body) => {
       if (!active()) throw Error('Session changed.');
-      return request(context, method, body, active);
+      const previous = paused.get(key);
+      if (previous && previous.until > Date.now())
+        throw Object.assign(Error('Sync paused'), {
+          status: previous.status,
+          retryAfter: Math.ceil((previous.until - Date.now()) / 1000),
+        });
+      const reply = await request(context, method, body, active);
+      if (reply.status === 429 || reply.status === 503) {
+        const retryAfter = Math.min(
+          300,
+          Math.max(1, Math.ceil(Number(reply.retryAfter) || 2)),
+        );
+        const entry = {
+          until: Date.now() + 1000 * retryAfter,
+          status: reply.status,
+        };
+        paused.set(key, entry);
+        setTimeout(() => {
+          if (paused.get(key) === entry) paused.delete(key);
+        }, 1000 * retryAfter).unref();
+        throw Object.assign(Error('Sync paused'), {
+          status: reply.status,
+          retryAfter,
+        });
+      }
+      return reply;
     };
     const pending = database(key, (db) =>
       db

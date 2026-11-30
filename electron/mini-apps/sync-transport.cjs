@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 async function requestSync(
-  { owner, space, provider, collection = 'documents' },
+  { owner, space, provider, appId, publication, collection = 'documents' },
   method,
   body,
   active,
@@ -56,6 +56,12 @@ async function requestSync(
       headers: {
         authorization: 'Bearer ' + token,
         'X-Nextbrowser-Account': owner.slice(8),
+        ...(publication && provider === 'nextbrowser'
+          ? {
+              'X-Nextbrowser-App': appId,
+              'X-Nextbrowser-Publication': publication,
+            }
+          : {}),
         'content-type': 'application/json',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -67,7 +73,10 @@ async function requestSync(
   }
   if (!response.ok) {
     await response.body?.cancel();
-    return { status: response.status };
+    return {
+      status: response.status,
+      retryAfter: Number(response.headers.get('Retry-After')),
+    };
   }
   const chunks = [];
   let size = 0;

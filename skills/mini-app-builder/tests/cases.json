@@ -1,0 +1,23 @@
+[
+  {
+    "task": "Build a personal reading list that works on two devices.",
+    "expects": [
+      "uses a v3 sync permission and a named collection",
+      "tests one account on two devices and confirms pending edits"
+    ]
+  },
+  {
+    "task": "Make a local counter with an increment tool.",
+    "expects": [
+      "uses the local storage contract",
+      "installs the package and checks the same result through WebMCP and the UI"
+    ]
+  },
+  {
+    "task": "Connect this package to our sync provider.",
+    "expects": [
+      "uses the registered provider ID and grants bound to the account and package",
+      "keeps the service credential outside the package"
+    ]
+  }
+]

@@ -1,0 +1,29 @@
+{
+  "id": "mini-app-builder",
+  "name": "Mini App Builder",
+  "description": "Create a Nextbrowser mini app, connect its data and test its agent tools.",
+  "author": "Nextbrowser",
+  "domains": [
+    "nextbrowser.com"
+  ],
+  "operations": [
+    "form"
+  ],
+  "target_mode": "current_tab",
+  "permissions": [
+    "save_local_artifact",
+    "use_page_controls",
+    "upload_file"
+  ],
+  "category": {
+    "id": "utilities",
+    "title": "Utilities",
+    "icon": "wrench",
+    "order": 10
+  },
+  "features": [
+    "Package a mini app",
+    "Connect document sync",
+    "Test agent tools"
+  ]
+}

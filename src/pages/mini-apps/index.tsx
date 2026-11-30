@@ -13,6 +13,7 @@ import { settingsStorage } from '../../lib/settingsStorage';
 import './mini-apps.css';
 import { CatalogDetails } from './CatalogDetails';
 import { CatalogImage, catalogPackage, useCommunityCatalog } from './CommunityCatalog';
+import { PublisherWarnings } from './PublisherWarnings';
 import { PublishMiniApp } from './PublishMiniApp';
 import { listingText, type CatalogApp } from '../../lib/miniAppLibrary';
 
@@ -84,6 +85,7 @@ function LibraryView({ owner }: { owner: string }) {
         const selected = e.target.files?.[0]; e.target.value = '';
         if (selected) void run(() => importFile(selected));
       }} /></header>}
+    {!current && <PublisherWarnings owner={owner} />}
     {(error || loadError) && !review && <p role="alert">{error || loadError} <Button onClick={() => void run(refresh)}>{translate("Refresh")}</Button></p>}
     {!library && !error && !loadError && <p role="status">{translate("Loading mini apps…")}</p>}
     {community.error && !current && <p role="status">{translate("Community catalog unavailable.")} {community.error} <Button onClick={community.refresh}>{translate("Retry catalog")}</Button></p>}

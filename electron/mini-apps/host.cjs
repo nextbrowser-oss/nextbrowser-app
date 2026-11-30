@@ -20,7 +20,7 @@ const csp = "sandbox allow-scripts allow-same-origin allow-forms; default-src 'n
 // The official SwipeForge app also plays its creations, streamed by the host from its own origin.
 const swipeforgeMediaURL = swipeforgeURL + '/media/';
 const swipeforgeCsp = csp.replace("img-src data:;", "img-src data: 'self'; media-src 'self';");
-const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 function pageOf(items, requestedOffset) {
   const offset = requestedOffset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0) throw Error('Invalid discovery offset.');
@@ -117,9 +117,9 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
             scope?.owner === binding.owner && scope?.workspaceId === binding.workspaceId && !binding.validation && store.read(binding.owner,binding.id).generation === binding.generation;
           if (record.pkg.apiVersion !== 3 || !binding.owner?.startsWith('account/') || !scope || !active()) return json(null,403);
           const input = await readStateRequest(request);
-          const context = {owner:binding.owner,space:syncNamespace(record),provider:record.pkg.syncProvider};
+          const context = {owner:binding.owner,space:syncNamespace(record),provider:record.pkg.syncProvider,appId:record.pkg.id,publication:record.sourcePublication};
           try { const value = await sync(context,input,active); return active() ? json(value) : json(null,410); }
-          catch { return json({error:'Sync action failed. Check the connection and read the current record before retrying.'},409); }
+          catch (error) { if (error.retryAfter) return json({error:'Sync paused',retryAfter:error.retryAfter},error.status,{'Retry-After':String(error.retryAfter)}); return json({error:'Sync action failed. Check the connection and read the current record before retrying.'},409); }
         }
         if (request.url === musicURL && request.method === 'POST') {
           if (!binding.music || scopes.get(binding.shellId)?.owner !== binding.owner) return json(null, 403);
@@ -319,6 +319,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     switch (name) {
       case 'mini_apps_reviews':
       case 'mini_apps_review_save':
+      case 'mini_apps_publisher_warnings':
       case 'mini_apps_community_list':
       case 'mini_apps_community_file':
       case 'mini_apps_publish': {
