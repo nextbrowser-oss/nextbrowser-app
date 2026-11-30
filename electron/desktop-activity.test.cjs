@@ -14,7 +14,7 @@ test("only a signed-in production account is reported; credentials never go in t
   account="runtime-test-key";
   await createDesktopActivityReporter({...options,now:()=>120_000}).report();
   assert.equal(sent.length,1);
-  assert.equal(sent[0].url,"https://api.example.test/v1/desktop-activity");
+  assert.equal(sent[0].url,"https://api.example.test/v1/desktop-online");
   assert.equal(sent[0].options.body,undefined);
   assert.equal(sent[0].options.headers.authorization,"Bearer runtime-test-key");
 });
@@ -51,4 +51,34 @@ test("overlapping input actions cannot send overlapping requests",async()=>{
   assert.equal(sent,1);
   release();
   await first;
+});
+
+test("a running app reports without input, skips scheduler-only time and never backfills sleep", async () => {
+  let clock = 0, running = false, tick;
+  const minutes = [];
+  const reporter = createDesktopActivityReporter({
+    allowed: true, now: () => clock,
+    resolveEndpoint: async () => ({ apiKey: "account", baseURL: "https://api.example.test" }),
+    fetchImpl: async () => { minutes.push(Math.floor(clock / 60_000)); return { ok: true }; },
+  });
+  const stop = reporter.start(() => running, (callback, ms) => {
+    assert.equal(ms, 30_000);
+    tick = callback;
+    return { unref() {} };
+  });
+  async function sample(at) {
+    clock = at;
+    tick();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await sample(30_000);
+  running = true;
+  await sample(60_000);
+  await sample(90_000);
+  await sample(120_000);
+  await sample(3_600_000);
+  running = false;
+  await sample(3_660_000);
+  stop();
+  assert.deepEqual(minutes, [1, 2, 60]);
 });
