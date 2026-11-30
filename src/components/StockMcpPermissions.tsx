@@ -59,7 +59,7 @@ function usePermissions(workspaceId: string) {
 function PresetSelect({ settings, busy, change, compact = false }: ReturnType<typeof usePermissions> & { compact?: boolean }) {
   const value = settings?.preset ?? '';
   const options = value === 'custom' ? [...presetOptions, {value, label: translate("Custom"), description: translate("Workspace-specific permissions.")}] : presetOptions;
-  return <Select overlay={compact} label={compact ? translate("Agent permission mode") : translate("Permission preset")} value={value} disabled={!settings || busy}
+  return <Select overlay label={compact ? translate("Agent permission mode") : translate("Permission preset")} value={value} disabled={!settings || busy}
     options={options} onChange={preset => { if (preset !== value) void change('stock_mcp_preset', { preset }); }}
     triggerContent={compact ? <><ShieldCheck size={14} /><span>{options.find(o => o.value === value)?.label || translate("Permissions")}</span><ChevronDown size={12} /></> : undefined} />;
 }
@@ -89,12 +89,12 @@ export function StockMcpPermissions({ workspaceId }: { workspaceId: string }) {
       </article>
       {groups.map(group => <article className="mcp-card" key={group.id}><div className="stock-mcp-permission">
         <div><strong>{group.title}</strong><p className="muted small">{group.description}</p></div>
-        <Select label={group.title + ' permission'} value={settings[group.id]} disabled={busy}
+        <Select overlay label={group.title + ' permission'} value={settings[group.id]} disabled={busy}
           onChange={mode => void change('stock_mcp_set', { group: group.id, mode })}
           options={group.modes.map(value => ({ value, label: labels[value] }))} />
       </div>
       {group.id === 'terminal' && <div className="stock-mcp-permission"><strong>{translate("Default shell")}</strong>
-        <Select label={translate("Default shell")} value={settings.preferredShell} disabled={busy || settings.terminal === 'off'}
+        <Select overlay label={translate("Default shell")} value={settings.preferredShell} disabled={busy || settings.terminal === 'off'}
           onChange={shell => void change('stock_mcp_shell', { shell })}
           options={[{ value: 'auto', label: 'Automatic' + (settings.shells.length ? ' · ' + shellNames[settings.shells[0]] : ' · No installed shell') },
             ...settings.shells.map(value => ({ value, label: shellNames[value] })),
@@ -102,7 +102,7 @@ export function StockMcpPermissions({ workspaceId }: { workspaceId: string }) {
               ? [{ value: settings.preferredShell, label: shellNames[settings.preferredShell] + ' · Unavailable' }] : [])]} /></div>}
       {group.id === 'terminal' && ['ask', 'trusted'].includes(settings.terminal) && <div className="stock-mcp-permission">
         <div><strong>{translate("Command notifications")}</strong><p className="muted small">{translate("Previews show short commands in system notifications and let you approve them there.")}</p></div>
-        <Select label={translate("Command notifications")} value={settings.commandPreviews ? 'preview' : 'private'} disabled={busy}
+        <Select overlay label={translate("Command notifications")} value={settings.commandPreviews ? 'preview' : 'private'} disabled={busy}
           onChange={value => void change('stock_mcp_command_previews', { enabled: value === 'preview' })}
           options={[{ value: 'private', label: translate("Review in chat") }, { value: 'preview', label: translate("Show command preview") }]} /></div>}
       {group.id === 'terminal' && ['trusted', 'approved'].includes(settings.terminal) && <div className="stock-mcp-permission">

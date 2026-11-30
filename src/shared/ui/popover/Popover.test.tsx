@@ -145,3 +145,19 @@ it("places a start-aligned popup inside its content boundary, beyond the sidebar
   expect(Number.parseFloat(popup.style.left)).toBeGreaterThanOrEqual(328);
   expect(Number.parseFloat(popup.style.maxWidth)).toBeLessThanOrEqual(664);
 });
+it("closes a pinned rail flyout when a neighbouring one opens on hover", () => {
+  vi.useFakeTimers();
+  function Flyout({ label }: { label: string }) {
+    const [open, setOpen] = useState(false);
+    return <Popover label={label} open={open} onOpenChange={setOpen} openOnHover side="right" align="start" trigger={props => <button {...props}>{label}</button>}>
+      <input aria-label={label + " search"} />
+    </Popover>;
+  }
+  render(<><Flyout label="Projects" /><Flyout label="Proxies" /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Projects search" }));
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Proxies" }), { pointerType: "mouse" });
+  act(() => vi.advanceTimersByTime(300));
+  expect(screen.queryByRole("dialog", { name: "Projects" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Proxies" })).not.toBeNull();
+});

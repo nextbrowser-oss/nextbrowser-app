@@ -37,7 +37,7 @@ export function ThemePresets({ mode, appearance, library, selectPreset, createPr
   return <fieldset className="theme-editor-section theme-presets">
     <legend>{translate("Saved themes")}</legend>
     <div className="theme-preset-controls">
-      <Select label={translate("Saved theme")} value={current.id} disabled={!!action}
+      <Select overlay label={translate("Saved theme")} value={current.id} disabled={!!action}
         options={[
           { value: defaultPreset.id, label: defaultPreset.name },
           ...builtinThemes.map(preset => ({ value: preset.id, label: preset.name,

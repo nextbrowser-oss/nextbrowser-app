@@ -2974,11 +2974,6 @@ async function invokeCommand(command, args = {}, sender) {
       if (!window || !chromeWindows.has(window)) return;
       return journeyReporter.report(args.event);
     }
-    case "desktop_activity": {
-      const window = sender && BrowserWindow.fromWebContents(sender);
-      if (isDevBuild || !window || !chromeWindows.has(window) || !window.isFocused()) return;
-      return desktopActivityReporter.report();
-    }
     case "client_environment_status": return clientEnvironment.status();
     case "client_environment_set": return clientEnvironment.setGroup(String(args.group || ""), args.enabled !== false);
     case "client_environment_app_setup": {
@@ -4275,10 +4270,6 @@ if (!gotLock) {
         if (event.senderFrame !== event.sender.mainFrame || event.sender.getType() !== "window") return;
         return invokeCommand(command, { event: args?.event }, event.sender);
       }
-      if (command === "desktop_activity") {
-        if (event.senderFrame !== event.sender.mainFrame) return;
-        return invokeCommand(command, {}, event.sender);
-      }
       if (command === 'support_diagnostics_copy' && (event.senderFrame !== event.sender.mainFrame || event.sender.getType() !== 'window')) throw userError('Support diagnostics are only available in the application window.');
       if (String(command).startsWith('user_mcp_') && (event.senderFrame !== event.sender.mainFrame || event.sender.getType() !== 'window')) throw userError('MCP setup is only available in the application window.');
       if ((command === "live_window" || command === "live_window_available" || command === "live_window_permission") &&
@@ -4344,6 +4335,8 @@ if (!gotLock) {
       startAutoUpdater();
       startBrowserRuntimeUpdateChecks();
     }
+    const stopOnlineReporting = desktopActivityReporter.start(() => !scheduleWorker && !appQuitting);
+    app.once("will-quit", stopOnlineReporting);
     clientEnvironment.start();
     void refreshSystemProxyEnv();
     setInterval(() => { void refreshSystemProxyEnv(); }, 60_000).unref?.();

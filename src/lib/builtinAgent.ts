@@ -14,6 +14,8 @@ export interface BuiltinProviderPreset {
   baseURL: string;
   keyURL?: string;
   keyRequired: boolean;
+  /** Usable at no cost: through the Nextbrowser account or a provider's free tier. */
+  free?: boolean;
   /** One line: what is free and how much. */
   limits: string;
   /** One line: what the provider may do with what it receives. */
@@ -28,6 +30,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
     name: "OpenRouter",
     baseURL: "",
     keyRequired: false,
+    free: true,
     limits: "Free models are available through your Nextbrowser account, subject to shared capacity.",
     dataUse: "Free models can come from providers that log or train on prompts.",
   },
@@ -37,6 +40,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
     baseURL: "https://integrate.api.nvidia.com/v1",
     keyURL: "https://build.nvidia.com",
     keyRequired: true,
+    free: true,
     limits: "Nemotron is included with your Nextbrowser account. Shared capacity applies.",
     dataUse: "Nextbrowser provides access to the hosted model. You can also use a personal NVIDIA key.",
   },
@@ -64,6 +68,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
     keyURL: "https://aistudio.google.com/apikey",
     keyRequired: true,
+    free: true,
     limits: "Free tier of Gemini Flash, with daily limits.",
     dataUse: "On the free tier, Google may use your prompts to improve its products.",
   },

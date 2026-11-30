@@ -205,7 +205,7 @@ export function BuiltinAgentSetup({ onReady, initialProvider, activateOnSave = t
           >
             <span className="builtin-agent-provider-head">
               <strong>{item.name}</strong>
-              {item.id === DEFAULT_BUILTIN_PROVIDER && <span className="experimental-pill">{translate("Free")}</span>}
+              {item.free && <span className="experimental-pill">{translate("Free")}</span>}
               {status?.keys[item.id] && <Icon name="checkmark.circle.fill" size={14} className="ok" />}
             </span>
             <span className="muted small">{item.limits}</span>
@@ -279,7 +279,7 @@ export function BuiltinAgentSetup({ onReady, initialProvider, activateOnSave = t
           </button></Tooltip>
         </span>
         {provider === "openrouter" ? (
-          <Select label={translate("Free OpenRouter model")} searchPlaceholder={translate("Search free models…")} value={model}
+          <Select overlay label={translate("Free OpenRouter model")} searchPlaceholder={translate("Search free models…")} value={model}
             options={freeModels} disabled={!freeModels.length || !!busy}
             onChange={value => { setModel(value); setTest(undefined); setSaved(false); }} />
         ) : models.length ? (

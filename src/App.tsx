@@ -45,7 +45,6 @@ import { ThemePresets } from "./components/ThemePresets";
 import { useAppearance } from "./lib/useAppearance";
 import { confirmedBrowserRuntimeUpdates } from "./lib/browserRuntimeUpdate";
 import { flushAnalyticsEngagement, initAnalytics, trackEvent, trackScreenView } from "./lib/analytics";
-import { observeDesktopActivity } from "./lib/desktopActivity";
 import { observeAccountActivity } from "./lib/accountActivity";
 import {
   OPEN_AGENT_SETTINGS_EVENT,
@@ -1454,11 +1453,6 @@ export function App() {
   useEffect(() => {
     if (authed && activityOwner && !preview) return observeAccountActivity(activityOwner);
   }, [authed, activityOwner, preview]);
-
-  useEffect(() => {
-    if (!authed || preview) return;
-    return observeDesktopActivity(() => invoke("desktop_activity"));
-  }, [authed, preview]);
 
   useEffect(() => {
     const heartbeat = window.setInterval(() => {

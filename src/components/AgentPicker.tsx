@@ -2,9 +2,13 @@ import { translate } from "../shared/lib/i18n";
 import { Tooltip } from "../shared/ui";
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AGENTS, agentById } from "../agents";
+import { AGENTS, BUILTIN_AGENT_ID, agentById } from "../agents";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
+
+// The built-in agent is the one that needs no CLI and runs on free models, so
+// it leads the list and is found by "free".
+const PICKER_AGENTS = [...AGENTS].sort((a, b) => Number(b.id === BUILTIN_AGENT_ID) - Number(a.id === BUILTIN_AGENT_ID));
 
 interface AgentPickerProps {
   compact?: boolean;
@@ -23,10 +27,11 @@ export function AgentPicker({ compact = false, createChatOnSwitch = false, label
   const current = agentById(agentId);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return AGENTS;
-    return AGENTS.filter((agent) =>
+    if (!q) return PICKER_AGENTS;
+    return PICKER_AGENTS.filter((agent) =>
       agent.name.toLowerCase().includes(q) ||
-      agent.binary.toLowerCase().includes(q),
+      agent.binary.toLowerCase().includes(q) ||
+      (agent.id === BUILTIN_AGENT_ID && ["free", translate("Free").toLowerCase()].some((word) => word.includes(q))),
     );
   }, [query]);
 
@@ -119,7 +124,10 @@ export function AgentPicker({ compact = false, createChatOnSwitch = false, label
                   aria-selected={agent.id === agentId}
                   onClick={() => choose(agent.id)}
                 >
-                  <span>{agent.name}</span>
+                  <span className="agent-row-name">
+                    {agent.name}
+                    {agent.id === BUILTIN_AGENT_ID && <span className="experimental-pill">{translate("Free")}</span>}
+                  </span>
                   {agent.id === agentId && <Icon name="checkmark" size={12} className="accent-icon" />}
                 </button></Tooltip>
               ))}

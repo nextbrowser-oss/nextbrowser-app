@@ -63,7 +63,7 @@
 .personal-proxy-popover .personal-proxy-item { background: transparent; border: 0; }
 .personal-proxy-popover .personal-proxy-copy small, .personal-proxy-popover .personal-proxy-empty { color: var(--glass-inverse-muted); }
 .personal-proxy-popover .plain-icon-btn { color: inherit; }
-.personal-proxy-popover .personal-proxy-row { padding: 8px 0; }
+.personal-proxy-popover .personal-proxy-row { padding: 8px; }
 .proxy-import-file { color: var(--accent); cursor: pointer; }
 .proxy-import-file input { width: 1px; height: 1px; position: absolute; opacity: 0; }
 .account-profile-page {

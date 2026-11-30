@@ -7,7 +7,7 @@ export function InterfaceLanguageSetting() {
   const [preference, setPreference] = useState(readLanguagePreference);
   return <div className="settings-row">
     <span className="muted small">{translate("Interface language")}</span>
-    <Select label={translate("Interface language")} value={preference}
+    <Select overlay label={translate("Interface language")} value={preference}
       options={[{ value: "auto", label: translate("Automatic (keyboard layout)") },
         ...Object.entries(languageNames).map(([value, label]) => ({ value, label }))]}
       onChange={value => {

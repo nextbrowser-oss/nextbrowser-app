@@ -6,6 +6,10 @@ import "./popover.css";
 
 type TriggerProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref: Ref<HTMLButtonElement> };
 
+type OpenFlyout = { contains: (node: Node) => boolean; anchor: () => Element | null; close: () => void };
+/** Hover flyouts open right now. Opening one closes the rest, so neighbouring rail flyouts never stack. */
+const openFlyouts = new Set<OpenFlyout>();
+
 /** Non-modal anchored surface. The caller owns content, state and product actions. */
 export function Popover({ label, open, onOpenChange, trigger, children, side = "bottom", align = "center", boundaryRef, anchorElement, openOnHover = false, dismissOnOutside = true, className = "" }: {
   label: string;
@@ -29,6 +33,7 @@ export function Popover({ label, open, onOpenChange, trigger, children, side = "
   const pinned = useRef(false);
   const changeOpen = useRef(onOpenChange);
   useLayoutEffect(() => { changeOpen.current = onOpenChange; }, [onOpenChange]);
+  const closedByPeer = useRef(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>();
   const cancelLeave = () => { clearTimeout(leaveTimer.current); };
   const enter = () => {
@@ -43,6 +48,24 @@ export function Popover({ label, open, onOpenChange, trigger, children, side = "
   };
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
   useEffect(() => { if (!open) { clearTimeout(leaveTimer.current); pinned.current = false; pointerOpened.current = false; } }, [open]);
+  useEffect(() => {
+    if (!open || !openOnHover) return;
+    closedByPeer.current = false;
+    const self: OpenFlyout = {
+      contains: node => !!surface.current?.contains(node),
+      anchor: () => anchorElement ?? anchor.current,
+      close: () => { closedByPeer.current = true; changeOpen.current(false); },
+    };
+    const mine = self.anchor();
+    for (const other of [...openFlyouts]) {
+      const theirs = other.anchor();
+      // A flyout opened from inside another one is its child, not a rival.
+      if ((mine && other.contains(mine)) || (theirs && self.contains(theirs))) continue;
+      other.close();
+    }
+    openFlyouts.add(self);
+    return () => { openFlyouts.delete(self); };
+  }, [open, openOnHover, anchorElement]);
   const [position, setPosition] = useState<{ left: number; top: number; maxWidth: number }>();
   useLayoutEffect(() => {
     if (!open) return;
@@ -96,7 +119,9 @@ export function Popover({ label, open, onOpenChange, trigger, children, side = "
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("focusin", focus);
-      if (popup?.contains(document.activeElement) || document.activeElement === document.body) button?.focus();
+      // A flyout closed because a neighbour opened must not pull focus back to
+      // its trigger: that focus would land outside the neighbour and close it.
+      if (!closedByPeer.current && (popup?.contains(document.activeElement) || document.activeElement === document.body)) button?.focus();
     };
   }, [open, dismissOnOutside, anchorElement]);
   return <>

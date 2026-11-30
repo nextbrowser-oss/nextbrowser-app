@@ -45,6 +45,14 @@ test('a site that asks to sign in stops the job and leaves the sign-in page in f
 
 test('jobs on one profile run one after another and the downloaded file is removed', async t => {
   const tmpRoot = fixture(t);
+  const cleanupStarted = Promise.withResolvers();
+  const allowCleanup = Promise.withResolvers();
+  const remove = fs.promises.rm.bind(fs.promises);
+  t.mock.method(fs.promises, 'rm', async (dir, options) => {
+    cleanupStarted.resolve();
+    await allowCleanup.promise;
+    return remove(dir, options);
+  });
   let running = 0, overlap = false;
   const publisher = createProfilePublisher({ endpointFor: async () => 'http://127.0.0.1:1', tmpRoot, openTabImpl: async () => {
     running++; if (running > 1) overlap = true;
@@ -57,6 +65,13 @@ test('jobs on one profile run one after another and the downloaded file is remov
   const profile = { name: 'p1', label: 'One', runtime: 'clawbrowser' };
   const first = publisher.publish({ owner: 'a', profile, platform: 'youtube', contentId: 'c', title: 'T', caption: 'C', download });
   const second = publisher.publish({ owner: 'a', profile, platform: 'facebook', contentId: 'c', title: 'T', caption: 'C', download });
+  await cleanupStarted.promise;
+  try {
+    assert.deepEqual(publisher.list('a').map(job => job.state), ['running', 'queued']);
+    assert.equal(fs.existsSync(files[0]), true);
+  } finally {
+    allowCleanup.resolve();
+  }
   await wait(publisher, 'a', first.id);
   await wait(publisher, 'a', second.id);
   assert.equal(overlap, false);
