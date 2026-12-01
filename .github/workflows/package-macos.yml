@@ -3,7 +3,7 @@ name: Package macOS
 on:
   workflow_call:
     inputs:
-      corporate_signing:
+      developer_id_signing:
         type: boolean
         required: true
       version_tag:
@@ -12,48 +12,67 @@ on:
       artifact_name:
         type: string
         required: true
+    secrets:
+      MAC_CERT_P12_BASE64:
+        required: false
+      MAC_CERT_P12_PASSWORD:
+        required: false
+      APPLE_API_KEY_P8:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER:
+        required: false
 
 permissions:
   contents: read
 
 jobs:
-  select-runner:
-    runs-on: ubuntu-latest
-    outputs:
-      runner: ${{ steps.select.outputs.runner }}
-    steps:
-      - id: select
-        env:
-          CORPORATE_SIGNING: ${{ inputs.corporate_signing }}
-          SIGNING_READY: ${{ vars.MAC_SIGNING_READY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$CORPORATE_SIGNING" = true ]; then
-            if [ "$SIGNING_READY" != true ]; then
-              echo "::error::Corporate Mac signing is not configured. Complete CLAW-566 and set MAC_SIGNING_READY=true after runner/keychain/notarization setup."
-              exit 1
-            fi
-            echo 'runner=["self-hosted","macOS","ARM64","nextbrowser-macos-signing"]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'runner=["macos-15"]' >> "$GITHUB_OUTPUT"
-          fi
-
   package:
-    needs: select-runner
-    runs-on: ${{ fromJSON(needs.select-runner.outputs.runner) }}
+    runs-on: macos-15
     timeout-minutes: 120
-    concurrency:
-      group: macos-package-${{ inputs.corporate_signing && 'corporate-signer' || github.run_id }}
-      cancel-in-progress: false
-    env:
-      MAC_SIGNING_KEYCHAIN: ${{ inputs.corporate_signing && vars.MAC_SIGNING_KEYCHAIN || '' }}
-      MAC_NOTARY_KEYCHAIN: ${{ inputs.corporate_signing && vars.MAC_NOTARY_KEYCHAIN || '' }}
-      MAC_NOTARY_PROFILE: ${{ inputs.corporate_signing && vars.MAC_NOTARY_PROFILE || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Load Developer ID certificate and notarization key
+        if: inputs.developer_id_signing
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_P12_PASSWORD: ${{ secrets.MAC_CERT_P12_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          for name in MAC_CERT_P12_BASE64 MAC_CERT_P12_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set. See docs/macos-signing.md."
+              exit 1
+            fi
+          done
+          keychain="$RUNNER_TEMP/developer-id.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          p12="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$MAC_CERT_P12_BASE64" | base64 --decode > "$p12"
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$MAC_CERT_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$p12"
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" || true
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          key="$RUNNER_TEMP/notary-key.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          xcrun notarytool store-credentials nextbrowser-notary --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --keychain "$keychain"
+          rm -f "$key"
+          {
+            echo "MAC_SIGNING_KEYCHAIN=$keychain"
+            echo "MAC_NOTARY_KEYCHAIN=$keychain"
+            echo "MAC_NOTARY_PROFILE=nextbrowser-notary"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -67,16 +86,16 @@ jobs:
       - name: Critical feature regressions (mandatory)
         run: npm run test:critical
       - run: npm test
-      - name: Sign and notarize on the corporate Mac
-        if: inputs.corporate_signing
+      - name: Sign and notarize with Developer ID
+        if: inputs.developer_id_signing
         run: node scripts/macos-signing.mjs
       - name: Build ad-hoc test candidate
-        if: ${{ !inputs.corporate_signing }}
+        if: ${{ !inputs.developer_id_signing }}
         run: npm run dist:mac -- -c.mac.identity="-" -c.mac.notarize=false -c.dmg.sign=false
       - name: Verify production Settings blur
         run: node node_modules/electron/cli.js scripts/test-settings-blur.cjs
       - name: Verify ad-hoc candidate signature
-        if: ${{ !inputs.corporate_signing }}
+        if: ${{ !inputs.developer_id_signing }}
         run: |
           set -euo pipefail
           codesign --verify --deep --strict --verbose=2 release/mac-arm64/NextBrowser.app
@@ -98,3 +117,7 @@ jobs:
             release/macos-SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+      - name: Remove signing keychain
+        if: always() && inputs.developer_id_signing
+        run: |
+          if [ -n "${MAC_SIGNING_KEYCHAIN:-}" ]; then security delete-keychain "$MAC_SIGNING_KEYCHAIN" || true; fi

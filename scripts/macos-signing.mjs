@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const yaml = require('js-yaml');
-export const IDENTITY = 'Developer ID Application: MULTILOGIN OÜ (98Y48GDG5M)';
-export const TEAM = '98Y48GDG5M';
+export const IDENTITY = 'Developer ID Application: TrustedClicks Technology OU (Y8B6MZWW9C)';
+export const TEAM = 'Y8B6MZWW9C';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const execute = promisify(execFile);
 
@@ -28,7 +28,7 @@ async function run(command, args, timeout = 60_000, stdoutOnly = false) {
 
 export function signatureEvidence(output, hardened = true) {
   const lines = output.split(/\r?\n/);
-  assert.ok(lines.includes(`Authority=${IDENTITY}`), 'Corporate Developer ID signature is required');
+  assert.ok(lines.includes(`Authority=${IDENTITY}`), 'The TrustedClicks Developer ID signature is required');
   assert.ok(lines.includes(`TeamIdentifier=${TEAM}`), 'Unexpected signing team');
   assert.ok(!lines.includes('Signature=adhoc'), 'Ad-hoc signatures are not production signatures');
   if (hardened) assert.match(output, /flags=[^\r\n]*\bruntime\b/, 'Hardened runtime is required');
@@ -82,10 +82,10 @@ export async function refreshUpdateMetadata(directory, version) {
 }
 
 async function configuration() {
-  assert.equal(process.platform, 'darwin', 'Corporate signing must run on the corporate Mac');
-  assert.equal(process.arch, 'arm64', 'The configured corporate signer is Apple Silicon');
+  assert.equal(process.platform, 'darwin', 'Developer ID signing must run on macOS');
+  assert.equal(process.arch, 'arm64', 'Developer ID signing builds the Apple Silicon package');
   const { MAC_SIGNING_KEYCHAIN, MAC_NOTARY_KEYCHAIN, MAC_NOTARY_PROFILE } = process.env;
-  assert.ok(MAC_SIGNING_KEYCHAIN && path.isAbsolute(MAC_SIGNING_KEYCHAIN), 'Set MAC_SIGNING_KEYCHAIN to the existing prod.keychain path');
+  assert.ok(MAC_SIGNING_KEYCHAIN && path.isAbsolute(MAC_SIGNING_KEYCHAIN), 'Set MAC_SIGNING_KEYCHAIN to the keychain holding the Developer ID identity');
   assert.ok(MAC_NOTARY_KEYCHAIN && path.isAbsolute(MAC_NOTARY_KEYCHAIN), 'Set the existing notarization credential keychain path');
   assert.ok(MAC_NOTARY_PROFILE?.trim(), 'Set MAC_NOTARY_PROFILE to an existing notarytool profile');
   const config = { keychain: await fs.realpath(MAC_SIGNING_KEYCHAIN), notaryKeychain: await fs.realpath(MAC_NOTARY_KEYCHAIN), profile: MAC_NOTARY_PROFILE.trim() };
@@ -102,7 +102,7 @@ function notaryArgs(config) {
 
 async function preflight(config) {
   const identities = await run('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning', config.keychain]);
-  assert.ok(identities.includes(`"${IDENTITY}"`), 'The corporate identity/private key is unavailable');
+  assert.ok(identities.includes(`"${IDENTITY}"`), 'The Developer ID identity/private key is unavailable');
   await run('/usr/bin/xcrun', ['notarytool', 'history', ...notaryArgs(config), '--output-format', 'json']);
   const probeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextbrowser-sign-probe-'));
   try {
@@ -111,7 +111,7 @@ async function preflight(config) {
     await run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--keychain', config.keychain, '--sign', IDENTITY, probe]);
     signatureEvidence(await run('/usr/bin/codesign', ['-dv', '--verbose=4', probe]));
   } finally { await fs.rm(probeDir, { recursive: true, force: true }); }
-  console.log('Corporate keychain identity, non-interactive signing and notarization profile verified.');
+  console.log('Developer ID identity, non-interactive signing and notarization profile verified.');
 }
 
 async function verifyApp(app, version) {
@@ -158,11 +158,11 @@ async function finalize(config) {
     if (detached) await fs.rmdir(mount);
   }
   await refreshUpdateMetadata(directory, version);
-  const evidence = { status: 'passed', version, commit: process.env.GITHUB_SHA, ...main, notarization_id: submitted.id, dmg_and_zip_verified: true, private_key_exported: false };
+  const evidence = { status: 'passed', version, commit: process.env.GITHUB_SHA, ...main, notarization_id: submitted.id, dmg_and_zip_verified: true };
   await fs.writeFile(path.join(directory, 'macos-signing-evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
   const output = (await fs.readdir(directory)).filter(name => /\.(dmg|zip|blockmap)$/.test(name) || ['latest-mac.yml', 'macos-signing-evidence.json'].includes(name)).sort();
   await fs.writeFile(path.join(directory, 'macos-SHA256SUMS'), (await Promise.all(output.map(async name => `${await fileHash(path.join(directory, name), 'sha256')}  ${name}`))).join('\n') + '\n');
-  console.log('Corporate DMG, updater ZIP, notarization, Gatekeeper and final updater hashes verified.');
+  console.log('Signed DMG, updater ZIP, notarization, Gatekeeper and final updater hashes verified.');
 }
 
 async function main() {
@@ -173,7 +173,7 @@ async function main() {
   await new Promise((resolve, reject) => {
     const child = spawn('npm', ['run', 'dist:mac', '--', `-c.mac.identity=${qualifier}`, '-c.forceCodeSigning=true', '-c.mac.hardenedRuntime=true', '-c.mac.notarize=true', '-c.dmg.sign=true'], { cwd: root, env, stdio: 'inherit' });
     child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Corporate macOS build failed (${code})`)));
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Signed macOS build failed (${code})`)));
   });
   await finalize(config);
 }

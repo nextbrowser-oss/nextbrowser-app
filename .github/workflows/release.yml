@@ -11,8 +11,9 @@ permissions:
 jobs:
   macos:
     uses: ./.github/workflows/package-macos.yml
+    secrets: inherit
     with:
-      corporate_signing: true
+      developer_id_signing: true
       version_tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       artifact_name: NextBrowser-macOS-${{ github.sha }}
 
@@ -83,7 +84,7 @@ jobs:
         with:
           name: NextBrowser-Windows-${{ github.sha }}
           path: release-artifacts
-      - name: Require verified corporate macOS artifacts
+      - name: Require verified Developer ID macOS artifacts
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -93,10 +94,9 @@ jobs:
           assert.equal(evidence.status,'passed');
           assert.equal(evidence.commit,process.env.GITHUB_SHA);
           assert.equal(evidence.version,pkg.version);
-          assert.equal(evidence.team,'98Y48GDG5M');
-          assert.equal(evidence.identity,'Developer ID Application: MULTILOGIN OÜ (98Y48GDG5M)');
+          assert.equal(evidence.team,'Y8B6MZWW9C');
+          assert.equal(evidence.identity,'Developer ID Application: TrustedClicks Technology OU (Y8B6MZWW9C)');
           assert.equal(evidence.dmg_and_zip_verified,true);
-          assert.equal(evidence.private_key_exported,false);
           NODE
           cd release-artifacts
           sha256sum --check macos-SHA256SUMS
