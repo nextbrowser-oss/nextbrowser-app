@@ -8,7 +8,7 @@ export interface AppInfo { id: string; name: string; version: string; descriptio
 export type WidgetSurface = 'chat.panel' | 'settings.design';
 export type GridSize = [number, number];
 export interface WidgetBlock { id: string; name: string; surfaces: WidgetSurface[]; grid: {min: GridSize; preferred: GridSize; max: GridSize} }
-export interface AppInfo { skill?: string; widgets?: WidgetBlock[]; sourcePublication?: string }
+export interface AppInfo { skill?: string; widgets?: WidgetBlock[]; sourcePublication?: string; group?: string }
 export interface ListingText { description: string; useCases: string[]; requirements: string; example: string; screenshots: Record<string, string> }
 export interface CatalogApp extends AppInfo {
   publicationId?: string;

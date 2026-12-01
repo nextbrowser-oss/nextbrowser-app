@@ -31,14 +31,19 @@ async function measure() {
   const evaluate = source => win.webContents.executeJavaScript(source);
   await once(win.webContents, 'did-finish-load');
   await until(() => evaluate("!!document.querySelector('.app > .sidebar')"));
-  const read = () => evaluate(`import('/src/lib/accountActivity.ts').then(({readActivity}) =>
-    Object.values(readActivity('${owner}').days).reduce((sum, day) => sum + day.ms, 0))`);
+  await evaluate("import('/src/lib/interfaceLanguage.ts').then(m => m.selectInterfaceLanguage('en'))");
+  const read = (field = 'ms') => evaluate(`import('/src/lib/accountActivity.ts').then(({readActivity}) =>
+    Object.values(readActivity('${owner}').days).reduce((sum, day) => sum + (day['${field}'] ?? 0), 0))`);
   if (process.env.CLOCK_VERIFY_MS) {
     const actual = await read();
     const expected = Number(process.env.CLOCK_VERIFY_MS);
     console.log('After restart (ms): stored', actual, 'stopwatch total', expected);
     assert.ok(Math.abs(actual - expected) < 1200, 'restart kept the final partial interval');
-    if (process.env.CLOCK_PHASE === 'verify') { app.quit(); return; }
+    if (process.env.CLOCK_PHASE === 'verify') {
+      assert.ok(Math.abs(await read('onlineMs') - Number(process.env.CLOCK_VERIFY_ONLINE_MS)) < 1800, 'restart kept the online interval');
+      app.quit();
+      return;
+    }
   }
   win.show();
   win.focus();
@@ -61,11 +66,11 @@ async function measure() {
     observeAccountActivity('${owner}');
   })`);
   console.log('Timing focused account window...');
-  await until(() => evaluate("!!document.querySelector('.account-metric-value b')"));
+  await until(() => evaluate("!!document.querySelector('.account-series-focus b')"));
   if (process.env.CLOCK_PHASE === 'partial') {
     await evaluate('new Promise(resolve => setTimeout(resolve, 4000))');
-    assert.ok(win.isFocused() && await evaluate('document.hasFocus()'));
-    process.send({expected:Math.round(baseline + performance.now() - start)});
+    pauseClock();
+    process.send({expected:Math.round(baseline + foregroundMs)});
     app.quit();
     return;
   }
@@ -79,13 +84,16 @@ async function measure() {
   const before = await read();
   console.log('Foreground (ms): stopwatch', Math.round(active), 'account', before - baseline);
   assert.ok(Math.abs(before - baseline - active) < 1200);
-  if (before >= 60000 && before < 120000) assert.equal(await evaluate("document.querySelector('.account-metric-value b').textContent"), '1 min');
+  if (before >= 60000 && before < 120000) assert.match(await evaluate("document.querySelector('.account-series-focus b').textContent"), /^1 min \d+ s$/);
   console.log('Minimized:',win.isMinimized(),'renderer focused:',await evaluate('document.hasFocus()'));
+  const onlineBefore = await read('onlineMs');
   await wait(16000);
   const after = await read();
-  console.log('Minimized (16 s): added', after - before, 'ms');
+  const onlineAfter = await read('onlineMs');
+  console.log('Minimized (16 s): foreground', after - before, 'ms; online', onlineAfter - onlineBefore, 'ms');
   assert.equal(after, before);
-  process.send({expected:after});
+  assert.ok(Math.abs(onlineAfter - onlineBefore - 16000) < 1500);
+  process.send({expected:after, online:onlineAfter});
   app.quit();
 }
 
@@ -96,17 +104,18 @@ async function test() {
   const server = await createServer({root, cacheDir:path.join(fixture,'vite-cache'), server:{host:'127.0.0.1',strictPort:false,watch:null,hmr:false,fs:{allow:[root, modules]}},logLevel:'error'});
   try {
     await server.listen();
-    let expected;
+    let expected, online;
     for (const phase of ['partial','measure','verify']) {
       const env = {...process.env, VITE_DEV_SERVER_URL:server.resolvedUrls.local[0] + '?preview=main',
-        CLOCK_PHASE:phase, NEXTBROWSER_DEV_DATA_ROOT:fixture, NBC_AUTO_UPDATE:'0', NEXTBROWSER_ERROR_REPORTING:'0', NEXTBROWSER_DEVICE_REPORTING:'0'};
+        CLOCK_PHASE:phase, NEXTBROWSER_DEV_DATA_ROOT:fixture, NEXTBROWSER_SMOKE_LAUNCH:'1', NBC_AUTO_UPDATE:'0', NEXTBROWSER_ERROR_REPORTING:'0', NEXTBROWSER_DEVICE_REPORTING:'0'};
       if (phase !== 'partial') {
         assert.ok(expected > 0);
         env.CLOCK_VERIFY_MS = String(expected);
+        if (online !== undefined) env.CLOCK_VERIFY_ONLINE_MS = String(online);
       }
       delete env.ELECTRON_RUN_AS_NODE;
       const child = spawn(require('electron'), [script, '--user-data-dir=' + path.join(fixture,'app')], {cwd:root, env, timeout:150000, stdio:['ignore','inherit','inherit','ipc']});
-      child.on('message', message => { expected = message.expected; });
+      child.on('message', message => { expected = message.expected; online = message.online; });
       const [code] = await once(child, 'exit');
       assert.equal(code, 0, phase);
     }

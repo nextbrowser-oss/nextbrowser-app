@@ -23,7 +23,6 @@ function Shortcuts({ owner }: { owner: string }) {
   const endDrag = () => { setDragged(undefined); setOver(undefined); };
   if (!pinned.length) return null;
   return <>
-    <hr className="mini-app-rail-divider" aria-hidden="true" />
     {pinned.map((app, index) => {
       const canDrop = from >= 0 && from !== index;
       const position = from < index ? 'after' : 'before';

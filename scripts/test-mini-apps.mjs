@@ -132,7 +132,7 @@ try {
   await checkWindowLayout();
   const pin = () => page.getByRole('switch', { name: 'Show in rail' });
   const shortcut = name => page.getByRole('button', { name: 'Open pinned app ' + name, exact: true });
-  const divider = () => page.locator('#app-sidebar .mini-app-rail-divider');
+  const divider = () => page.locator('#app-sidebar .mini-app-rail-divider:visible');
   assert.equal(await pin().isChecked(), false);
   assert.equal(await shortcut('Kanban').count(), 0);
   assert.equal(await divider().count(), 0);
@@ -148,6 +148,22 @@ try {
   await checkWindowLayout();
   assert.equal(await board(() => typeof window.nextbrowser), 'undefined');
   assert.equal(await board(() => typeof window.require), 'undefined');
+  const { hostAccent, inlineAccent } = await page.evaluate(() => ({
+    hostAccent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+    inlineAccent: document.documentElement.style.getPropertyValue('--accent'),
+  }));
+  const guestAccent = () => board(() => getComputedStyle(document.documentElement).getPropertyValue('--nb-accent').trim());
+  await until(async () => await guestAccent() === hostAccent);
+  await page.evaluate(() => document.documentElement.style.setProperty('--accent', '#07aa55'));
+  await until(async () => await guestAccent() === '#07aa55');
+  await page.locator('webview.mini-apps-guest').evaluate(guest => new Promise(resolve => {
+    guest.addEventListener('dom-ready', () => resolve(true), { once: true });
+    guest.reload();
+  }));
+  await waitForBoard();
+  await until(async () => await guestAccent() === '#07aa55');
+  await page.evaluate(original => document.documentElement.style.setProperty('--accent', original), inlineAccent);
+  await until(async () => await guestAccent() === hostAccent);
   const viewport = await page.locator('webview.mini-apps-guest').boundingBox();
   const addButton = await board(() => document.querySelector('#add').getBoundingClientRect().toJSON());
   await page.mouse.click(viewport.x + addButton.x + addButton.width / 2, viewport.y + addButton.y + addButton.height / 2);

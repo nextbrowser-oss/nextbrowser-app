@@ -1,10 +1,11 @@
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 
-function createAccountActivity({ settings, workerFile = path.join(__dirname, 'account-activity-worker.cjs'), warn = console.warn }) {
+function createAccountActivity({ settings, isInteractive = () => true, workerFile = path.join(__dirname, 'account-activity-worker.cjs'), warn = console.warn }) {
   const windows = new Map();
   const pending = new Map();
   let worker, sequence = 0, lastOwner = null, lastCheckpoint = 0, timer, locked = false, suspended = false;
+  let lastFocused = false, windowlessOwner = null;
   const key = owner => 'nextbrowser.accountActivity.' + owner;
   function startWorker() {
     const thread = new Worker(workerFile);
@@ -35,14 +36,21 @@ function createAccountActivity({ settings, workerFile = path.join(__dirname, 'ac
     return thread;
   }
   function sample(force = false, flush = false) {
-    let owner = null;
-    if (!locked && !suspended) for (const [win, state] of windows) {
-      if (state.owner && !win.isDestroyed() && state.visible && !state.minimized && (state.focused || state.live)) {
-        owner = state.owner;
-        break;
+    let owner = null, focused = false;
+    if (!locked && !suspended && isInteractive()) {
+      owner = windowlessOwner;
+      for (const [win, state] of windows) {
+        if (!state.owner || win.isDestroyed()) continue;
+        owner ??= state.owner;
+        if (state.visible && !state.minimized && (state.focused || state.live)) {
+          owner = state.owner;
+          focused = true;
+          break;
+        }
       }
     }
-    if (!force && owner === lastOwner) return;
+    const changed = owner !== lastOwner || focused !== lastFocused;
+    if (!force && !changed) return;
     if (!worker && !owner) return;
     const at = Date.now(), monotonic = performance.now();
     worker ??= startWorker();
@@ -51,10 +59,11 @@ function createAccountActivity({ settings, workerFile = path.join(__dirname, 'ac
     const result = flush ? new Promise(resolve => pending.set(id, resolve)) : undefined;
     const seed = owner && owner !== lastOwner ? settings().snapshot().values[key(owner)] : undefined;
     // Update the visible clock every second. Checkpoint on transitions, flush and the regular 15s cadence.
-    const persist = flush || owner !== lastOwner || monotonic - lastCheckpoint >= 15_000;
+    const persist = flush || changed || monotonic - lastCheckpoint >= 15_000;
     if (persist) lastCheckpoint = monotonic;
     lastOwner = owner;
-    worker.postMessage({ id, owner, at, monotonic, seed, persist });
+    lastFocused = focused;
+    worker.postMessage({ id, owner, focused, at, monotonic, seed, persist });
     if (owner && !timer) timer = setInterval(() => sample(true), 1000).unref();
     if (!owner && timer) { clearInterval(timer); timer = undefined; }
     return result;
@@ -67,11 +76,17 @@ function createAccountActivity({ settings, workerFile = path.join(__dirname, 'ac
         ['focus','focused',true], ['blur','focused',false], ['minimize','minimized',true],
         ['restore','minimized',false], ['show','visible',true], ['hide','visible',false],
       ]) win.on(event, () => { state[field] = value; sample(); });
-      win.once('closed', () => { windows.delete(win); sample(); });
+      win.once('closed', () => {
+        windows.delete(win);
+        // On macOS closing the last window leaves the signed-in app running.
+        if (!windows.size && process.platform === 'darwin') windowlessOwner = state.owner;
+        sample();
+      });
     },
     owner(win, owner) {
       const state = windows.get(win);
       if (!state) return;
+      windowlessOwner = null;
       state.owner = owner;
       if (owner) {
         const saved = settings().snapshot().values[key(owner)];
@@ -87,8 +102,15 @@ function createAccountActivity({ settings, workerFile = path.join(__dirname, 'ac
       if (state) { state.live = focused; sample(); }
     },
     bindPower(monitor) {
+      locked = monitor.getSystemIdleState?.(1) === 'locked';
       for (const [event, value] of [['suspend',true],['resume',false]]) monitor.on(event, () => { suspended = value; sample(); });
       for (const [event, value] of [['lock-screen',true],['unlock-screen',false]]) monitor.on(event, () => { locked = value; sample(); });
+    },
+    refresh() { sample(); },
+    logout() {
+      windowlessOwner = null;
+      for (const state of windows.values()) state.owner = null;
+      sample();
     },
     async flush() { await sample(true, true); await settings().flush(); },
   };

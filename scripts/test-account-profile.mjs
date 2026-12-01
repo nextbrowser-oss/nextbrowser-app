@@ -30,7 +30,7 @@ let app;
 try {
   await server.listen();
   const url = server.resolvedUrls.local[0] + '?preview=main';
-  const env = {...process.env,VITE_DEV_SERVER_URL:url,NEXTBROWSER_DEV_DATA_ROOT:fixture,NBC_AUTO_UPDATE:'0',NEXTBROWSER_ERROR_REPORTING:'0',NEXTBROWSER_DEVICE_REPORTING:'0'};
+  const env = {...process.env,VITE_DEV_SERVER_URL:url,NEXTBROWSER_DEV_DATA_ROOT:fixture,NEXTBROWSER_SMOKE_LAUNCH:'1',NBC_AUTO_UPDATE:'0',NEXTBROWSER_ERROR_REPORTING:'0',NEXTBROWSER_DEVICE_REPORTING:'0'};
   delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({args:[root,'--user-data-dir=' + path.join(fixture,'app')],executablePath:createRequire(import.meta.url)('electron'),env,timeout:20000});
   const page = await app.firstWindow({timeout:20000});
@@ -38,14 +38,15 @@ try {
   await page.locator('.app > .sidebar').waitFor();
   await app.evaluate((_electron,env) => { Object.assign(process.env,env); },scanEnv);
   await page.evaluate(async () => {
+    await (await import('/src/lib/interfaceLanguage.ts')).selectInterfaceLanguage('en');
     const {useStore} = await import('/src/store.ts');
     useStore.setState({accountOwnerId:'account-ui-fixture'});
   });
   const firstRailButton = page.locator('#app-sidebar').getByRole('button').first();
   const projectSwitch = page.getByRole('tablist', {name:'Main views'});
   await projectSwitch.getByRole('tab',{name:'Open Automation'}).click();
-  await projectSwitch.waitFor({state:'detached'});
-  for (const tab of ['automation','guide','skills','mini-apps','live','usage','account']) {
+  await projectSwitch.getByRole('tab',{name:'Open Automation', selected:true}).waitFor();
+  for (const tab of ['guide','skills','mini-apps','live','usage','account']) {
     await page.evaluate(async tab => {
       (await import('/src/store.ts')).useStore.getState().setTab(tab);
       await new Promise(requestAnimationFrame);
@@ -82,12 +83,22 @@ try {
     const first = localDay(yesterday.getTime());
     const today = localDay(Date.now());
     settingsStorage.setItem('nextbrowser.accountActivity.account-history-fixture',JSON.stringify({
-      first, lastVisit:Date.now(), days:{[first]:{ms:120000,sessions:2},[today]:{ms:60000,sessions:1}},
+      first, onlineSince:today, lastVisit:Date.now(), days:{[first]:{ms:120000,sessions:2},[today]:{ms:60000,onlineMs:240000,sessions:1}},
     }));
     useStore.setState({accountOwnerId:'account-history-fixture',accountCreatedAt:'2024-01-02T00:00:00Z'});
   });
   const visits = page.getByRole('region',{name:'Visits',exact:true});
   await charts.nth(0).getByText('Time (minutes)',{exact:true}).waitFor();
+  const timeChart = page.getByRole('region',{name:'Time in Nextbrowser',exact:true});
+  assert.equal(await timeChart.locator('.account-series-focus b').innerText(),'3 min 0 s');
+  assert.equal(await timeChart.locator('.account-series-online b').innerText(),'4 min 0 s');
+  assert.match(await timeChart.locator('.account-online-line').getAttribute('d'),/^\s*M[^L]+$/);
+  assert.match(await timeChart.locator('.account-focus-line').getAttribute('d'),/^M.+L/);
+  const points = timeChart.locator('g[tabindex]');
+  await points.first().focus();
+  await page.getByRole('tooltip').filter({hasText:'Not measured'}).waitFor();
+  await points.last().hover();
+  await page.getByRole('tooltip').filter({hasText:'Time online · 4 min 0 s'}).waitFor();
   assert.equal(await visits.locator('.account-chart-label').allTextContents().then(labels => labels.slice(0,3).join(',')),'0,1,2');
   await visits.getByRole('group',{name:'Visits by day'}).locator('g[tabindex]').first().focus();
   assert.equal(await visits.locator('b').innerText(),'2');
@@ -99,7 +110,6 @@ try {
   assert.equal(await summary.getByRole('button',{name:'Sign out'}).count(),0);
   await signOut.hover();
   await page.getByRole('tooltip').filter({hasText:/^Sign out$/}).waitFor();
-  assert.match(await charts.nth(0).locator('..').locator('b').innerText(),/^3 min 0 s$/);
   const editPhoto = summary.getByRole('button',{name:'Edit avatar',exact:true});
   const edit = summary.getByRole('button',{name:'Edit display name',exact:true});
   const save = summary.getByRole('button',{name:'Save',exact:true});
@@ -206,7 +216,7 @@ try {
   await days.filter({hasText:/^3$/}).first().click();
   await days.filter({hasText:/^9$/}).first().click();
   await calendar.getByRole('button',{name:'Apply',exact:true}).click();
-  assert.match(await custom.innerText(),/^03\.\d{2}\.\d{4} – 09\.\d{2}\.\d{4}$/);
+  assert.match(await custom.innerText(),/^(\d{2})\/03\/(\d{4}) – \1\/09\/\2$/);
   assert.equal(await custom.getAttribute('aria-pressed'),'true');
   await page.getByRole('button',{name:'All time',exact:true}).click();
   assert.equal(await calendar.count(),0);

@@ -48,7 +48,7 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, profilePublisher }) {
+function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, profilePublisher, workspaceApps }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
   const store = createStore(root, id => parsePackage(catalog(id)));
   const bindings = new Map();
@@ -323,7 +323,17 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         return;
       }
       case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
-      case 'mini_apps_list': return { installed: store.list(owner), catalog: catalogIds.map(catalogEntry) };
+      case 'mini_apps_list': {
+        const installed = store.list(owner);
+        if (workspaceApps && owner?.startsWith('account/')) {
+          const entries = await workspaceApps.list(owner.slice('account/'.length));
+          for (const { id, label, group } of entries) installed.push({
+            id, name: label, group, generation: id, pinned: false, railIndex: -1,
+            apiVersion: 2, version: '', description: '', icon: 'grid', permissions: [], tools: [],
+          });
+        }
+        return { installed, catalog: catalogIds.map(catalogEntry) };
+      }
       case 'mini_apps_set_widget':
         store.setWidget(owner, id, args.blockId, args.surface, args.size);
         libraryChanged();
@@ -356,7 +366,12 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         libraryChanged();
         return installed;
       }
-      case 'mini_apps_open': return prepare(window, owner, id, args.blockId, args.surface, args.popover);
+      case 'mini_apps_open':
+        if (typeof id === 'string' && id.startsWith('workspace.')) {
+          if (!workspaceApps || !owner?.startsWith('account/') || args.blockId || args.surface || args.popover) throw Error('This mini app is unavailable.');
+          return workspaceApps.prepare(owner.slice('account/'.length), id, window);
+        }
+        return prepare(window, owner, id, args.blockId, args.surface, args.popover);
       case 'mini_apps_remove': {
         if (id === 'music-player') {
           for (const [key,item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);

@@ -8,6 +8,13 @@ const board = miniPanel("kanban");
 const music = miniPanel("music-player");
 
 describe("session mini app panels", () => {
+  it("preserves private mini app tabs in a saved split layout", () => {
+    const id = "workspace." + "a".repeat(64);
+    const state = openDockApp(base, id);
+    expect(readDock(JSON.stringify(state.layout), null)).toEqual(state.layout);
+    expect(readDockFocus(state.focus.join(","))[0]).toBe(miniPanel(id));
+    expect(() => openDockApp(base, "workspace.other")).toThrow();
+  });
   it("opens beside the project at half width and groups the next app in the side pane", () => {
     const first = openDockApp(base, "kanban");
     const second = openDockApp(first, "music-player");

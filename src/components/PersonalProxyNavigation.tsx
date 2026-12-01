@@ -1,6 +1,7 @@
 import { translate } from "../shared/lib/i18n";
 import { useState, type ReactNode } from "react";
-import { Glyph, IconButton, Popover } from "../shared/ui";
+import { Glyph, IconButton } from "../shared/ui";
+import { RailPopover } from "./RailPopover";
 import { Icon } from "./Icon";
 
 export function PersonalProxyNavigation({ count, onLoad, onCreate, renderList }: {
@@ -14,8 +15,8 @@ export function PersonalProxyNavigation({ count, onLoad, onCreate, renderList }:
     if (!next) setQuery("");
   };
   const create = (bulk: boolean) => { changeOpen(false); onCreate(bulk); };
-  return <Popover label={translate("Personal proxies")} open={open} onOpenChange={changeOpen} openOnHover side="right" align="start"
-    className="personal-proxy-popover shared-scrollbarless" trigger={props => <button {...props}
+  return <RailPopover label={translate("Personal proxies")} open={open} onOpenChange={changeOpen}
+    className="personal-proxy-popover" trigger={props => <button {...props}
       className="sidebar-destination" aria-label={translate("Personal proxy")}>
       <Glyph name="network" />
       {count > 0 && <span className="sidebar-destination-count" aria-hidden="true">{count}</span>}
@@ -29,5 +30,5 @@ export function PersonalProxyNavigation({ count, onLoad, onCreate, renderList }:
       <IconButton label={translate("Import proxies")} appearance="plain" size="small" onClick={() => create(true)}><Glyph name="download" size={14} /></IconButton>
     </div>
     {renderList(query)}
-  </Popover>;
+  </RailPopover>;
 }
