@@ -122,13 +122,13 @@ function LibraryView({ owner }: { owner: string }) {
             <ChevronLeft size={16} aria-hidden="true" />
           </IconButton>
           <MiniAppIcon app={current} /><h2>{current.name}</h2>
-          <label className="mini-apps-pin">{translate("Show in rail")} <span className="toggle">
+          {!current.group && <label className="mini-apps-pin">{translate("Show in rail")} <span className="toggle">
             <input type="checkbox" role="switch" checked={pendingPin?.id === current.id ? pendingPin.pinned : current.pinned} disabled={busy}
               onChange={event => changePin(current.id, event.currentTarget.checked)} />
             <span className="toggle-track"><span className="toggle-knob" /></span></span>
-          </label>
+          </label>}
           <OpenInSession id={current.id} />
-          <Button onClick={() => setReview({ action: 'remove', app: current })}>{translate("Uninstall")}</Button>
+          {!current.group && <Button onClick={() => setReview({ action: 'remove', app: current })}>{translate("Uninstall")}</Button>}
         </div></TitlebarActions>
         <OpenGuest key={current.id} id={current.id} owner={owner} name={current.name} />
       </> : <div className="mini-apps-catalog">{[...library.catalog, ...community.apps].filter(app => !widgetsOnly || app.widgets?.length || app.hasWidgets).map(app => {

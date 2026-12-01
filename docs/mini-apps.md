@@ -38,7 +38,7 @@ Save the following file as `counter.nbmini.json` and select **Extensions → Min
   "description": "Read and increment a counter.",
   "permissions": [],
   "tools": ["read_count", "increment_count"],
-  "html": "<!doctype html><html lang='en'><title>Counter</title><button id='add'>Increment</button> <output id='count'>0</output><script>let count = 0; const read = () => ({ count }); const increment = () => { document.querySelector('output').textContent = ++count; return read(); }; document.querySelector('button').onclick = increment; for (const [name, description, run] of [['read_count', 'Read the current count.', read], ['increment_count', 'Increase the count by one and return the new count.', increment]]) { document.modelContext.registerTool({ name, description, inputSchema: { type: 'object', properties: {}, additionalProperties: false }, execute: input => Object.keys(input).length ? { ok: false, error: 'Expected no arguments.' } : { ok: true, value: run() } }); }</script></html>"
+  "html": "<!doctype html><html lang='en'><title>Counter</title><style>:root{color-scheme:var(--nb-color-scheme,light dark);background:var(--nb-bg,Canvas);color:var(--nb-text,CanvasText)}button{background:var(--nb-accent,ButtonFace);color:var(--nb-on-accent,ButtonText)}</style><button id='add'>Increment</button> <output id='count'>0</output><script>let count = 0; const read = () => ({ count }); const increment = () => { document.querySelector('output').textContent = ++count; return read(); }; document.querySelector('button').onclick = increment; for (const [name, description, run] of [['read_count', 'Read the current count.', read], ['increment_count', 'Increase the count by one and return the new count.', increment]]) { document.modelContext.registerTool({ name, description, inputSchema: { type: 'object', properties: {}, additionalProperties: false }, execute: input => Object.keys(input).length ? { ok: false, error: 'Expected no arguments.' } : { ok: true, value: run() } }); }</script></html>"
 }
 ```
 
@@ -51,6 +51,37 @@ The UTF-8 package is limited to 256 KiB. Bundle all HTML, CSS and JavaScript in 
 | `version` | Three dot-separated numeric components, each one to five digits. |
 | `tools` | 1–64 unique names matching `^[a-z][a-z0-9_]{0,63}$`. Keep names stable and describe parameters in the registered schema. |
 | `permissions` | `[]` or `["storage"]` for the app's own durable state. |
+
+## Desktop palette
+
+Use the host palette for page backgrounds, panels, text, controls and focus indicators in every embedded view. This applies to private workspace apps, docked panes and widgets. The desktop sets CSS custom properties on the entry document's root and updates them live when the user switches light or dark mode, selects a preset or customizes colors. Keep a standalone fallback for each role.
+
+| Property | Use |
+| --- | --- |
+| `--nb-bg` | Application background, including the user's chosen background color |
+| `--nb-surface`, `--nb-surface-raised` | Panels and raised cards or dialogs |
+| `--nb-text`, `--nb-muted` | Primary text and secondary labels |
+| `--nb-border` | Dividers and control outlines |
+| `--nb-accent`, `--nb-on-accent` | Selected controls and text on an accent fill |
+| `--nb-color-scheme` | Resolved `light` or `dark` for native controls |
+
+Map the properties into your existing stylesheet. For example, these rules keep an embedded editor and its primary action in sync with the desktop. When opened in a browser, the same page follows the system preference.
+
+```css
+:root {
+  color-scheme: var(--nb-color-scheme, light dark);
+  background: var(--nb-bg, light-dark(#fafafa, #20242b));
+  color: var(--nb-text, light-dark(#20242b, #fafafa));
+}
+.editor {
+  background: var(--nb-surface, light-dark(#fff, #292f38));
+  border: 1px solid var(--nb-border, light-dark(#ddd, #4b586a));
+}
+.save {
+  background: var(--nb-accent, #5845c5);
+  color: var(--nb-on-accent, #fff);
+}
+```
 
 ## Storage and lifecycle
 

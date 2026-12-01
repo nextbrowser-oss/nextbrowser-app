@@ -4,6 +4,7 @@ import { cancelNextctlRun, nextctlRun, type Envelope } from "../nextctl";
 import { liveRuntimeLabel, type LiveSessionOption } from "../lib/liveSessions";
 import { multiloginSessionName } from "../lib/liveStreamTarget";
 import { Glyph, IconButton, Popover } from "../shared/ui";
+import { RailPopover } from "./RailPopover";
 import { useStore } from "../store";
 import { openProfileActions } from "../lib/profileNavigation";
 import { clearMultiloginSelection, setMultiloginSelection } from "../lib/multiloginSelection";
@@ -87,8 +88,8 @@ export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: 
     if (!next) setQuery("");
   };
   const choose = (key: string) => { changeOpen(false); onOpen(key); };
-  return <Popover label={translate("Processes")} open={open} onOpenChange={changeOpen} openOnHover side="right" align="start"
-    className="live-sessions-popover shared-scrollbarless" trigger={props => <button {...props}
+  return <RailPopover label={translate("Processes")} open={open} onOpenChange={changeOpen}
+    className="live-sessions-popover" trigger={props => <button {...props}
       className={`sidebar-destination${selected ? " active" : ""}`}
       aria-current={selected ? "page" : undefined} aria-label={translate("Open Processes")}
       onClick={() => { changeOpen(false); onOverview(); }}>
@@ -100,7 +101,7 @@ export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: 
     {filtered.length > 0
         ? <SessionRows sessions={filtered} onOpen={choose} />
         : <p className="live-session-empty">{query.trim() ? translate("No matching profiles") : translate("No profiles yet")}</p>}
-  </Popover>;
+  </RailPopover>;
 }
 
 const PREVIEW_REFRESH_MS = 8_000;

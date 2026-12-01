@@ -18,6 +18,12 @@
 .app-titlebar button { -webkit-app-region: no-drag; app-region: no-drag; }
 .desktop-shell[data-custom-caption] .app-titlebar { padding-right: 8px; }
 .app-titlebar-logo .brand-logo { width: 24px; height: 24px; }
+.shared-popover.rail-navigation-popover { width: 240px; }
+.workspace-app-folder section + section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--glass-inverse-control-hover); }
+.workspace-app-folder strong, .workspace-app-folder button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
+.workspace-app-folder strong { font-size: 12px; }
+.workspace-app-folder button { width: 100%; background: transparent; color: inherit; border: 0; border-radius: 6px; box-shadow: none; text-align: left; }
+.workspace-app-folder button:hover, .workspace-app-folder button:focus-visible { background: var(--glass-inverse-control-hover); }
 .app-titlebar-name { font-size: 12px; font-weight: 500; letter-spacing: -0.01em; }
 .app-titlebar-brand { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
 .app-titlebar-brand { flex: none; }
@@ -146,6 +152,8 @@
 .sidebar .sidebar-destinations.is-compact { padding: 0; gap: 4px; justify-items: center; }
 .sidebar-destinations .sidebar-destination-label { font-weight: 500; }
 .sidebar-destinations .sidebar-destination.active { box-shadow: none; }
+.mini-app-rail-group { display: grid; justify-items: inherit; gap: inherit; }
+.mini-app-rail-group:has(> hr:only-child) { display: none; }
 .mini-app-rail-divider { width: 22px; height: 1px; margin: 3px auto; border: 0; background: var(--glass-inverse-muted); opacity: .5; }
 .sidebar-destinations button[draggable="true"] { cursor: grab; }
 .sidebar-destinations button[draggable="true"]:active { cursor: grabbing; }
@@ -179,7 +187,7 @@
 }
 .sidebar-settings-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-text); margin-inline-start: auto; }
 .is-compact .sidebar-settings-dot { position: absolute; top: 6px; right: 8px; }
-.sidebar-extensions { width: 180px; padding: 6px; border-radius: 14px; }
+.sidebar-extensions { padding: 6px; border-radius: 14px; }
 .rail-popover-heading { padding: 4px 8px 6px; color: var(--glass-inverse-muted); font-size: 10px; font-weight: 600; }
 /* Same 9px inset and gap as a proxy row below (1px border + 8px padding), so the
    search field, row icons and action buttons sit in one column each. */

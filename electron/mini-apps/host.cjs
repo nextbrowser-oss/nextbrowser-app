@@ -11,7 +11,7 @@ const origin = 'https://mini-app.invalid';
 const stateURL = origin + '/state';
 const contextURL = origin + '/context';
 const syncURL = origin + '/sync';
-const {createRecordSync,syncNamespace,clearSyncCache} = require('./sync.cjs');
+const { createRecordSync, syncNamespace, clearSyncCache } = require('./sync.cjs');
 const musicURL = origin + '/music';
 const swipeforgeURL = origin + '/swipeforge';
 const { createMusicPlayer } = require('./music-player.cjs');
@@ -50,10 +50,10 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher }) {
+function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
   const store = createStore(root, id => parsePackage(catalog(id)));
-  const sync = createRecordSync(path.join(root,'sync'), syncRequest);
+  const sync = createRecordSync(path.join(root, 'sync'), syncRequest);
   const bindings = new Map();
   const pendingPanels = new Map();
   const scopes = new Map();
@@ -114,12 +114,12 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         if (request.url === syncURL && request.method === 'POST') {
           const scope = scopes.get(binding.shellId);
           const active = () => bindings.get(partition) === binding && scopes.get(binding.shellId) === scope &&
-            scope?.owner === binding.owner && scope?.workspaceId === binding.workspaceId && !binding.validation && store.read(binding.owner,binding.id).generation === binding.generation;
-          if (record.pkg.apiVersion !== 3 || !binding.owner?.startsWith('account/') || !scope || !active()) return json(null,403);
+            scope?.owner === binding.owner && scope?.workspaceId === binding.workspaceId && !binding.validation && store.read(binding.owner, binding.id).generation === binding.generation;
+          if (record.pkg.apiVersion !== 3 || !binding.owner?.startsWith('account/') || !scope || !active()) return json(null, 403);
           const input = await readStateRequest(request);
-          const context = {owner:binding.owner,space:syncNamespace(record),provider:record.pkg.syncProvider,appId:record.pkg.id,publication:record.sourcePublication};
-          try { const value = await sync(context,input,active); return active() ? json(value) : json(null,410); }
-          catch (error) { if (error.retryAfter) return json({error:'Sync paused',retryAfter:error.retryAfter},error.status,{'Retry-After':String(error.retryAfter)}); return json({error:'Sync action failed. Check the connection and read the current record before retrying.'},409); }
+          const context = { owner: binding.owner, space: syncNamespace(record), provider: record.pkg.syncProvider, appId: record.pkg.id, publication: record.sourcePublication };
+          try { const value = await sync(context, input, active); return active() ? json(value) : json(null, 410); }
+          catch (error) { if (error.retryAfter) return json({ error: 'Sync paused', retryAfter: error.retryAfter }, error.status, { 'Retry-After': String(error.retryAfter) }); return json({ error: 'Sync action failed. Check the connection and read the current record before retrying.' }, 409); }
         }
         if (request.url === musicURL && request.method === 'POST') {
           if (!binding.music || scopes.get(binding.shellId)?.owner !== binding.owner) return json(null, 403);
@@ -337,7 +337,17 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         return;
       }
       case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
-      case 'mini_apps_list': return { installed: store.list(owner), catalog: catalogIds.map(catalogEntry) };
+      case 'mini_apps_list': {
+        const installed = store.list(owner);
+        if (workspaceApps && owner?.startsWith('account/')) {
+          const entries = await workspaceApps.list(owner.slice('account/'.length));
+          for (const { id, label, group } of entries) installed.push({
+            id, name: label, group, generation: id, pinned: false, railIndex: -1,
+            apiVersion: 2, version: '', description: '', icon: 'grid', permissions: [], tools: [],
+          });
+        }
+        return { installed, catalog: catalogIds.map(catalogEntry) };
+      }
       case 'mini_apps_set_widget':
         store.setWidget(owner, id, args.blockId, args.surface, args.size);
         libraryChanged();
@@ -370,7 +380,12 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         libraryChanged();
         return installed;
       }
-      case 'mini_apps_open': return prepare(window, owner, id, args.blockId, args.surface, args.popover);
+      case 'mini_apps_open':
+        if (typeof id === 'string' && id.startsWith('workspace.')) {
+          if (!workspaceApps || !owner?.startsWith('account/') || args.blockId || args.surface || args.popover) throw Error('This mini app is unavailable.');
+          return workspaceApps.prepare(owner.slice('account/'.length), id, window);
+        }
+        return prepare(window, owner, id, args.blockId, args.surface, args.popover);
       case 'mini_apps_remove': {
         if (id === 'music-player') {
           for (const [key,item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);
@@ -380,9 +395,9 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
           for (const [key,item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);
           await swipeforge.clear({ owner, generation: store.read(owner, id).generation });
         }
-        const removed = store.read(owner,id);
+        const removed = store.read(owner, id);
         if (removed.pkg.apiVersion === 3) {
-          clearSyncCache(path.join(root,'sync'), {owner,space:syncNamespace(removed),provider:removed.pkg.syncProvider});
+          clearSyncCache(path.join(root, 'sync'), { owner, space: syncNamespace(removed), provider: removed.pkg.syncProvider });
         }
         store.remove(owner, id);
         libraryChanged();

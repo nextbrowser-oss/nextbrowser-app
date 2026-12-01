@@ -1,8 +1,10 @@
 import { translate } from "../shared/lib/i18n";
 import { useState, type ReactNode } from "react";
-import { Glyph, Popover, Tooltip, type GlyphName } from "../shared/ui";
+import { Glyph, Tooltip, type GlyphName } from "../shared/ui";
+import { RailPopover } from "./RailPopover";
 import { isUtilityDialogTab, type UtilityDialogTab } from "../lib/appNavigation";
 import type { AppTab } from "../types";
+import { WorkspaceAppsNavigation } from "./WorkspaceAppsNavigation";
 import "./navigation.css";
 
 const extensions: Array<{ id: AppTab; label: string; compact: string; icon: GlyphName }> = [
@@ -17,12 +19,13 @@ const destinations: typeof extensions = [
   { id: "live", get label() { return translate("Processes"); }, get compact() { return translate("Processes"); }, icon: "activity" },
 ];
 
-export function SidebarNavigation({ collapsed = false, tab, modal, badgeFor, onSelect, liveDestination, pinnedApps }: {
+export function SidebarNavigation({ collapsed = false, tab, modal, badgeFor, onSelect, workspaceAppOwner, liveDestination, pinnedApps }: {
   collapsed?: boolean;
   tab: AppTab;
   modal?: UtilityDialogTab;
   badgeFor: (tab: AppTab) => string | number | undefined;
   onSelect: (tab: AppTab) => void;
+  workspaceAppOwner?: string;
   liveDestination?: ReactNode;
   pinnedApps?: ReactNode;
 }) {
@@ -45,18 +48,22 @@ export function SidebarNavigation({ collapsed = false, tab, modal, badgeFor, onS
   };
   return (
     <nav className={"sidebar-destinations" + (collapsed ? " is-compact" : "")} aria-label={translate("Sidebar pages")}>
-      <Popover label={translate("Extensions")} open={extensionsOpen} onOpenChange={setExtensionsOpen} openOnHover side="right" align="start"
-        className="sidebar-extensions shared-scrollbarless" trigger={props => <button {...props}
+      <RailPopover label={translate("Extensions")} open={extensionsOpen} onOpenChange={setExtensionsOpen}
+        className="sidebar-extensions" trigger={props => <button {...props}
           className={"sidebar-destination" + (extensionsOpen || extensions.some(item => item.id === (modal ?? tab)) ? " active" : "")}
           aria-label={translate("Open Extensions")}>
           <Glyph name="puzzle" />{!collapsed && <span className="sidebar-destination-label">{translate("Extensions")}</span>}
         </button>}>
         <div className="rail-popover-heading">{translate("Extensions")}</div>
         {extensions.map(item => renderDestination(item, true))}
-      </Popover>
+      </RailPopover>
       {destinations.map(item => item.id === "live" && liveDestination ? null : renderDestination(item))}
       {liveDestination}
-      {pinnedApps}
+      <div role="group" aria-label={translate("Mini Apps")} className="mini-app-rail-group">
+        <hr className="mini-app-rail-divider" aria-hidden="true" />
+        {workspaceAppOwner && <WorkspaceAppsNavigation key={workspaceAppOwner} owner={workspaceAppOwner} />}
+        {pinnedApps}
+      </div>
     </nav>
   );
 }

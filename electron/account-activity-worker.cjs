@@ -7,7 +7,7 @@ const dayKey = time => {
 function createTimeline() {
   const accounts = new Map();
   let previous;
-  return function sample({ owner, at, monotonic, seed }) {
+  return function sample({ owner, focused, at, monotonic, seed }) {
     const changed = new Map();
     if (previous?.owner) {
       const log = accounts.get(previous.owner);
@@ -22,11 +22,14 @@ function createTimeline() {
           const midnight = new Date(start);
           midnight.setHours(24, 0, 0, 0);
           const stop = Math.min(end, midnight.getTime());
-          (log.days[dayKey(start)] ??= { ms: 0, sessions: 0 }).ms += stop - start;
+          const day = log.days[dayKey(start)] ??= { ms: 0, sessions: 0 };
+          const interval = stop - start;
+          day.onlineMs = (day.onlineMs ?? 0) + interval;
+          if (previous.focused) day.ms += interval;
           start = stop;
         }
       }
-      log.lastVisit = at;
+      if (previous.focused) log.lastVisit = at;
       changed.set(previous.owner, log);
     }
     if (owner) {
@@ -37,15 +40,19 @@ function createTimeline() {
           ? data : { first: dayKey(at), lastVisit: 0, days: {} });
       }
       const log = accounts.get(owner);
+      log.onlineSince ??= dayKey(at);
       const day = log.days[dayKey(at)] ??= { ms: 0, sessions: 0 };
-      if (owner !== previous?.owner && (!log.lastVisit || at - log.lastVisit >= 30 * 60_000)) day.sessions++;
-      log.lastVisit = at;
+      day.onlineMs ??= 0;
+      if (focused) {
+        if ((!previous?.focused || owner !== previous.owner) && (!log.lastVisit || at - log.lastVisit >= 30 * 60_000)) day.sessions++;
+        log.lastVisit = at;
+      }
       const cutoff = new Date(at);
       cutoff.setDate(cutoff.getDate() - 89);
       for (const key of Object.keys(log.days)) if (key < dayKey(cutoff)) delete log.days[key];
       changed.set(owner, log);
     }
-    previous = { owner, at, monotonic };
+    previous = { owner, focused, at, monotonic };
     return [...changed];
   };
 }

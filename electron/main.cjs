@@ -55,10 +55,10 @@ function miniAppProfilePublisher() {
 let miniAppsHost;
 function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
-    root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, libraryChanged: () => emit('mini-apps:changed'),
+    root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, workspaceApps, libraryChanged: () => emit('mini-apps:changed'),
     safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
-    syncRequest: (context,method,body,active) => require('./mini-apps/sync-transport.cjs')
-      .requestSync(context,method,body,active,runtimeBackendEndpoint,app.getPath('userData')),
+    syncRequest: (context, method, body, active) => require('./mini-apps/sync-transport.cjs')
+      .requestSync(context, method, body, active, runtimeBackendEndpoint, app.getPath('userData')),
     catalogRequest: async (owner, route, body) => {
       const { apiKey, baseURL } = await runtimeBackendEndpoint();
       if (!apiKey) throw Error('Sign in to Nextbrowser to use the community catalog.');
@@ -149,6 +149,7 @@ const { RESET_MARKER, deleteCloudWorkspaces, finishPendingWorkspaceReset } = req
 const { createLiveWindowManager, managedBrowserPID, nativeLiveRuntime } = require("./live-window.cjs");
 const accountActivity = require("./account-activity.cjs").createAccountActivity({
   settings: appSettings,
+  isInteractive: () => !scheduleWorker && !appQuitting,
   workerFile: app.isPackaged
     ? path.join(process.resourcesPath, "app.asar.unpacked", "electron", "account-activity-worker.cjs")
     : path.join(__dirname, "account-activity-worker.cjs"),
@@ -347,7 +348,27 @@ const NEXTCTL_RELEASE_BASE = "https://github.com/nextbrowser-oss/nbc_releases/re
 // than streamed: a runaway file must not be pulled into the renderer whole.
 const MAX_WORKSPACE_FILE_BYTES = 256 * 1024;
 const DEEP_LINK_PROTOCOL = "nextbrowser";
+let pendingWorkspaceAppLink;
+const { createWorkspaceApps } = require("./workspace-apps.cjs");
+const workspaceApps = createWorkspaceApps({
+  directory: () => path.join(dataDir(), "workspace-app-sources"),
+  session, BrowserWindow,
+  notify: () => { emit("workspace-apps:changed", {}); emit("mini-apps:changed"); },
+  async readIdentity() {
+    const { apiKey, baseURL } = await runtimeBackendEndpoint();
+    if (!apiKey || baseURL !== "https://api.nextbrowser.com") return null;
+    const res = await fetch(baseURL + "/v1/auth/api-key/validate", {
+      headers: { Authorization: "Bearer " + apiKey }, redirect: "error", signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 401 || res.status === 403) return null;
+    if (!res.ok) throw Error("Could not verify the connected account.");
+    const user = await res.json();
+    return user.valid === true && typeof user.owner_id === "string" && user.owner_id &&
+      typeof user.email === "string" && user.email ? { id: user.owner_id, email: user.email } : null;
+  },
+});
 let appUpdateStatus = { status: "idle" };
+app.on("web-contents-created", (_event, contents) => workspaceApps.guardContents(contents));
 let appUpdateTimer = null;
 let nextctlInstallStatus = { status: "idle" };
 let nextctlInstalledAt = 0;
@@ -1880,11 +1901,11 @@ function safeName(name) {
   return name;
 }
 function desktopWindows() {
-  return BrowserWindow.getAllWindows().filter(window => !miniAppsHost?.isGuest(window.webContents));
+  return BrowserWindow.getAllWindows().filter(window => !miniAppsHost?.isGuest(window.webContents) && !workspaceApps.isGuest(window.webContents));
 }
 function desktopDialogOwner() {
   const focused = BrowserWindow.getFocusedWindow();
-  return focused && !miniAppsHost?.isGuest(focused.webContents) ? focused : desktopWindows()[0];
+  return focused && !miniAppsHost?.isGuest(focused.webContents) && !workspaceApps.isGuest(focused.webContents) ? focused : desktopWindows()[0];
 }
 function emit(channel, payload) { for (const window of desktopWindows()) window.webContents.send(channel, payload); }
 function focusMainWindow() {
@@ -1901,6 +1922,7 @@ function focusMainWindow() {
 function openScheduledWorkerWindow() {
   if (scheduleWorker) {
     scheduleWorker = false;
+    accountActivity.refresh();
     if (app.isReady()) {
       void app.dock?.show();
       emit("schedule:foreground");
@@ -1916,6 +1938,16 @@ function handleDeepLink(rawUrl) {
   try { parsed = new URL(rawUrl); }
   catch { return false; }
   if (parsed.protocol !== `${DEEP_LINK_PROTOCOL}:`) return false;
+  if (parsed.host === "workspace-apps" && parsed.pathname === "/connect") {
+    if (!app.isReady() || !desktopWindows().length) {
+      pendingWorkspaceAppLink = rawUrl;
+      return true;
+    }
+    openScheduledWorkerWindow();
+    const parent = BrowserWindow.getAllWindows().find(win => chromeWindows.has(win) && !win.isDestroyed());
+    void workspaceApps.connect(parsed.searchParams.get("origin"), parsed.searchParams.get("invite"), parent).catch(() => {});
+    return true;
+  }
   const payload = {
     url: rawUrl,
     host: parsed.host,
@@ -2888,7 +2920,9 @@ async function invokeCommand(command, args = {}, sender) {
       return deviceSessions.list();
     }
     case "account_logout": {
+      workspaceApps.reset();
       await deviceSessions.logout(() => clearRuntimeCredential({ runtimeRoot: nextbrowserRuntimeRoot() }));
+      accountActivity.logout();
       return null;
     }
     case "workspace_profile_created": {
@@ -4224,7 +4258,14 @@ if (!gotLock) {
       app.setAsDefaultProtocolClient(DEEP_LINK_PROTOCOL);
     }
     ipcMain.handle("nextbrowser:invoke", async (event, command, args) => {
-      if (miniApps().isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
+      if (miniApps().isGuest(event.sender) || workspaceApps.isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
+      if (command === "workspace_apps_list") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
+          throw Error("Workspace apps require the desktop window.");
+        }
+        return workspaceApps.list(args?.owner);
+      }
       if (command === "app_input_languages" || command === "app_set_interface_language") {
         const owner = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(owner) || event.sender !== owner.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -4294,7 +4335,7 @@ if (!gotLock) {
     });
     // Fire-and-forget reports from the app window; webviews have no say.
     const fromAppWindow = (event) => {
-      try { return event.sender.getType() === "window"; } catch { return false; }
+      try { return event.sender.getType() === "window" && !workspaceApps.isGuest(event.sender); } catch { return false; }
     };
     ipcMain.on("nextbrowser:client-error", (event, payload) => {
       if (fromAppWindow(event)) errorReporter.captureFromRenderer(payload);
@@ -4327,6 +4368,11 @@ if (!gotLock) {
       appSettings().update(patch).catch((error) => console.warn("[app_settings] could not save settings", error));
     });
     createWindow();
+    if (pendingWorkspaceAppLink) {
+      const link = pendingWorkspaceAppLink;
+      pendingWorkspaceAppLink = undefined;
+      handleDeepLink(link);
+    }
     for (const arg of process.argv) handleDeepLink(arg);
     if (!scheduleWorker) {
       const timer = setInterval(() => {

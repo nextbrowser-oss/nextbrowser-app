@@ -1342,7 +1342,9 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
           resetManualProxyForm(); setManualProxyMode(bulk ? "bulk" : "url");
           setManualProxyEditing(true); setManualProxyOpen(true);
         }} renderList={query => personalProxyList(query)} /></div>
-      <SidebarNavigation collapsed tab={s.tab} modal={s.utilityDialog} badgeFor={badgeFor} onSelect={s.setTab} liveDestination={liveDestination} pinnedApps={<PinnedMiniApps />} />
+      <SidebarNavigation collapsed tab={s.tab} modal={s.utilityDialog} badgeFor={badgeFor} onSelect={s.setTab}
+        workspaceAppOwner={s.authed && !s.checking && !s.showOnboarding ? s.accountOwnerId : undefined}
+        liveDestination={liveDestination} pinnedApps={<PinnedMiniApps />} />
       {activeRecording && <Tooltip content={recordingMiniLabel} side="right"><button className="mini-nav-btn mini-recording-control recording" aria-label={translate("Open active recording")} onClick={() => setAutomationStatusOpen(true)}><Icon name="circle.fill" size={18} /></button></Tooltip>}
       {automationExecution && !activeRecording && <Tooltip content={translate("Automation status")} side="right"><button className="mini-nav-btn" aria-label={translate("Automation status")} onClick={() => setAutomationStatusOpen(true)}><Icon name="play.fill" size={18} /></button></Tooltip>}
       <span className="spacer" />
