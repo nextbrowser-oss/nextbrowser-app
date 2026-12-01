@@ -10,6 +10,8 @@ const { createStore, parsePackage, metadata, STATE_BYTES } = require('./store.cj
 const origin = 'https://mini-app.invalid';
 const stateURL = origin + '/state';
 const contextURL = origin + '/context';
+const syncURL = origin + '/sync';
+const {createRecordSync,syncNamespace,clearSyncCache} = require('./sync.cjs');
 const musicURL = origin + '/music';
 const swipeforgeURL = origin + '/swipeforge';
 const { createMusicPlayer } = require('./music-player.cjs');
@@ -18,7 +20,7 @@ const csp = "sandbox allow-scripts allow-same-origin allow-forms; default-src 'n
 // The official SwipeForge app also plays its creations, streamed by the host from its own origin.
 const swipeforgeMediaURL = swipeforgeURL + '/media/';
 const swipeforgeCsp = csp.replace("img-src data:;", "img-src data: 'self'; media-src 'self';");
-const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 function pageOf(items, requestedOffset) {
   const offset = requestedOffset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0) throw Error('Invalid discovery offset.');
@@ -48,9 +50,10 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, profilePublisher }) {
+function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
   const store = createStore(root, id => parsePackage(catalog(id)));
+  const sync = createRecordSync(path.join(root,'sync'), syncRequest);
   const bindings = new Map();
   const pendingPanels = new Map();
   const scopes = new Map();
@@ -68,10 +71,10 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         !placements?.[surface + '/' + blockId])) throw Error('Enable this widget on the selected surface first.');
     const shellId = window.webContents.id;
     for (const [partition, b] of bindings) {
-      if (b.shellId === shellId && b.owner === owner && b.id === id && b.generation === generation && b.blockId === blockId && b.surface === surface && b.popover === popover) return { partition, src: entry };
+      if (b.shellId === shellId && b.owner === owner && b.id === id && b.generation === generation && (pkg.apiVersion !== 3 || b.workspaceId === scopes.get(shellId)?.workspaceId) && b.blockId === blockId && b.surface === surface && b.popover === popover) return { partition, src: entry };
     }
     const partition = 'mini-app-' + randomUUID();
-    createPartition(partition, { shellId, owner, id, generation, blockId, surface, popover, music: id === 'music-player' && isDeepStrictEqual(pkg, officialPlayer),
+    createPartition(partition, { shellId, owner, id, generation, workspaceId: scopes.get(shellId)?.workspaceId, blockId, surface, popover, music: id === 'music-player' && isDeepStrictEqual(pkg, officialPlayer),
       swipeforge: id === 'swipeforge' && isDeepStrictEqual(pkg, officialSwipeForge) }, () => store.read(owner, id),
       (revision, value) => store.save(owner, id, generation, revision, value));
     return { partition, src: entry };
@@ -86,7 +89,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     isolated.setDevicePermissionHandler(() => false);
     isolated.on('will-download', event => event.preventDefault());
     isolated.webRequest.onBeforeRequest((details, done) => {
-      done({ cancel: !bindings.has(partition) || !([entry,stateURL,contextURL,musicURL,swipeforgeURL].includes(details.url) ||
+      done({ cancel: !bindings.has(partition) || !([entry,stateURL,contextURL,syncURL,musicURL,swipeforgeURL].includes(details.url) ||
         (binding.swipeforge && details.url.startsWith(swipeforgeMediaURL))) });
     });
     isolated.protocol.handle('https', async request => {
@@ -107,6 +110,16 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
             scope.window.webContents.send('mini-apps:popover-size', { partition, height: boundedHeight });
           }
           return json(null);
+        }
+        if (request.url === syncURL && request.method === 'POST') {
+          const scope = scopes.get(binding.shellId);
+          const active = () => bindings.get(partition) === binding && scopes.get(binding.shellId) === scope &&
+            scope?.owner === binding.owner && scope?.workspaceId === binding.workspaceId && !binding.validation && store.read(binding.owner,binding.id).generation === binding.generation;
+          if (record.pkg.apiVersion !== 3 || !binding.owner?.startsWith('account/') || !scope || !active()) return json(null,403);
+          const input = await readStateRequest(request);
+          const context = {owner:binding.owner,space:syncNamespace(record),provider:record.pkg.syncProvider,appId:record.pkg.id,publication:record.sourcePublication};
+          try { const value = await sync(context,input,active); return active() ? json(value) : json(null,410); }
+          catch (error) { if (error.retryAfter) return json({error:'Sync paused',retryAfter:error.retryAfter},error.status,{'Retry-After':String(error.retryAfter)}); return json({error:'Sync action failed. Check the connection and read the current record before retrying.'},409); }
         }
         if (request.url === musicURL && request.method === 'POST') {
           if (!binding.music || scopes.get(binding.shellId)?.owner !== binding.owner) return json(null, 403);
@@ -236,7 +249,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   }
   function installedApps(scope) {
     if (scopes.get(scope.shellId) !== scope) throw Error('The account or workspace changed. Start a new agent turn.');
-    return store.list(scope.owner).filter(app => app.apiVersion === 2);
+    return store.list(scope.owner).filter(app => app.apiVersion === 2 || app.apiVersion === 3);
   }
   async function agentTool(scope, name, args, authorized, conversationId) {
     const alive = () => authorized() && scopes.get(scope.shellId) === scope;
@@ -306,6 +319,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     switch (name) {
       case 'mini_apps_reviews':
       case 'mini_apps_review_save':
+      case 'mini_apps_publisher_warnings':
       case 'mini_apps_community_list':
       case 'mini_apps_community_file':
       case 'mini_apps_publish': {
@@ -365,6 +379,10 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         if (id === 'swipeforge') {
           for (const [key,item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);
           await swipeforge.clear({ owner, generation: store.read(owner, id).generation });
+        }
+        const removed = store.read(owner,id);
+        if (removed.pkg.apiVersion === 3) {
+          clearSyncCache(path.join(root,'sync'), {owner,space:syncNamespace(removed),provider:removed.pkg.syncProvider});
         }
         store.remove(owner, id);
         libraryChanged();

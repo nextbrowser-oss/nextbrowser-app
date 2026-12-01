@@ -2,6 +2,8 @@
 
 A v2 mini app publishes its full user-facing functionality through native WebMCP. A user can ask the Nextbrowser agent to work in an installed app by name. The host opens the app in the desktop window, discovers its tools and runs the requested action against the same state the user sees.
 
+The development [record sync profile](mini-apps-record-sync.md) describes the v3 implementation for personal records. The [broader proposal](mini-apps-sync-proposal.md) covers shared spaces, attachment transfer and additional provider capabilities.
+
 ## What an author must implement
 
 1. Make every user-visible result obtainable through a tool. Include reads, details, filters and every operation that creates, changes, exports or deletes app data where applicable. Return the IDs and other inputs needed for the next action.

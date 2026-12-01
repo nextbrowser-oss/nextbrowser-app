@@ -13,6 +13,7 @@ import { settingsStorage } from '../../lib/settingsStorage';
 import './mini-apps.css';
 import { CatalogDetails } from './CatalogDetails';
 import { CatalogImage, catalogPackage, useCommunityCatalog } from './CommunityCatalog';
+import { PublisherWarnings } from './PublisherWarnings';
 import { PublishMiniApp } from './PublishMiniApp';
 import { listingText, type CatalogApp } from '../../lib/miniAppLibrary';
 
@@ -96,6 +97,7 @@ function LibraryView({ owner }: { owner: string }) {
         const selected = e.target.files?.[0]; e.target.value = '';
         if (selected) void run(() => importFile(selected));
       }} /></header>}
+    {!current && <PublisherWarnings owner={owner} />}
     {(error || loadError) && !review && <p role="alert">{error || loadError} <Button onClick={() => void run(refresh)}>{translate("Refresh")}</Button></p>}
     {!library && !error && !loadError && <p role="status">{translate("Loading mini apps…")}</p>}
     {community.error && !current && <p role="status">{translate("Community catalog unavailable.")} {community.error} <Button onClick={community.refresh}>{translate("Retry catalog")}</Button></p>}
@@ -165,9 +167,11 @@ function LibraryView({ owner }: { owner: string }) {
       <p>{review.app.id} {translate("· v")}{review.app.version}</p>
       {review.action === 'install' && <p>{translate("Agent actions:")} {review.app.tools?.join(', ')}</p>}
       {review.action === 'install' && review.app.skill && <p>{review.app.skill}</p>}
+      {review.action === 'install' && review.app.permissions.includes('sync') &&
+        <p>{translate("This app can store records on this device and synchronize them across devices using")} <strong>{review.app.syncProvider}</strong>.</p>}
       {review.previousGeneration && <p>{translate("This updates the installed app. The new version can access its existing saved data.")}</p>}
       <p>{review.action === 'remove' ? translate("This removes the app and its saved data from this account on this device.")
-        : review.app.permissions.includes('storage') ? translate("Permission requested: save and read its own data on this device.") : translate("No host permissions requested.")}</p>
+        : review.app.permissions.includes('storage') ? translate("Permission requested: save and read its own data on this device.") : review.app.permissions.includes('sync') ? null : translate("No host permissions requested.")}</p>
       {error && <p role="alert">{error}</p>}
       <Button disabled={busy} onClick={() => void run(applyReview)}>{review.action === 'remove' ? translate("Uninstall and delete data") : review.previousGeneration ? translate("Upgrade and keep data") : translate("Install mini app")}</Button>
     </Dialog>}

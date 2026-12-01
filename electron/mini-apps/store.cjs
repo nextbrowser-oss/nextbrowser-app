@@ -47,7 +47,14 @@ function parsePackage(raw) {
   let p;
   try { p = JSON.parse(raw); } catch { throw Error('Invalid package JSON.'); }
   const fields = ['apiVersion', 'id', 'name', 'version', 'description', 'permissions', 'html', 'icon', 'tools', 'widgets', 'skill'];
-  if (!p || Object.keys(p).some(k => !fields.includes(k)) || p.apiVersion !== 2 || !validId(p.id) ||
+  const sync = p?.apiVersion === 3;
+  if (sync) {
+    fields.push('syncProvider');
+    if (typeof p.syncProvider !== 'string' || !validId(p.syncProvider) ||
+        !Array.isArray(p.permissions) || !p.permissions.includes('sync') ||
+        new Set(p.permissions).size !== p.permissions.length) throw Error('Invalid sync declaration.');
+  }
+  if (!p || Object.keys(p).some(k => !fields.includes(k)) || (!sync && p.apiVersion !== 2) || !validId(p.id) ||
       !Array.isArray(p.tools) || !p.tools.length || p.tools.length > 64 || new Set(p.tools).size !== p.tools.length ||
       p.tools.some(name => typeof name !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(name)) ||
       typeof p.name !== 'string' || !p.name.trim() || p.name.length > 60 ||
@@ -55,7 +62,7 @@ function parsePackage(raw) {
       typeof p.version !== 'string' || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(p.version) ||
       typeof p.html !== 'string' || !p.html.trim() ||
       (p.icon !== undefined && !['board', 'calendar', 'list', 'notebook', 'chart', 'grid', 'music', 'video', 'swipeforge'].includes(p.icon)) ||
-      !Array.isArray(p.permissions) || p.permissions.length > 1 || p.permissions.some(v => v !== 'storage')) {
+      !Array.isArray(p.permissions) || p.permissions.length > (sync ? 2 : 1) || p.permissions.some(v => v !== 'storage' && !(sync && v === 'sync'))) {
     throw Error('Mini Apps v2 requires a valid manifest and a nonempty list of unique WebMCP tool names.');
   }
   validateWidgets(p);

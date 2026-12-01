@@ -57,6 +57,8 @@ function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
     root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, libraryChanged: () => emit('mini-apps:changed'),
     safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
+    syncRequest: (context,method,body,active) => require('./mini-apps/sync-transport.cjs')
+      .requestSync(context,method,body,active,runtimeBackendEndpoint,app.getPath('userData')),
     catalogRequest: async (owner, route, body) => {
       const { apiKey, baseURL } = await runtimeBackendEndpoint();
       if (!apiKey) throw Error('Sign in to Nextbrowser to use the community catalog.');

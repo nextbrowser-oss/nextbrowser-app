@@ -1,0 +1,11 @@
+{
+  "apiVersion": 3,
+  "id": "knowledge-notes",
+  "name": "Knowledge Base",
+  "version": "1.0.0",
+  "description": "Organize and edit notes in a personal knowledge tree across devices.",
+  "icon": "notebook",
+  "permissions": ["sync"],
+  "syncProvider": "nextbrowser",
+  "tools": ["list_nodes","open_node","create_node","edit_node","resolve_node","sync_nodes"]
+}
