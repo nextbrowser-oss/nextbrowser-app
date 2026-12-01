@@ -1,4 +1,3 @@
-.live-sessions-popover { width: 260px; }
 .profile-list-tools { display: grid; gap: 3px; min-width: 0; max-width: 100%; }
 .profile-list-tools .profile-name-sort {
   justify-self: start;
@@ -58,7 +57,7 @@
 .profile-actions-popover .section.profile-menu-label { color: var(--glass-inverse-muted); margin-top: 12px; }
 .profile-actions-popover .profile-menu-head { border: 0; margin-bottom: 4px; padding-bottom: 4px; }
 .profile-actions-popover select, .profile-actions-popover .profile-connection-edit-button, .profile-actions-popover .rotate-btn { background: var(--glass-inverse-control); color: inherit; border: 0; }
-.personal-proxy-popover { width: 320px; max-height: calc(100vh - 32px); overflow: auto; --text: var(--glass-inverse-text); --muted: var(--glass-inverse-muted); }
+.personal-proxy-popover { max-height: calc(100vh - 32px); overflow: auto; --text: var(--glass-inverse-text); --muted: var(--glass-inverse-muted); }
 .personal-proxy-popover .personal-proxy-list { max-height: 50vh; }
 .personal-proxy-popover .personal-proxy-item { background: transparent; border: 0; }
 .personal-proxy-popover .personal-proxy-copy small, .personal-proxy-popover .personal-proxy-empty { color: var(--glass-inverse-muted); }
@@ -88,6 +87,17 @@
 .account-activity-card header svg { flex-shrink: 0; }
 .account-activity-card h3, .personal-profiles h3 { margin: 0; font-size: 13px; line-height: 1.3; }
 .account-metric-value { flex-wrap: wrap; column-gap: 8px; }
+.account-activity-card:has(.account-time-legend) { grid-template-rows: auto auto 1fr; }
+.account-time-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
+.account-time-legend > span { display: inline-flex; align-items: baseline; gap: 5px; }
+.account-time-legend b { font-variant-numeric: tabular-nums; }
+.account-time-legend > span::before { content: ""; width: 16px; align-self: center; }
+.account-series-online::before { border-top: 3px solid var(--success); }
+.account-series-focus::before { border-top: 2px dashed var(--accent); }
+.account-online-line, .account-focus-line { fill: none; stroke-linejoin: round; }
+.account-online-line { stroke: var(--success); stroke-width: 3; }
+.account-focus-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; }
+.account-day-guide { stroke: var(--muted); stroke-opacity: .65; stroke-dasharray: 2 3; }
 .account-metric b { font-size: 18px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .account-trend { position: relative; min-width: 0; min-height: 136px; }
 .account-trend svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

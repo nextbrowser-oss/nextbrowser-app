@@ -2,7 +2,7 @@ export const livePanels = ["live", "chat", "projects"] as const;
 export type MiniPanel = `mini:${string}`;
 export type LivePanel = typeof livePanels[number] | MiniPanel;
 export const isMiniPanel = (value: unknown): value is MiniPanel =>
-  typeof value === "string" && /^mini:[a-z][a-z0-9-]{1,47}$/.test(value);
+  typeof value === "string" && /^mini:(?:[a-z][a-z0-9-]{1,47}|workspace\.[a-f0-9]{64})$/.test(value);
 export const miniPanel = (id: string): MiniPanel => `mini:${id}`;
 export function panelIds(layout: Dock): LivePanel[] {
   return "tabs" in layout ? layout.tabs : [...panelIds(layout.first), ...panelIds(layout.second)];

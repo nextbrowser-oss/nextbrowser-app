@@ -2,7 +2,8 @@ import { translate } from "../shared/lib/i18n";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Pin } from "lucide-react";
-import { Glyph, IconButton, Popover, Select, Tooltip } from "../shared/ui";
+import { Glyph, IconButton, Select, Tooltip } from "../shared/ui";
+import { RailPopover } from "./RailPopover";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 import { ProjectTree } from "./ProjectTree";
@@ -73,10 +74,10 @@ export function RecentProjects({ activeId, open: controlledOpen, onOpenChange, b
       aria-expanded="true" aria-controls="pinned-projects" onClick={() => search.current?.focus()}><Glyph name="folder" /></button></Tooltip>
     {createPortal(<ProjectsDock>{contents}</ProjectsDock>, dock)}
   </>;
-  return <><Popover label={translate("Projects")} open={open} onOpenChange={setOpen} openOnHover align="start" side="right" boundaryRef={boundaryRef}
-    className="recent-projects shared-scrollbarless" trigger={props => <button {...props} className="sidebar-destination" aria-label={translate("Open Projects")}>
+  return <><RailPopover label={translate("Projects")} open={open} onOpenChange={setOpen} boundaryRef={boundaryRef}
+    className="recent-projects" trigger={props => <button {...props} className="sidebar-destination" aria-label={translate("Open Projects")}>
       <Glyph name="folder" />
-    </button>}>{contents}</Popover>
+    </button>}>{contents}</RailPopover>
     {livePanel?.slot && createPortal(contents, livePanel.slot)}
   </>;
 }

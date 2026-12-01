@@ -11,6 +11,7 @@ afterEach(() => { cleanup(); fixture.state.checking = false; fixture.state.authe
 it("keeps the brand, version and workspace switcher in order without a sidebar toggle", () => {
   render(<DesktopShell><aside id="app-sidebar">Navigation</aside></DesktopShell>);
   const home = screen.getByRole("button", { name: "Back to main view" });
+  expect(home.hasAttribute("aria-haspopup")).toBe(false);
   const brand = home.closest("header")!.querySelector(".app-titlebar-brand")!;
   expect(brand.firstElementChild?.textContent).toBe("Nextbrowser");
   expect(brand.lastElementChild?.textContent).toBe(`(${__APP_VERSION__})`);

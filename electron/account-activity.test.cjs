@@ -69,3 +69,47 @@ test('lock, sleep, hiding and detaching the Live window pause the worker indepen
     await activity.flush();
   }
 });
+
+test('only interactive signed-in time accrues online, including when minimized or detached', async () => {
+  const values = {}, power = new EventEmitter();
+  let interactive = false;
+  const settings = { snapshot: () => ({values}), update: async p => Object.assign(values, p.values), flush: async () => {} };
+  const tracker = createAccountActivity({ settings: () => settings, isInteractive: () => interactive });
+  const win = Object.assign(new EventEmitter(), { isFocused: () => true, isVisible: () => true,
+    isMinimized: () => false, isDestroyed: () => false, webContents: { send() {} } });
+  const read = async () => {
+    await tracker.flush();
+    const saved = values['nextbrowser.accountActivity.a'];
+    return saved && Object.values(JSON.parse(saved).days)[0];
+  };
+  const paused = async () => { const before = await read(); await wait(30); assert.deepEqual(await read(), before); };
+  tracker.bind(win);
+  tracker.bindPower(power);
+  try {
+    tracker.owner(win, 'a');
+    assert.equal(await read(), undefined);
+    interactive = true;
+    tracker.refresh();
+    win.emit('blur');
+    tracker.live(win, true);
+    await wait(35);
+    tracker.live(win, false);
+    win.emit('minimize');
+    const detached = await read();
+    assert.ok(detached.ms > 0);
+    await wait(35);
+    const background = await read();
+    assert.equal(background.ms, detached.ms);
+    assert.ok(background.onlineMs > detached.onlineMs);
+    power.emit('lock-screen');
+    await paused();
+    power.emit('suspend');
+    power.emit('unlock-screen');
+    await paused();
+    power.emit('resume');
+    await wait(35);
+    assert.ok((await read()).onlineMs > background.onlineMs);
+    tracker.logout();
+    await paused();
+  } finally { win.emit('closed'); await tracker.flush(); }
+});

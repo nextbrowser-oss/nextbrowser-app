@@ -1,7 +1,7 @@
 import { settingsStorage } from "./settingsStorage";
 
-export interface ActivityDay { ms: number; sessions: number }
-interface ActivityLog { first: string; lastVisit: number; days: Record<string, ActivityDay> }
+export interface ActivityDay { ms: number; sessions: number; onlineMs?: number }
+interface ActivityLog { first: string; onlineSince?: string; lastVisit: number; days: Record<string, ActivityDay> }
 export const activityChanged = "nextbrowser:account-activity";
 const snapshots = new Map<string, ActivityLog>();
 const key = (owner: string) => "nextbrowser.accountActivity." + owner;
@@ -39,6 +39,8 @@ export function recentActivity(owner: string, length = 14) {
     const date = new Date(today);
     date.setDate(today.getDate() - length + 1 + index);
     const label = localDay(date.getTime());
-    return { label, ...(log.days[label] ?? { ms: 0, sessions: 0 }) };
+    const empty: ActivityDay = { ms: 0, sessions: 0 };
+    if (log.onlineSince && label >= log.onlineSince) empty.onlineMs = 0;
+    return { label, ...(log.days[label] ?? empty) };
   }).filter(day => day.label >= log.first);
 }

@@ -10,6 +10,16 @@ it("reads existing local history before a worker snapshot arrives", () => {
   expect(recentActivity("existing")).toEqual([{label: day, ms: 12000, sessions: 1}]);
 });
 
+it("shows zero on an offline day only after online tracking started", () => {
+  const date = new Date();
+  const day = (offset: number) => localDay(new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset).getTime());
+  localStorage.setItem("nextbrowser.accountActivity.coverage", JSON.stringify({
+    first: day(-3), onlineSince: day(-2), lastVisit: 1,
+    days: { [day(-3)]: { ms: 20, sessions: 1 }, [day(-2)]: { ms: 12, sessions: 1, onlineMs: 30 } },
+  }));
+  expect(recentActivity("coverage", 4).map(d => d.onlineMs)).toEqual([undefined, 30, 0, 0]);
+});
+
 it("updates the graph only for the tracked account and unsubscribes on logout", () => {
   const track = vi.fn(), unsubscribe = vi.fn(), changed = vi.fn();
   let receive!: (data: unknown) => void;
