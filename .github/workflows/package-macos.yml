@@ -69,9 +69,13 @@ jobs:
       - run: npm test
       - name: Sign and notarize on the corporate Mac
         if: inputs.corporate_signing
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
         run: node scripts/macos-signing.mjs
       - name: Build ad-hoc test candidate
         if: ${{ !inputs.corporate_signing }}
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
         run: npm run dist:mac -- -c.mac.identity="-" -c.mac.notarize=false -c.dmg.sign=false
       - name: Verify production Settings blur
         run: node node_modules/electron/cli.js scripts/test-settings-blur.cjs

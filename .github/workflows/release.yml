@@ -41,7 +41,10 @@ jobs:
       - name: Critical feature regressions (mandatory)
         run: npm run test:critical
       - run: npm test
-      - run: npm run dist:win
+      - name: Build Windows installer
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
+        run: npm run dist:win
       - name: Launch packaged app
         run: node scripts/smoke-launch.mjs release/win-unpacked/NextBrowser.exe
       - name: Upload Windows installer
