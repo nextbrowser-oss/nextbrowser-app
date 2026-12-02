@@ -21,7 +21,7 @@ test('production verification rejects ad-hoc, wrong-team and non-hardened signat
   assert.equal(signatureEvidence(signature.replace('0x10000(runtime)', '0x0(none)'), false).team, TEAM);
 });
 
-test('the corporate job uses existing keychains even if the runner has legacy import/account variables', () => {
+test('the signing job uses existing keychains even if the runner has legacy import/account variables', () => {
   const env = signingEnvironment({ PATH: '/bin', CSC_LINK: 'legacy-p12', CSC_KEY_PASSWORD: 'legacy-password', APPLE_ID: 'legacy-account', APPLE_API_KEY: 'legacy-api-file' }, { keychain: '/keys/prod.keychain', notaryKeychain: '/keys/notary.keychain', profile: 'ci' });
   assert.equal(env.PATH, '/bin');
   for (const key of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_API_KEY']) assert.equal(env[key], undefined);

@@ -13,8 +13,8 @@ on:
           - windows
           - macos
 
-      corporate_signing:
-        description: Sign/notarize macOS on the configured corporate Mac (CLAW-566)
+      developer_id_signing:
+        description: Sign and notarize macOS with the Developer ID certificate from repository secrets
         type: boolean
         default: false
 
@@ -25,8 +25,9 @@ jobs:
   macos:
     if: inputs.platform == 'both' || inputs.platform == 'macos'
     uses: ./.github/workflows/package-macos.yml
+    secrets: inherit
     with:
-      corporate_signing: ${{ inputs.corporate_signing }}
+      developer_id_signing: ${{ inputs.developer_id_signing }}
       artifact_name: NextBrowser-macOS-${{ github.sha }}
 
   windows:
