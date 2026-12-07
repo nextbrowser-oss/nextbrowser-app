@@ -69,7 +69,7 @@ function parsePackage(raw) {
   return p;
 }
 function metadata({ html, ...info }) { return info; }
-function createStore(root, catalog) {
+function createStore(root, catalog, onInstalled) {
   function directory(owner) {
     if (typeof owner !== 'string' || !owner || owner.length > 512) throw Error('Account unavailable.');
     return path.join(root, createHash('sha256').update(owner).digest('hex'));
@@ -147,6 +147,7 @@ function createStore(root, catalog) {
     fs.mkdirSync(directory(owner), { recursive: true, mode: 0o700 });
     if (list(owner).length >= 32) throw Error('The limit is 32 installed mini apps.');
     write(file, { pkg, generation: randomUUID(), revision: 0, value: null, sourcePublication });
+    if (owner.startsWith('account/')) onInstalled?.(owner);
     return metadata(pkg);
   }
   function save(owner, id, generation, expected, value) {

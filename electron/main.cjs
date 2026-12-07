@@ -56,6 +56,7 @@ let miniAppsHost;
 function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
     root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, workspaceApps, libraryChanged: () => emit('mini-apps:changed'),
+    onInstalled: owner => { void journeyReporter.report("mini_app_installed", owner.slice("account/".length)); },
     safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
     syncRequest: (context, method, body, active) => require('./mini-apps/sync-transport.cjs')
       .requestSync(context, method, body, active, runtimeBackendEndpoint, app.getPath('userData')),

@@ -1,13 +1,13 @@
 "use strict";
 const { randomUUID } = require("node:crypto");
-const EVENTS = new Set(["login_succeeded", "agent_action_succeeded"]);
+const EVENTS = new Set(["login_succeeded", "agent_action_succeeded", "mini_app_installed"]);
 
 // No properties, offline disk queue, chat text, page data or renderer identity.
 // Resolve once so a retry cannot be attributed to a newly signed-in account.
 function createJourneyReporter({ allowed, resolveEndpoint, fetchImpl, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   let pending = 0;
   return {
-    async report(event) {
+    async report(event, expectedAccount) {
       if (!allowed || !EVENTS.has(event) || pending >= 8) return;
       pending++;
       try {
@@ -17,7 +17,8 @@ function createJourneyReporter({ allowed, resolveEndpoint, fetchImpl, wait = (ms
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
             const response = await fetchImpl(`${baseURL.replace(/\/+$/, "")}/v1/telemetry/journey`, {
-              method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+              method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json",
+                ...(expectedAccount ? { "X-Nextbrowser-Account": expectedAccount } : {}) },
               body, signal: AbortSignal.timeout(5_000),
             });
             if (response.ok || (response.status < 500 && response.status !== 429)) return;

@@ -50,9 +50,9 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
+function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, onInstalled, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
-  const store = createStore(root, id => parsePackage(catalog(id)));
+  const store = createStore(root, id => parsePackage(catalog(id)), onInstalled);
   const sync = createRecordSync(path.join(root, 'sync'), syncRequest);
   const bindings = new Map();
   const pendingPanels = new Map();
