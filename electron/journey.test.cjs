@@ -6,7 +6,7 @@ test("bounded retries keep one ID and the original account; payload has no actio
   const calls = []; let resolveCount = 0;
   const reporter = createJourneyReporter({ allowed: true, wait: async () => {},
     resolveEndpoint: async () => { resolveCount++; return { apiKey: "test-only", baseURL: "https://api.example.test/" }; },
-    fetchImpl: async (url, options) => { calls.push({ url, ...options }); if (calls.length === 1) throw Error("network"); return { ok: calls.length === 3, status: 503 }; },
+    fetchImpl: async (url, options) => { calls.push({ url, ...options }); if (calls.length === 1) throw Error("network"); return { ok: calls.length >= 3, status: calls.length >= 3 ? 204 : 503 }; },
   });
   await reporter.report("agent_action_succeeded");
   assert.equal(resolveCount, 1); assert.equal(calls.length, 3);
@@ -17,6 +17,9 @@ test("bounded retries keep one ID and the original account; payload has no actio
   assert.match(payload.event_id, /^[a-f0-9-]{36}$/);
   await reporter.report("login_succeeded");
   assert.notEqual(JSON.parse(calls[3].body).event_id, payload.event_id);
+  await reporter.report("mini_app_installed", "paired-owner");
+  assert.equal(calls[4].headers["X-Nextbrowser-Account"], "paired-owner");
+  assert.equal(JSON.parse(calls[4].body).event, "mini_app_installed");
 });
 
 test("development, unknown actions, signed-out accounts and authorization errors do not send/retry", async () => {

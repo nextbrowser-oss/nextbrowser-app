@@ -28,6 +28,21 @@ function fixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+test('a fresh account installation reports once after persistence; updates and duplicate attempts do not report', t => {
+  const seen = [];
+  const owner = 'account/customer';
+  const store = createStore(fixture(t), undefined, account => seen.push([account, store.list(account).length]));
+  const publication = 'c4ab1798-0116-40a9-96db-452540ead930';
+  store.install('preview', raw);
+  store.install(owner, raw, undefined, publication);
+  assert.throws(() => store.install(owner, raw));
+  const generation = store.read(owner, pkg.id).generation;
+  store.install(owner, JSON.stringify({ ...pkg, version: '3.0.0' }), generation, publication);
+  assert.deepEqual(seen, [[owner, 1]]);
+  store.remove(owner, pkg.id);
+  store.install(owner, raw);
+  assert.deepEqual(seen, [[owner, 1], [owner, 1]]);
+});
 test('rail moves persist per owner, preserve catalog order and reject stale drop targets', t => {
   const root = fixture(t);
   const store = createStore(root);
