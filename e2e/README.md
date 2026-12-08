@@ -11,7 +11,10 @@ The desktop smoke test starts Electron in a temporary profile with a paired
 fixture account and a loopback workspace service. Automatic and manual creation
 both receive a real HTTP 502. After the service recovers, the same form saves
 one workspace. The run also covers project creation, switching between empty
-and populated workspaces, and deletion of a test workspace. The Mini Apps suite
+and populated workspaces, and deletion of a test workspace. It clicks Sign out
+while project sync returns HTTP 401, verifies the credential is cleared, pairs
+a second fixture account, and checks that only the original owner can recover
+and sync the offline project. The Mini Apps suite
 then checks installation, UI and agent actions, persistence and reopening.
 File Explorer also imports a real directory, exercises multiple selection and
 drag-and-drop, renames and searches, and checks undo, redo and reload.
