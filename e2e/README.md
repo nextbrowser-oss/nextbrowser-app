@@ -1,5 +1,22 @@
 # End-to-end checks
 
+## Automated desktop smoke tests
+
+Run `npm ci`, `npm run build` and `npm run test:e2e:smoke` on Windows or macOS.
+Pull requests and pushes to main run the smoke suite on both platforms. Release
+publication also waits for it on Windows. A failed workspace test saves its
+screenshot under `e2e-out/desktop-smoke/` and CI uploads it for three days.
+
+The desktop smoke test starts Electron in a temporary profile with a paired
+fixture account and a loopback workspace service. Automatic and manual creation
+both receive a real HTTP 502. After the service recovers, the same form saves
+one workspace. The run also covers project creation, switching between empty
+and populated workspaces, and deletion of a test workspace. The Mini Apps suite
+then checks installation, UI and agent actions, persistence and reopening.
+The pairing provider and production backend require a separate live run.
+
+## Live release checklist
+
 `e2e/` runs the release checklist against a running Nextbrowser window, through
 the visible UI only, and checks one more thing the checklist does not: every
 error the user sees during the run must reach the backend as an error report.

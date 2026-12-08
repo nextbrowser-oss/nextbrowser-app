@@ -43,6 +43,16 @@ jobs:
         run: npm run test:critical
       - run: npm test
       - run: npm run dist:win
+      - name: Gate release on desktop user journeys
+        run: npm run test:e2e:smoke
+      - name: Preserve failed desktop E2E screenshots
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-desktop-e2e-windows
+          path: e2e-out/desktop-smoke/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Launch packaged app
         run: node scripts/smoke-launch.mjs release/win-unpacked/NextBrowser.exe
       - name: Upload Windows installer

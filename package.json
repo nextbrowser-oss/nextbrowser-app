@@ -24,6 +24,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "validate:skills": "node scripts/validate-skills.mjs",
     "test:critical": "node scripts/test-critical.mjs",
+    "test:e2e:smoke": "node e2e/desktop-smoke.mjs && node scripts/test-mini-apps.mjs",
     "test:tooltips": "node scripts/test-shared-tooltips.mjs",
     "test:composer": "node scripts/test-chat-composer.mjs"
   },
