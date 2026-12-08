@@ -1,6 +1,11 @@
 {
   "name": "nextbrowser",
   "version": "0.2.90",
+  "windowsClawbrowserBuild": {
+    "version": "1.0.12.1",
+    "tag": "v0.2.90",
+    "sha256": "10aa3633c9572be86c953d6b363e0a62f2041c9a8c4c3e7501af70fb5e32ffb9"
+  },
   "description": "Nextbrowser desktop agent console for macOS and Windows",
   "author": "Nextbrowser",
   "license": "AGPL-3.0-only",

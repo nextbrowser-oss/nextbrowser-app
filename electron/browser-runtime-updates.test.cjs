@@ -263,6 +263,34 @@ test("does not prompt for an update when the selected Clawbrowser version is unk
   assert.deepEqual(selectAvailableRuntimeUpdates(result, ["clawbrowser"]), []);
 });
 
+test("offers the pinned desktop asset only to Windows x64 and accepts newer upstream builds", async (t) => {
+  const runtimeRoot = fixture(t);
+  const windowsClawbrowserBuild = { tag: "v0.2.90", version: "1.0.12.1", sha256: "ab".repeat(32) };
+  let upstream = "1.0.12";
+  const fetchImpl = async (url) => {
+    if (!url.includes("github.com")) return { ok: false, status: 503 };
+    if (!upstream) throw new Error("offline");
+    return { ok: true, json: async () => ({
+      tag_name: upstream,
+      assets: [{ name: "clawbrowser-win-amd64.zip" }, { name: "clawbrowser-macos-arm64.tar.gz" }],
+    }) };
+  };
+  async function check(platform, arch, build = windowsClawbrowserBuild) {
+    const { runtimes } = await checkBrowserRuntimeUpdates({ runtimeRoot, fetchImpl, platform, arch, windowsClawbrowserBuild: build });
+    return runtimes.find(item => item.runtime === "clawbrowser");
+  }
+  const selected = await check("win32", "x64");
+  assert.equal(selected.latestVersion, windowsClawbrowserBuild.version);
+  assert.equal(selected.digest, "sha256:" + windowsClawbrowserBuild.sha256);
+  assert.equal(selected.downloadUrl, "https://github.com/nextbrowser-oss/nextbrowser-app/releases/download/v0.2.90/clawbrowser-win-amd64.zip");
+  assert.equal((await check("darwin", "arm64")).latestVersion, upstream);
+  upstream = "1.0.13";
+  assert.equal((await check("win32", "x64")).latestVersion, upstream);
+  upstream = undefined;
+  assert.equal((await check("win32", "x64")).downloadUrl, selected.downloadUrl);
+  assert.equal((await check("win32", "x64", { ...windowsClawbrowserBuild, sha256: "" })).status, "error");
+});
+
 test("checks every runtime independently and preserves partial results", async (t) => {
   const root = fixture(t);
   fs.mkdirSync(path.join(root, "data"), { recursive: true });

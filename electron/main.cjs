@@ -2136,6 +2136,7 @@ async function checkForBrowserRuntimeUpdates() {
   browserRuntimeUpdateCheckPromise = installedCamoufoxExecutable().then((camoufox) => checkBrowserRuntimeUpdates({
     fetchImpl: systemProxy.fetch,
     runtimeRoot: nextbrowserRuntimeRoot(),
+    windowsClawbrowserBuild: require("../package.json").windowsClawbrowserBuild,
     clawbrowserExecutable,
     platform: process.platform,
     arch: process.arch,
