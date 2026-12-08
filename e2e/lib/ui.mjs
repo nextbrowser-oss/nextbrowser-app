@@ -7,7 +7,9 @@ export const sidebar = (page) => page.locator("#app-sidebar");
 
 async function railPanel(page, name) {
   const panel = page.getByRole("dialog", { name, exact: true });
-  await sidebar(page).getByRole("button", { name: `Open ${name}`, exact: true }).hover();
+  if (!await panel.isVisible()) {
+    await sidebar(page).getByRole("button", { name: `Open ${name}`, exact: true }).press("ArrowRight");
+  }
   await panel.waitFor();
   return panel;
 }

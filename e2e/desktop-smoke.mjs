@@ -73,7 +73,7 @@ try {
   await page.evaluate(async () => {
     const { useStore } = await import("/src/store.ts");
     useStore.setState(state => ({
-      accountOwnerId: "desktop-smoke", nextctlAvailable: true, workspacesLoaded: true,
+      accountOwnerId: "desktop-smoke", accountEmail: "qa@example.test", nextctlAvailable: true, workspacesLoaded: true,
       workspaces: [], activeWorkspaceId: undefined, conversations: [], workspaceSetupRequired: true,
       workspaceSetupAuto: "pending", runtime: { ...state.runtime, [state.agentId]: { ...state.runtime[state.agentId], ready: true, loggedIn: true } }
     }));
@@ -97,6 +97,7 @@ try {
   await gate.waitFor({ state: "detached" });
   assert.equal(await activeWorkspace(page), name);
   assert.deepEqual([...records.workspaces.values()].map(item => item.name), [name]);
+  assert.equal(await accountLabel(page), "qa@example.test");
   console.log("First workspace: HTTP 502, service outage message, successful retry.");
 
   await createProject(page, "Research");

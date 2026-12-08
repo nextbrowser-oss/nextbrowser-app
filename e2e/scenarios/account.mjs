@@ -98,8 +98,9 @@ export default {
       await signOut(s.page);
       const label = await accountLabel(s.page);
       if (isEmail(label)) throw new Error(`My account still shows ${label} after signing out`);
-      const left = { workspace: await activeWorkspace(s.page), profiles: await profileNames(s.page), projects: await projectNames(s.page) };
-      if (left.workspace !== "no workspace" || left.profiles.length || left.projects.length) {
+      const switcher = s.page.getByRole("button", { name: /^Switch workspace, / });
+      const left = { workspace: await activeWorkspace(s.page), workspaces: await switcher.isEnabled() ? await workspaceNames(s.page) : [], profiles: await profileNames(s.page), projects: await projectNames(s.page) };
+      if (left.workspace !== "no workspace" || left.workspaces.length || left.profiles.length || left.projects.length) {
         throw new Error(`The signed-out window still lists ${JSON.stringify(left)}`);
       }
     });
