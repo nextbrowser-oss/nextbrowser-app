@@ -10,7 +10,30 @@ declare global {
 }
 
 const DEFAULT_MEASUREMENT_ID = "G-MDQWQ9LRCN";
-const MEASUREMENT_ID = (import.meta.env.VITE_GA4_MEASUREMENT_ID ?? DEFAULT_MEASUREMENT_ID).trim();
+
+/**
+ * Picks the GA4 stream for this build, or "" to send nothing.
+ *
+ * Only release pipelines build with NEXTBROWSER_ANALYTICS=1. The Vite dev
+ * server, local builds and CI test builds stay out of the production stream:
+ * each of them gets a fresh app instance id, so they used to show up as new
+ * users. An explicit VITE_GA4_MEASUREMENT_ID still wins, so a test stream can
+ * be used from any build, and an empty value turns analytics off.
+ */
+export function resolveMeasurementId(options: {
+  override: string | undefined;
+  releaseBuild: boolean;
+  devServer: boolean;
+}): string {
+  if (options.override !== undefined) return options.override.trim();
+  return options.releaseBuild && !options.devServer ? DEFAULT_MEASUREMENT_ID : "";
+}
+
+const MEASUREMENT_ID = resolveMeasurementId({
+  override: import.meta.env.VITE_GA4_MEASUREMENT_ID,
+  releaseBuild: __ANALYTICS_ENABLED__,
+  devServer: import.meta.env.DEV,
+});
 const COLLECT_URL = "https://www.google-analytics.com/g/collect";
 const APP_SOURCE = "nextbrowser_desktop";
 const APP_NAME = "NextBrowser Desktop";

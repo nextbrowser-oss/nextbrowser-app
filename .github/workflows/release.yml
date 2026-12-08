@@ -42,7 +42,10 @@ jobs:
       - name: Critical feature regressions (mandatory)
         run: npm run test:critical
       - run: npm test
-      - run: npm run dist:win
+      - name: Build Windows installer
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
+        run: npm run dist:win
       - name: Gate release on desktop user journeys
         run: npm run test:e2e:smoke
       - name: Preserve failed desktop E2E screenshots

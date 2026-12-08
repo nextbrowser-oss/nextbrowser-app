@@ -65,13 +65,13 @@ async function openMeterPipe(onData, onEnd) {
 }
 
 function profileNameForMeter(args) {
-  if (!["start", "rotate"].includes(nextctlCommandName(args)) || args.some(v => /^--(?:log-net-log|net-log-|backend|image|runtime-bin|runtime-root|browser-bin|cdp|proxy-server|proxy-pac-url|no-proxy-server)/.test(v))) return;
+  if (!["start", "rotate"].includes(nextctlCommandName(args)) || args.some(v => /^--(?:personal-proxy-counter|log-net-log|net-log-|backend|image|runtime-bin|runtime-root|browser-bin|cdp|proxy-server|proxy-pac-url|no-proxy-server)/.test(v))) return;
   const index = args.indexOf("--profile");
   const name = index < 0 ? undefined : args[index + 1];
   if (typeof name === "string" && name.length && !name.startsWith("-")) return name;
 }
 
-async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals, openPipe = openMeterPipe }) {
+async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals, nativeProxyMeters, openPipe = openMeterPipe }) {
   const name = profileNameForMeter(args);
   if (!name) return;
   const slug = name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
@@ -79,11 +79,13 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
   const proxy = profile.manual_proxy;
   if (profile.name !== name || (profile.proxy_mode && profile.proxy_mode !== "manual") || !proxy?.host || !Number.isInteger(proxy.port)) return;
   const scheme = proxy.scheme || "http";
-  // Authenticated SOCKS uses a separate native bridge. Chromium sees only
-  // its loopback leg, which cannot measure the real upstream connection.
-  if (!["http","socks5"].includes(scheme) || (scheme === "socks5" && proxy.username)) return;
+  if (!["http","socks5"].includes(scheme)) return;
   const account = await accountForLaunch();
   if (!account.apiKey) return;
+  if (scheme === "socks5" && proxy.username) {
+    // The persisted profile holds the username. nextctl manages the password.
+    return nativeProxyMeters?.prepare(args, account);
+  }
   const host = proxy.host.replace(/^\[(.*)\]$/, "$1");
   const addresses = new Set(net.isIP(host) ? [host] : []);
   if (!addresses.size) {

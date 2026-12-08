@@ -516,12 +516,14 @@ async function postPersonalProxyObservation(account, body) {
 const personalProxyOutbox = require("./personal-proxy-outbox.cjs").createObservationOutbox(
   path.join(dataDir(), "personal-proxy-observations"), postPersonalProxyObservation,
 );
+const nativeProxyMeters = require("./personal-proxy-native.cjs").createNativeProxyMeters(personalProxyOutbox);
 const reportPersonalProxyInventory = isDevBuild ? undefined :
   require("./personal-proxy-inventory.cjs").createInventoryReporter(personalProxyOutbox.write);
 const desktopActivityReporter = require("./desktop-activity.cjs").createDesktopActivityReporter({
   allowed: !isDevBuild,
   resolveEndpoint: async () => {
     const account = await runtimeBackendEndpoint();
+    void nativeProxyMeters.resume(account).catch(() => {});
     void personalProxyOutbox.replay(account).catch(() => {});
     return account;
   },
@@ -1289,7 +1291,7 @@ async function executeNextctlRaw(commandArgs, options = {}) {
       && !options.extraEnv?.NBC_PROFILE_ROOT && !options.extraEnv?.NEXTBROWSER_CONFIG_DIR
       ? await prepareProxyMeter({
           args: adaptedArgs, profileRoot: path.join(nextbrowserRuntimeRoot(), "profiles"),
-          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write,
+          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write, nativeProxyMeters,
         }).catch(() => undefined)
       : undefined;
     try {

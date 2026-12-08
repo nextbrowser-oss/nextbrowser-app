@@ -1164,6 +1164,63 @@ const CACHED_ACCOUNT_OWNER_KEY = "cachedAccountOwnerId";
 const ACCOUNT_SCHEDULE_ARCHIVE_FILE = "scheduled-runs-by-account.json";
 const ACCOUNT_AUTHORING_ARCHIVE_FILE = "authored-content-by-account.json";
 
+type ProjectRecovery = Pick<State, "conversations" | "workspaces" | "activeWorkspaceId" | "projectRevisions" | "workspaceRevisions">;
+
+async function projectRecoveryFile(ownerId: string): Promise<string> {
+  // UUIDs fit directly. Hash other formats to keep names safe and distinct
+  // even on case-insensitive filesystems.
+  if (/^[a-z0-9-]{1,80}$/.test(ownerId)) return `pending-projects-id-${ownerId}.json`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ownerId));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return `pending-projects-hash-${hex}.json`;
+}
+
+// The active files are shared across sign-ins. Keep offline edits in an atomic,
+// owner-specific file before clearing the active cache or the credential.
+async function savePendingProjects(syncError: unknown): Promise<string | undefined> {
+  const { accountOwnerId, conversations, workspaces, activeWorkspaceId, projectRevisions, workspaceRevisions } = useStore.getState();
+  if (!conversations.length && !workspaces.length) return;
+  if (!accountOwnerId) throw syncError;
+  const name = await projectRecoveryFile(accountOwnerId);
+  const snapshot: ProjectRecovery = { conversations, workspaces, activeWorkspaceId, projectRevisions, workspaceRevisions };
+  await invoke("app_data_write", { name, content: JSON.stringify(snapshot) });
+  return name;
+}
+
+function mergePendingProjects<T extends { id: string; updatedAt: number }>(active: T[], pending: T[]): T[] {
+  const merged = new Map(active.map(item => [item.id, item]));
+  for (const item of pending) {
+    const current = merged.get(item.id);
+    if (!current || item.updatedAt > current.updatedAt) merged.set(item.id, item);
+  }
+  return [...merged.values()];
+}
+
+async function restorePendingProjects(ownerId: string): Promise<void> {
+  const name = await projectRecoveryFile(ownerId);
+  const raw = await invoke<string | null>("app_data_read", { name });
+  if (!raw) return;
+  const pending: ProjectRecovery | null = JSON.parse(raw);
+  if (!pending) return;
+  const active = useStore.getState();
+  const workspaces = mergePendingProjects(active.workspaces, pending.workspaces);
+  const conversations = mergePendingProjects(active.conversations, pending.conversations.map(normalizeConversation));
+  await Promise.all([
+    saveWorkspaces(workspaces),
+    invoke("app_data_write", { name: "conversations.json", content: JSON.stringify(serializeConversations(conversations)) }),
+  ]);
+  const activeWorkspaceId = [active.activeWorkspaceId, pending.activeWorkspaceId].find(
+    id => workspaces.some(workspace => workspace.id === id),
+  ) ?? workspaces[0]?.id;
+  if (activeWorkspaceId) settingsStorage.setItem("activeWorkspaceId", activeWorkspaceId);
+  useStore.setState({
+    workspaces, conversations, activeWorkspaceId,
+    projectRevisions: { ...pending.projectRevisions, ...active.projectRevisions },
+    workspaceRevisions: { ...pending.workspaceRevisions, ...active.workspaceRevisions },
+  });
+  await invoke("app_data_write", { name, content: "null" });
+}
+
 // Schedules are local-only. The active-account cache is wiped on sign-out to
 // prevent another account from seeing it, so retain a separate copy keyed by
 // the verified account owner before that wipe.
@@ -1396,6 +1453,7 @@ async function guardAgainstForeignAccountCache(): Promise<void> {
     await restoreAccountSchedules(ownerId);
     await restoreAccountAuthoredContent(ownerId);
   }
+  await restorePendingProjects(ownerId);
 }
 
 let workspaceMutationQueue: Promise<unknown> = Promise.resolve();
@@ -1585,7 +1643,7 @@ function raiseTrafficGatePrompt() {
 function runScheduledProjectSync() {
   projectSyncTimer = undefined;
   const state = useStore.getState();
-  if (applyingCloudProjects || !state.authed) return;
+  if (applyingCloudProjects || !state.authed || state.loggingOut) return;
   if (state.projectsSyncing) {
     projectSyncTimer = setTimeout(runScheduledProjectSync, PROJECT_SYNC_DELAY_MS);
     return;
@@ -3839,9 +3897,8 @@ export const useStore = create<State>((set, get) => {
   },
 
   logout: async () => {
-    // Do not switch accounts while local mutations are still only local. A
-    // successful logout is the ownership boundary: flush and confirm the
-    // current account's cloud state before credentials are cleared.
+    // Flush to the cloud when available. With an expired key or an offline
+    // backend, keep a recoverable copy owned by the current account instead.
     // loggingOut gates the sync-status UI (App.tsx): background sync is
     // silent the rest of the time, but a sync blocking the account switch
     // is worth surfacing.
@@ -3853,14 +3910,28 @@ export const useStore = create<State>((set, get) => {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (get().projectsSyncing) throw new Error("Cloud sync is still in progress. Wait for it to finish before switching accounts.");
-      await get().syncProjects();
-      await scheduleWriteTail;
-      if (get().scheduledRuns.length && !get().accountOwnerId) {
-        throw new Error("Account identity is unavailable. Reconnect before signing out so saved schedules are not lost.");
+      let recoveryFile: string | undefined;
+      try {
+        await get().syncProjects();
+      } catch (error) {
+        recoveryFile = await savePendingProjects(error);
       }
-      if (get().accountOwnerId) await archiveAccountSchedules(get().accountOwnerId!, get().scheduledRuns);
-      if (get().accountOwnerId) await archiveAccountAuthoredContent(get().accountOwnerId!, get().customScripts, get().localSkills);
-      await invoke<null>("account_logout");
+      try {
+        await scheduleWriteTail;
+        const { accountOwnerId, scheduledRuns, customScripts, localSkills } = get();
+        if (accountOwnerId) {
+          await archiveAccountSchedules(accountOwnerId, scheduledRuns);
+          await archiveAccountAuthoredContent(accountOwnerId, customScripts, localSkills);
+        } else if (scheduledRuns.length) {
+          throw new Error("Account identity is unavailable. Reconnect before signing out so saved schedules are not lost.");
+        }
+        await invoke<null>("account_logout");
+      } catch (error) {
+        // The active cache still owns these edits. A cancelled logout must
+        // not bring back a subsequently deleted draft on a later restart.
+        if (recoveryFile) await invoke("app_data_write", { name: recoveryFile, content: "null" });
+        throw error;
+      }
       await clearAccountEntityCache();
       clearActiveAutomationExecution();
       trackEvent("dashboard_logout");
@@ -3957,7 +4028,7 @@ export const useStore = create<State>((set, get) => {
         selectedProfile: undefined,
         defaultSession: undefined,
         skillState: {},
-        tab: "chat",
+        tab: "account",
       });
     } finally {
       set({ loggingOut: false });
@@ -5848,7 +5919,7 @@ export const useStore = create<State>((set, get) => {
           state.accountOwnerId,
         ),
       });
-      if (retryWorkspaceSync) void get().syncProjects().catch(() => {});
+      if (retryWorkspaceSync && !get().loggingOut) void get().syncProjects().catch(() => {});
     }
   },
 
