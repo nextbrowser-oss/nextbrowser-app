@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,18 @@ const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const data = await mkdtemp(path.join(tmpdir(), "nb-desktop-journeys-"));
 const token = "local-e2e-fixture";
 const records = { workspaces: new Map(), projects: new Map() };
+const otherToken = "local-e2e-other";
+const otherWorkspace = { id: "other-workspace", name: "Other account workspace", document: {},
+  revision: 1, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" };
+const otherRecords = { workspaces: new Map([[otherWorkspace.id, otherWorkspace]]), projects: new Map() };
+const accounts = new Map([
+  ["Bearer " + token, { records, owner_id: "desktop-smoke", email: "qa@example.test" }],
+  ["Bearer " + otherToken, { records: otherRecords, owner_id: "other-account", email: "other-account@example.test" }],
+]);
+const configFile = path.join(data, "runtime", "config", "config.json");
+const readJson = async file => JSON.parse(await readFile(file, "utf8"));
+let rejectOwnerSync = false;
+let rejectedProjectLists = 0;
 const failedCreates = [];
 let workspaceOutage = true;
 const core = createServer(async (request, response) => {
@@ -23,9 +35,14 @@ const core = createServer(async (request, response) => {
   };
   const match = /^\/v1\/(workspaces|projects)(?:\/([^/?]+))?$/.exec(request.url);
   if (!match) return send(404, {});
-  if (request.headers.authorization !== "Bearer " + token) return send(401, {});
+  const account = accounts.get(request.headers.authorization);
+  if (!account) return send(401, {});
   const [, collection, id] = match;
-  const items = records[collection];
+  const items = account.records[collection];
+  if (rejectOwnerSync && account.records === records && collection === "projects") {
+    if (request.method === "GET" && !id) rejectedProjectLists++;
+    return send(401, { error: "Expired fixture credential" });
+  }
   if (request.method === "GET" && !id) return send(200, { [collection]: [...items.values()] });
   if (request.method === "DELETE" && id) return send(items.delete(id) ? 200 : 404, {});
   if (request.method !== "PUT" || !id) return send(405, {});
@@ -38,7 +55,9 @@ const core = createServer(async (request, response) => {
   }
   const revision = items.get(id)?.revision ?? 0;
   if (revision !== input.base_revision) return send(409, {});
-  items.set(id, { ...input, id, revision: revision + 1 });
+  const timestamp = new Date().toISOString();
+  items.set(id, { ...input, id, revision: revision + 1,
+    created_at: items.get(id)?.created_at ?? timestamp, updated_at: timestamp });
   send(200, { revision: revision + 1 });
 });
 
@@ -48,8 +67,17 @@ try {
   const endpoint = "http://127.0.0.1:" + core.address().port;
   const config = path.join(data, "runtime", "config");
   await mkdir(config, { recursive: true });
-  await writeFile(path.join(config, "config.json"), JSON.stringify({ api_key: token, api_base_url: endpoint }));
-  vite = await createVite({ root, server: { host: "127.0.0.1", port: 0, strictPort: false }, logLevel: "error" });
+  await writeFile(configFile, JSON.stringify({ api_key: token, api_base_url: endpoint }));
+  vite = await createVite({ root, server: { host: "127.0.0.1", port: 0, strictPort: false }, logLevel: "error",
+    plugins: [{
+      name: "desktop-smoke-local-cli", enforce: "pre",
+      resolveId(source, importer) {
+        if (source === "./electronBridge" && importer?.endsWith("/src/nextctl.ts")) {
+          return path.join(root, "e2e/fixtures/cli-bridge.mjs");
+        }
+      },
+    }],
+  });
   await vite.listen();
   const env = {
     ...process.env, VITE_DEV_SERVER_URL: vite.resolvedUrls.local[0] + "?preview=login",
@@ -60,6 +88,25 @@ try {
   app = await _electron.launch({ executablePath: createRequire(import.meta.url)("electron"),
     args: [root, "--user-data-dir=" + path.join(data, "app")], env, timeout: 30000 });
   page = await app.firstWindow({ timeout: 30000 });
+  // Only the external CLI is a fixture. Electron reads and clears the same config
+  // file and sends project/workspace requests to the loopback server over HTTP.
+  await page.exposeFunction("desktopSmokeCli", async args => {
+    const config = await readJson(configFile);
+    let data;
+    if (args[0] === "config" && args[1] === "set" && args[2] === "--api-key") {
+      assert.ok([token, otherToken].includes(args[3]));
+      await writeFile(configFile, JSON.stringify({ ...config, api_key: args[3] }));
+      data = {};
+    } else if (args[0] === "identity") {
+      const account = accounts.get("Bearer " + config.api_key);
+      data = { identity: { valid: Boolean(account), owner_id: account?.owner_id, email: account?.email } };
+    } else if (args[0] === "proxy-traffic") {
+      data = { proxy_traffic: { limited: false, used_bytes: 0 } };
+    } else {
+      return { code: 1, stdout: "", stderr: "CLI command unavailable in the local fixture: " + args[0] };
+    }
+    return { code: 0, stdout: JSON.stringify({ ok: true, data }), stderr: "" };
+  });
   page.setDefaultTimeout(15000);
   await page.locator("#app-sidebar").waitFor();
   await page.evaluate(async () => (await import("/src/lib/interfaceLanguage.ts")).selectInterfaceLanguage("en"));
@@ -112,6 +159,60 @@ try {
   assert.deepEqual(await workspaceNames(page), [name]);
   assert.deepEqual([...records.workspaces.values()].map(item => item.name), [name]);
   console.log("Projects and workspaces: create, switch, isolate content, delete.");
+
+  // Nothing on the server can supply this draft on a later login.
+  const draft = "Unsynced owner draft";
+  rejectOwnerSync = true;
+  await createProject(page, draft);
+  const activeChats = path.join(data, "app", "conversations.json");
+  let originalDraft;
+  await waitFor(async () => {
+    originalDraft = (await readJson(activeChats)).find(project => project.title === draft);
+    return Boolean(originalDraft);
+  }, "the offline project to be saved on disk");
+  const signOut = page.locator("#app-sidebar").getByRole("button", { name: "Sign out", exact: true });
+  const denialsBeforeClick = rejectedProjectLists;
+  await signOut.click();
+  await signOut.waitFor({ state: "detached" });
+  await (await openAccount(page)).getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  assert.ok(rejectedProjectLists > denialsBeforeClick, "sign-out must attempt project sync and receive HTTP 401");
+  assert.equal(Object.hasOwn(await readJson(configFile), "api_key"), false);
+  assert.deepEqual(await readJson(activeChats), []);
+  assert.ok(![...records.projects.values()].some(project => project.title === draft));
+  rejectOwnerSync = false;
+
+  // A fresh renderer discards the previous account's in-memory state. Login
+  // itself must restore from disk and sync using the newly selected credential.
+  async function signInAs(key, email) {
+    await page.goto(vite.resolvedUrls.local[0] + "?preview=login");
+    const error = await page.evaluate(async key => {
+      const { useStore } = await import("/src/store.ts");
+      const { settingsStorage } = await import("/src/lib/settingsStorage.ts");
+      const { saveOnboardingCompletion } = await import("/src/lib/onboarding.ts");
+      saveOnboardingCompletion(settingsStorage);
+      // This profile already has an agent connected, independently of the
+      // Nextbrowser account being paired. Keep the agent setup dialog out of this flow.
+      useStore.setState(state => ({ nextctlAvailable: true, runtime: { ...state.runtime,
+        [state.agentId]: { ...state.runtime[state.agentId], ready: true, loggedIn: true } } }));
+      await useStore.getState().login(key);
+      return useStore.getState().loginError;
+    }, key);
+    assert.equal(error, undefined);
+    assert.equal(await accountLabel(page), email);
+  }
+  await signInAs(otherToken, "other-account@example.test");
+  assert.deepEqual(await workspaceNames(page), [otherWorkspace.name]);
+  assert.deepEqual(await projectNames(page), []);
+  assert.deepEqual(await readJson(activeChats), []);
+  await signOut.click();
+  await signOut.waitFor({ state: "detached" });
+  assert.equal(otherRecords.projects.size, 0, "the second account must never receive the owner's draft");
+  await signInAs(token, "qa@example.test");
+  assert.equal(await activeWorkspace(page), name);
+  assert.ok((await projectNames(page)).includes(draft), "owner sees the recovered draft");
+  assert.deepEqual((await readJson(activeChats)).find(project => project.id === originalDraft.id), originalDraft);
+  assert.deepEqual(records.projects.get(originalDraft.id)?.document, originalDraft, "owner synced the original draft");
+  console.log("Sign out: project sync returned HTTP 401, credential cleared, draft isolated from the second account and restored to its owner.");
 } catch (error) {
   if (page && !page.isClosed()) {
     const out = path.join(root, "e2e-out", "desktop-smoke");
