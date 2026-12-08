@@ -150,38 +150,47 @@ export async function deleteProfile(page, name) {
 }
 
 export async function openProfileActions(page, name) {
-  await sidebar(page).getByRole("button", { name: `Profile actions for ${name}`, exact: true }).click();
+  const overview = await openProcesses(page);
+  await overview.getByRole("button", { name: `Settings for ${name}`, exact: true }).click();
   await page.getByRole("dialog", { name: `Profile actions for ${name}` }).waitFor();
 }
 
+async function openProcesses(page) {
+  const overview = page.getByRole("region", { name: "Processes", exact: true });
+  if (!await overview.isVisible()) await openMainView(page, "Processes");
+  await overview.waitFor();
+  return overview;
+}
+
 export async function profileStatus(page, name) {
-  const row = sidebar(page).getByRole("button", { name: `Select profile ${name}`, exact: true });
+  const overview = await openProcesses(page);
+  const row = overview.getByRole("button", { name: `Open ${name}`, exact: true });
   return (await row.innerText()).replace(/\s+/g, " ").trim();
 }
 
 export async function startProfile(page, name, { timeoutMs = 240_000 } = {}) {
-  await sidebar(page).getByRole("button", { name: `Start ${name}`, exact: true }).click();
+  const overview = await openProcesses(page);
+  await overview.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  const download = page.getByRole("button", { name: "Download & start", exact: true });
   await waitFor(async () => {
-    if (await sidebar(page).getByRole("button", { name: `Stop ${name}`, exact: true }).count()) return true;
-    const failure = await visibleProfileError(page);
-    if (failure) throw new Error(`Start of «${name}» failed: ${failure}`);
-    return false;
+    if (await download.isVisible()) await download.click();
+    if (await page.getByRole("button", { name: "Open Accessibility settings" }).isVisible()) blocked("Live View requires local system permission");
+    const error = page.locator(".live-error");
+    if (await error.isVisible()) throw new Error(`Start of «${name}» failed: ${await error.innerText()}`);
+    const panel = await railPanel(page, "Processes");
+    const row = panel.getByRole("button").filter({ has: page.getByText(name, { exact: true }) });
+    const running = await row.getByText(/ · Running$/).isVisible();
+    await page.keyboard.press("Escape");
+    return running;
   }, `profile «${name}» to run`, timeoutMs);
 }
 
 export async function stopProfile(page, name) {
-  const stop = sidebar(page).getByRole("button", { name: `Stop ${name}`, exact: true });
-  if (!(await stop.count())) return;
+  if (/\bStopped\b/.test(await profileStatus(page, name))) return;
+  await openProfileActions(page, name);
+  const stop = page.getByRole("dialog", { name: `Profile actions for ${name}` }).getByRole("button", { name: "Stop profile", exact: true });
   await stop.click();
-  await waitFor(async () => (await sidebar(page).getByRole("button", { name: `Start ${name}`, exact: true }).count()) > 0, `profile «${name}» to stop`, 120_000);
-}
-
-async function visibleProfileError(page) {
-  const errors = sidebar(page).locator('[class~="error"], [role="alert"]');
-  for (const error of await errors.all()) {
-    if (await error.isVisible()) return (await error.innerText()).replace(/\s+/g, " ").trim();
-  }
-  return "";
+  await waitFor(async () => /\bStopped\b/.test(await profileStatus(page, name)), `profile «${name}» to stop`, 120_000);
 }
 
 // ---- Project chat ----

@@ -3,7 +3,7 @@
 ## Automated desktop smoke tests
 
 Run `npm ci`, `npm run build` and `npm run test:e2e:smoke` on Windows or macOS.
-Pull requests and pushes to main run the smoke suite on both platforms. Release
+Pull requests and pushes to main or release branches run the suite on both platforms. Release
 publication also waits for it on Windows. A failed workspace test saves its
 screenshot under `e2e-out/desktop-smoke/` and CI uploads it for three days.
 
@@ -13,6 +13,8 @@ both receive a real HTTP 502. After the service recovers, the same form saves
 one workspace. The run also covers project creation, switching between empty
 and populated workspaces, and deletion of a test workspace. The Mini Apps suite
 then checks installation, UI and agent actions, persistence and reopening.
+File Explorer also imports a real directory, exercises multiple selection and
+drag-and-drop, renames and searches, and checks undo, redo and reload.
 The pairing provider and production backend require a separate live run.
 
 ## Live release checklist

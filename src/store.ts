@@ -125,7 +125,7 @@ import type { RemoteStreamInfo } from "./remoteControl";
 import { appendAppData, loadJson, saveJson } from "./lib/storage";
 import { apiBaseUrl, discordUrl } from "./constants";
 import { accountLoginURL } from "./lib/accountAuth";
-import { markWorkspaceSetupDone, requiresWorkspaceSetup } from "./lib/workspaceSetup";
+import { isWorkspaceSyncUnavailable, markWorkspaceSetupDone, requiresWorkspaceSetup } from "./lib/workspaceSetup";
 import { rememberGuideSessionStarted } from "./lib/guideQuickStart";
 import { multiloginLifecycleArgs, multiloginSessionStatus, type MultiloginSessionStatus } from "./lib/multiloginSession";
 import { publicScriptJavaScript } from "./lib/scriptCommands";
@@ -662,9 +662,9 @@ interface State {
   /**
    * Automatic first-run setup state. "pending" before the first attempt,
    * "running" while defaults are being created, "done" once complete, and
-   * "failed" to fall back to the manual WorkspaceSetupGate.
+   * "failed" or "unavailable" to show the manual WorkspaceSetupGate.
    */
-  workspaceSetupAuto: "pending" | "running" | "done" | "failed";
+  workspaceSetupAuto: "pending" | "running" | "done" | "failed" | "unavailable";
   activeConvId: Record<string, string>;
   tab: AppTab;
   selectedMiniApp?: { owner: string; id: string };
@@ -6097,7 +6097,7 @@ export const useStore = create<State>((set, get) => {
       else if (failed) reportUserFacingError({ surface: "workspace-setup", code: "DEFAULT_PROFILES_PARTLY_FAILED" });
     } catch (error) {
       console.error("[AUTO_SETUP_FAILED]", error);
-      set({ workspaceSetupAuto: "failed" });
+      set({ workspaceSetupAuto: !get().workspaces.length && isWorkspaceSyncUnavailable(error) ? "unavailable" : "failed" });
       trackTiming("workspace_auto_setup_failed", startedAt, { reason: "error" });
       reportUserFacingError({ surface: "workspace-setup", code: "WORKSPACE_AUTO_SETUP_FAILED" });
     } finally {

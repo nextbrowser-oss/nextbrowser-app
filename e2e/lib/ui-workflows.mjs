@@ -22,9 +22,18 @@ export async function createProject(page, name, { agent } = {}) {
   await waitFor(async () => (await projectNames(page)).includes(name), `project «${name}» in the sidebar`);
 }
 
-/** The sidebar footer: the account's email, or "Browser account not connected". */
+export async function openAccount(page) {
+  const profile = page.getByRole("region", { name: "Profile", exact: true });
+  if (!await profile.isVisible()) await sidebar(page).getByRole("button", { name: "Open Profile", exact: true }).click();
+  await profile.waitFor();
+  return profile;
+}
+
 export async function accountLabel(page) {
-  return (await sidebar(page).locator(".sidebar-account-footer > span").first().innerText()).trim();
+  const profile = await openAccount(page);
+  if (await profile.getByRole("button", { name: "Sign in", exact: true }).isVisible()) return "";
+  const email = profile.locator(".account-field").filter({ has: page.getByText("Sign-in email", { exact: true }) });
+  return (await email.locator(".account-field-row > span").innerText()).trim();
 }
 
 /** Accepts the window.confirm() the action opens (Playwright dismisses unhandled ones). */

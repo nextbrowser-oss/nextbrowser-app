@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { createServer as createVite } from "vite";
 import { activeWorkspace, createWorkspace, deleteCurrentWorkspace, profileNames, projectNames, switchWorkspace, waitFor, workspaceNames } from "./lib/ui.mjs";
-import { createProject } from "./lib/ui-workflows.mjs";
+import { accountLabel, createProject, openAccount } from "./lib/ui-workflows.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const data = await mkdtemp(path.join(tmpdir(), "nb-desktop-journeys-"));
@@ -63,8 +63,8 @@ try {
   page.setDefaultTimeout(15000);
   await page.locator("#app-sidebar").waitFor();
   await page.evaluate(async () => (await import("/src/lib/interfaceLanguage.ts")).selectInterfaceLanguage("en"));
-  await page.getByRole("button", { name: "Open Profile", exact: true }).click();
-  await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  await (await openAccount(page)).getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  assert.equal(await accountLabel(page), "");
   console.log("Signed-out profile offers the browser sign-in action.");
   await page.goto(vite.resolvedUrls.local[0] + "?preview=main");
   await page.locator("#app-sidebar").waitFor();
@@ -80,12 +80,15 @@ try {
   });
   const gate = page.locator("form.workspace-setup-card");
   await gate.getByRole("heading", { name: "Create your workspace" }).waitFor();
+  const outage = gate.getByRole("alert").getByText("Workspace sync is temporarily unavailable. Try again in a few minutes.", { exact: true });
+  await outage.waitFor();
   assert.deepEqual(failedCreates, ["My workspace"]);
   const name = "QA workspace";
   const field = gate.getByRole("textbox", { name: /Workspace name/ });
+  assert.equal(await field.inputValue(), "My workspace");
   await field.fill(name);
   await gate.getByRole("button", { name: "Continue", exact: true }).click();
-  await gate.getByText(/Project sync failed \(502\)/).waitFor();
+  await outage.waitFor();
   assert.equal(await field.inputValue(), name);
   assert.deepEqual(failedCreates, ["My workspace", name]);
   assert.equal(records.workspaces.size, 0);
@@ -94,7 +97,7 @@ try {
   await gate.waitFor({ state: "detached" });
   assert.equal(await activeWorkspace(page), name);
   assert.deepEqual([...records.workspaces.values()].map(item => item.name), [name]);
-  console.log("First workspace: automatic setup failure, visible 502, successful retry.");
+  console.log("First workspace: HTTP 502, service outage message, successful retry.");
 
   await createProject(page, "Research");
   await createWorkspace(page, "Second QA workspace");
