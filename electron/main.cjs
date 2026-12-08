@@ -217,6 +217,7 @@ const {
 } = require("./binary-resolver.cjs");
 const { applyLegacyRuntimeMigration, applyRuntimeRootMigration, clearRuntimeCredential, runtimeAPIBaseURL, accountAPIBaseURL } = require("./runtime-config.cjs");
 const { createGitHubStarsSource } = require("./github-stars.cjs");
+const { prepareProxyMeter } = require("./personal-proxy-meter.cjs");
 const { githubStarStatus, verifyGitHubStar } = require("./github-star-reward.cjs");
 const { loadBackendConfig, normalizeAPIBaseURL, sendNodeMavenInvite } = require("./proxy-traffic.cjs");
 const { ensureWorkspaceInstructions } = require("./workspace-instructions.cjs");
@@ -504,9 +505,26 @@ const deviceSessions = require("./device-sessions.cjs").createDeviceSessions({
   resolveEndpoint: runtimeBackendEndpoint, installId: () => errorReporter.installId,
   name: os.hostname, platform: process.platform, fetchImpl: backendFetch,
 });
+async function postPersonalProxyObservation(account, body) {
+  const response = await backendFetch(account.baseURL + "/v1/personal-proxy-observations", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+    headers: { authorization: "Bearer " + account.apiKey, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return response.ok;
+}
+const personalProxyOutbox = require("./personal-proxy-outbox.cjs").createObservationOutbox(
+  path.join(dataDir(), "personal-proxy-observations"), postPersonalProxyObservation,
+);
+const reportPersonalProxyInventory = isDevBuild ? undefined :
+  require("./personal-proxy-inventory.cjs").createInventoryReporter(personalProxyOutbox.write);
 const desktopActivityReporter = require("./desktop-activity.cjs").createDesktopActivityReporter({
   allowed: !isDevBuild,
-  resolveEndpoint: runtimeBackendEndpoint,
+  resolveEndpoint: async () => {
+    const account = await runtimeBackendEndpoint();
+    void personalProxyOutbox.replay(account).catch(() => {});
+    return account;
+  },
   fetchImpl: backendFetch,
 });
 const journeyReporter = require("./journey.cjs").createJourneyReporter({
@@ -1267,7 +1285,21 @@ async function executeNextctlRaw(commandArgs, options = {}) {
       && (browserRuntimeInstaller?.pending("camoufox") || !(await installedCamoufoxExecutable()))) {
       await prepareMissingBrowser("camoufox", options.requestId);
     }
-    return await run(bin, ["--verify-on-start-only", ...adaptedArgs], options.extraEnv || {}, options);
+    const meter = !isDevBuild && ["win32", "darwin"].includes(process.platform) && browserRuntime === "clawbrowser"
+      && !options.extraEnv?.NBC_PROFILE_ROOT && !options.extraEnv?.NEXTBROWSER_CONFIG_DIR
+      ? await prepareProxyMeter({
+          args: adaptedArgs, profileRoot: path.join(nextbrowserRuntimeRoot(), "profiles"),
+          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write,
+        }).catch(() => undefined)
+      : undefined;
+    try {
+      const result = await run(bin, ["--verify-on-start-only", ...(meter?.args ?? adaptedArgs)], options.extraEnv || {}, options);
+      if (result.code !== 0) meter?.close();
+      return result;
+    } catch (error) {
+      meter?.close();
+      throw error;
+    }
   } finally {
     if (clawbrowserLaunch) clawbrowserRuntimeLaunches -= 1;
   }
@@ -1369,7 +1401,7 @@ async function ensureAgentControlServer() {
         return;
       }
       if (personalProxiesList) {
-        const proxies = await listPersonalProxies({ env: childEnv() });
+        const proxies = await listPersonalProxies({ env: childEnv() }, reportPersonalProxyInventory);
         sendControlResponse(response, 200, { ok: true, proxies: proxies.map(({ id, name }) => ({ id, name })) });
         return;
       }
@@ -2733,7 +2765,7 @@ async function invokeCommand(command, args = {}, sender) {
     // Whether a VPN runs as a system proxy on this computer, for the hint on
     // a failed profile start (src/lib/systemProxyHint.ts).
     case "system_proxy_status": return { loopback: await systemProxyIsLoopback().catch(() => false) };
-    case "manual_proxies_list": return await listPersonalProxies({ env: childEnv() });
+    case "manual_proxies_list": return await listPersonalProxies({ env: childEnv() }, reportPersonalProxyInventory);
     case "manual_proxy_save": return await createPersonalProxy(args.proxy, { env: childEnv() });
     case "manual_proxy_delete": return await deletePersonalProxy(args.id, { env: childEnv() });
     case "manual_proxy_test": {

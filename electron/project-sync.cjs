@@ -27,9 +27,9 @@ function entityBackendURL(env = process.env) {
   return parsed.toString().replace(/\/$/, "");
 }
 
-async function projectRequest(route, options = {}, deps = {}) {
+async function projectRequest(route, options = {}, deps = {}, account) {
   const fetchImpl = tracedBackendFetch(deps.fetchImpl);
-  const { apiKey } = await loadBackendConfig(deps);
+  const { apiKey } = account ?? await loadBackendConfig(deps);
   const baseURL = entityBackendURL(deps.env);
   const { responseType = "json", jsonBody = true, timeoutMs = REQUEST_TIMEOUT_MS, ...fetchOptions } = options;
   const method = String(fetchOptions.method || "GET").toUpperCase();
@@ -119,8 +119,13 @@ function normalizePersonalProxy(proxy) {
   };
 }
 
-async function listPersonalProxies(deps) {
-  const response = await projectRequest("/v1/personal-proxies", {}, deps);
+async function listPersonalProxies(deps, observeInventory) {
+  const account = await loadBackendConfig(deps);
+  const observedAt = new Date().toISOString();
+  const response = await projectRequest("/v1/personal-proxies", {}, deps, account);
+  if (observeInventory && Array.isArray(response?.proxies)) {
+    observeInventory(account, observedAt, response.proxies.length);
+  }
   return Array.isArray(response?.proxies) ? response.proxies.map(normalizePersonalProxy) : [];
 }
 
