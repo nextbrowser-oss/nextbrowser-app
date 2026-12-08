@@ -105,6 +105,7 @@ function requiresBrowserRuntime(args) {
 module.exports = {
   browserInstallArgs,
   browserRuntimeCandidates,
+  nextctlCommandName,
   requiresBrowserRuntime,
   resolveBrowserRuntime,
 };
