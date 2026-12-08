@@ -6,7 +6,8 @@ const fsp = fs.promises;
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const execFile = promisify(require("node:child_process").execFile);
+const { execFile: exec, spawn } = require("node:child_process");
+const execFile = promisify(exec);
 const { nextctlCommandName } = require("./browser-runtime.cjs");
 const { createSocketCounter } = require("./personal-proxy-bytes.cjs");
 
@@ -40,24 +41,22 @@ async function openMeterPipe(onData, onEnd) {
   } else {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "nb-proxy-"));
     endpoint = path.join(dir, "counter");
-    let reader, keeper;
+    let child;
     close = () => {
       clearTimeout(timer);
-      reader?.destroy();
-      if (keeper !== undefined) { fs.closeSync(keeper); keeper = undefined; }
+      process.removeListener("exit", close);
+      if (child && child.exitCode === null && !child.killed) child.kill();
       try { fs.unlinkSync(endpoint); } catch {}
       try { fs.rmdirSync(dir); } catch {}
     };
     try {
       await execFile("/usr/bin/mkfifo", ["-m", "600", endpoint], { timeout: 3000 });
-      const fd = fs.openSync(endpoint, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
-      try {
-        keeper = fs.openSync(endpoint, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
-        reader = new net.Socket({ fd, readable: true, writable: false });
-      } catch (error) { fs.closeSync(fd); throw error; }
-      reader.once("data", () => { if (keeper !== undefined) { fs.closeSync(keeper); keeper = undefined; } });
-      receive(reader);
-      reader.unref();
+      // A blocking FIFO reader runs outside Electron. Its stdout has standard
+      // stream EOF semantics on Darwin as well as Linux.
+      child = spawn("/bin/cat", [endpoint], { stdio: ["ignore", "pipe", "ignore"] });
+      child.on("error", close);
+      receive(child.stdout);
+      process.once("exit", close);
     } catch (error) { close(); throw error; }
   }
   timer = setTimeout(close, 120_000);
@@ -72,7 +71,7 @@ function profileNameForMeter(args) {
   if (typeof name === "string" && name.length && !name.startsWith("-")) return name;
 }
 
-async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals }) {
+async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals, openPipe = openMeterPipe }) {
   const name = profileNameForMeter(args);
   if (!name) return;
   const slug = name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
@@ -111,7 +110,7 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
     totals.set(day, value);
   }});
   let interval;
-  const pipe = await openMeterPipe(chunk => {
+  const pipe = await openPipe(chunk => {
     counter(chunk);
     if (!interval) { interval = setInterval(flush, 30_000); interval.unref(); }
   }, () => { clearInterval(interval); flush(); });

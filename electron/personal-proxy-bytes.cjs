@@ -7,6 +7,12 @@ function createSocketCounter({ addresses, port, scheme, observe }) {
   const peers = new Set(addresses.map(ip => new URL("http://" + (net.isIPv6(ip) ? "[" + ip + "]" : ip)).hostname));
   const jobs = new Set();
   const sockets = new Set();
+  const candidates = new Set();
+  function matchesPeer(address) {
+    if (typeof address !== "string") return false;
+    const end = address.lastIndexOf(":");
+    return Number(address.slice(end + 1)) === port && peers.has(address.slice(0, end));
+  }
   let types, sources, offset;
   let tail = "", dropping = false;
   const maxLine = 256 * 1024;
@@ -36,15 +42,14 @@ function createSocketCounter({ addresses, port, scheme, observe }) {
       } else if (type === types.CONNECT_JOB && e.phase === 2) {
         jobs.delete(id);
       } else if (type === types.TCP_CONNECT_JOB_CONNECTOR_CONNECT_START && jobs.has(id) && e.params?.source_dependency?.type === sources.SOCKET) {
-        const address = e.params.address;
-        const end = address.lastIndexOf(":");
-        if (Number(address.slice(end + 1)) === port && peers.has(address.slice(0, end))) sockets.add(e.params.source_dependency.id);
+        if (matchesPeer(e.params.address)) sockets.add(e.params.source_dependency.id);
+      } else if (e.source.type === sources.SOCKET && type === types.SOCKET_ALIVE) {
+        if (e.phase === 1 && jobs.has(e.params?.source_dependency?.id)) candidates.add(id);
+        if (e.phase === 2) { sockets.delete(id); candidates.delete(id); }
+      } else if (e.source.type === sources.SOCKET && type === types.TCP_CONNECT && e.phase === 2) {
+        if (candidates.has(id) && matchesPeer(e.params?.remote_address)) sockets.add(id);
+        if (sockets.has(id) && e.params?.remote_address) observe(new Date(Number(e.time) + offset).toISOString().slice(0, 10), 0, 0);
       } else if (e.source.type === sources.SOCKET && sockets.has(id)) {
-        if (type === types.SOCKET_ALIVE && e.phase === 2) { sockets.delete(id); return; }
-        if (type === types.TCP_CONNECT && e.phase === 2 && e.params?.remote_address) {
-          observe(new Date(Number(e.time) + offset).toISOString().slice(0,10), 0, 0);
-          return;
-        }
         const received = type === types.SOCKET_BYTES_RECEIVED;
         if (!received && type !== types.SOCKET_BYTES_SENT) return;
         const bytes = e.params?.byte_count;

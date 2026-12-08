@@ -7,7 +7,7 @@ const http = require("node:http");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { prepareProxyMeter, profileNameForMeter } = require("./personal-proxy-meter.cjs");
+const { openMeterPipe, prepareProxyMeter, profileNameForMeter } = require("./personal-proxy-meter.cjs");
 const { createInventoryReporter } = require("./personal-proxy-inventory.cjs");
 
 test("a list observation follows the captured account and preserves a reversal", async () => {
@@ -105,8 +105,9 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
   await fs.mkdir(path.join(dir,"profiles"));
   await fs.writeFile(path.join(dir,"profiles","test.json"), JSON.stringify({ name: "test", proxy_mode: "manual",
     manual_proxy: { scheme, host: "127.0.0.1", port: proxyPort } }));
-  let latest;
+  let latest, streamSize = 0, ended = false;
   meter = await prepareProxyMeter({ args: ["start","--profile","test"], profileRoot: dir,
+    openPipe: (read, end) => openMeterPipe(chunk => { streamSize += chunk.length; read(chunk); }, () => { ended = true; end(); }),
     accountForLaunch: async () => ({ apiKey:"fixture" }), writeTotals: async (_a, sample) => { latest = sample; return true; } });
   assert.ok(meter);
   const profile = path.join(dir,"browser");
@@ -117,7 +118,7 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   async function until(read) {
     for (let i=0; i<120; i++) { const value = await read(); if (value) return value; await wait(75); }
-    throw new Error("Fixture did not reach its next measurement. direct=" + directRead + " proxy rx=" + upstreamRead + " tx=" + upstreamWrote + " reported=" + Boolean(latest));
+    throw new Error("Fixture did not reach its next measurement. direct=" + directRead + " proxy rx=" + upstreamRead + " tx=" + upstreamWrote + " reported=" + Boolean(latest) + " streamSize=" + streamSize + " EOF=" + ended);
   }
   const port = await until(async () => (await fs.readFile(path.join(profile,"DevToolsActivePort"),"utf8").catch(()=>"")).split("\n")[0].trim());
   const version = await (await fetch("http://127.0.0.1:"+port+"/json/version")).json();
