@@ -216,7 +216,7 @@ test("terminal attachments are staged inside the sandboxed workspace", () => {
 
 test("manual proxy operations use the isolated Nextbrowser account configuration", () => {
   const main = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  assert.match(main, /listPersonalProxies\(\{ env: childEnv\(\) \}\)/);
+  assert.match(main, /listPersonalProxies\(\{ env: childEnv\(\) \}, reportPersonalProxyInventory\)/);
   assert.match(main, /createPersonalProxy\(args\.proxy, \{ env: childEnv\(\) \}\)/);
   assert.match(main, /deletePersonalProxy\(args\.id, \{ env: childEnv\(\) \}\)/);
   assert.equal((main.match(/resolvePersonalProxy\(args\.proxyId, \{ env: childEnv\(\) \}\)/g) || []).length, 2);
