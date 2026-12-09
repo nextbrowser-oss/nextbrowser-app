@@ -2075,5 +2075,11 @@
   "→ copy the": "Kopieren Sie die",
   "↻ Rotate": "⁇  Rotation",
   "➕ Create a dedicated chat for this task": "⁇  Erstellen Sie einen dedizierten Chat für diese Aufgabe",
-  "🇪🇸 Spain ✓": "⭐⭐ Spanien ✓"
+  "🇪🇸 Spain ✓": "⭐⭐ Spanien ✓",
+  "Never": "Nie",
+  "Delete “%1”?": "„%1“ löschen?",
+  "Delete profile \"%1\"?": "Profil „%1“ löschen?",
+  "No browser profiles found.": "Keine Browserprofile gefunden.",
+  "No cloud phones found.": "Keine Cloud-Telefone gefunden.",
+  "Automation copies ready to add: %1": "Kopien von Automatisierungen zum Hinzufügen: %1"
 }

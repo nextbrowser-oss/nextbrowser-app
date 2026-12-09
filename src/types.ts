@@ -1,3 +1,5 @@
+import { formattingLocale, getLanguage, translate } from "./shared/lib/i18n";
+
 // Data shapes — mirrors clawdesk/Models/Models.swift.
 
 export interface ProxyTraffic {
@@ -331,14 +333,20 @@ export function clampMonitorInterval(minutes: number): number {
 
 /** formatInterval says an interval the way a person would: minutes under an
  *  hour, hours (with minutes) up to two days, whole days after that. */
-export function formatInterval(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+export function formatInterval(minutes: number, compact = false): string {
+  const locale = formattingLocale();
+  const format = (amount: number, unit: "minute" | "hour" | "day", englishUnit: string) => {
+    if (locale === "en") return compact ? `${amount}${englishUnit[0]}` : `${amount} ${englishUnit}`;
+    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: compact ? "narrow" : "short" }).format(amount);
+  };
+  if (minutes < 60) return format(minutes, "minute", "min");
   if (minutes <= 2880 || minutes % 1440 !== 0) {
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    return rest ? `${hours} h ${rest} min` : `${hours} h`;
+    const wholeHours = format(hours, "hour", "h");
+    return rest ? `${wholeHours} ${format(rest, "minute", "min")}` : wholeHours;
   }
-  return `${minutes / 1440} d`;
+  return format(minutes / 1440, "day", "d");
 }
 
 export function isMonitorSchedule(run: ScheduledRun): boolean {
@@ -348,15 +356,20 @@ export function isMonitorSchedule(run: ScheduledRun): boolean {
 export const WEEKDAY_ORDER = [2, 3, 4, 5, 6, 7, 1] as const;
 
 export function weekdayShortName(weekday: number): string {
-  return ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday] ?? "";
+  const englishName = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday] ?? "";
+  if (!englishName || getLanguage() === "en") return englishName;
+  const date = new Date(Date.UTC(2024, 0, 6 + weekday)); // January 7 was a Sunday.
+  return new Intl.DateTimeFormat(formattingLocale(), { weekday: "short", timeZone: "UTC" }).format(date);
 }
 
 export function weekdaysSummary(weekdays: number[]): string {
   const set = new Set(weekdays);
-  if (set.size === 7) return "Daily";
-  if ([2, 3, 4, 5, 6].every((d) => set.has(d)) && set.size === 5) return "Mon–Fri";
-  if (set.has(1) && set.has(7) && set.size === 2) return "Weekends";
-  if (!weekdays.length) return "Never";
+  if (set.size === 7) return translate("Daily");
+  if ([2, 3, 4, 5, 6].every((d) => set.has(d)) && set.size === 5) {
+    return getLanguage() === "en" ? "Mon–Fri" : translate("Weekdays");
+  }
+  if (set.has(1) && set.has(7) && set.size === 2) return translate("Weekends");
+  if (!weekdays.length) return translate("Never");
   return WEEKDAY_ORDER.filter((d) => set.has(d))
     .map(weekdayShortName)
     .join(" ");

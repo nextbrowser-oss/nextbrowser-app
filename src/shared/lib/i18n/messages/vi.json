@@ -2075,5 +2075,11 @@
   "→ copy the": "copy the là",
   "↻ Rotate": "⁇  Đổi",
   "➕ Create a dedicated chat for this task": "⁇  Tạo một trò chuyện dành riêng cho nhiệm vụ này",
-  "🇪🇸 Spain ✓": "⭐⭐ Tây Ban Nha ✓"
+  "🇪🇸 Spain ✓": "⭐⭐ Tây Ban Nha ✓",
+  "Never": "Không bao giờ",
+  "Delete “%1”?": "Xóa “%1”?",
+  "Delete profile \"%1\"?": "Xóa hồ sơ “%1”?",
+  "No browser profiles found.": "Không tìm thấy hồ sơ trình duyệt.",
+  "No cloud phones found.": "Không tìm thấy điện thoại đám mây.",
+  "Automation copies ready to add: %1": "Số bản sao quy trình tự động hóa có thể thêm: %1"
 }
