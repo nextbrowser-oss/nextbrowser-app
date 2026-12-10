@@ -1295,7 +1295,8 @@ async function executeNextctlRaw(commandArgs, options = {}) {
         }).catch(() => undefined)
       : undefined;
     try {
-      const result = await run(bin, ["--verify-on-start-only", ...(meter?.args ?? adaptedArgs)], options.extraEnv || {}, options);
+      const extraEnv = { ...options.extraEnv, NBC_DESKTOP_PROXY_METER: meter?.token ?? "" };
+      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, options);
       if (result.code !== 0) meter?.close();
       return result;
     } catch (error) {
