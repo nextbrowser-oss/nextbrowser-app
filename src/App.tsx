@@ -24,6 +24,7 @@ import { LiveSessionsGrid, LiveSessionsPopover } from "./components/LiveSessions
 import { useLiveSessions } from "./lib/useLiveSessions";
 import { UsageView } from "./components/UsageView";
 import { GuideView } from "./components/GuideView";
+import { FaqPanel } from "./features/help";
 import { UtilityDialogs } from "./components/UtilityDialogs";
 import { OnboardingView } from "./components/OnboardingView";
 import { DashboardKeyModal } from "./components/DashboardKeyModal";
@@ -881,6 +882,7 @@ export function App() {
   const [browserInstallHiddenKey, setBrowserInstallHiddenKey] = useState<string>();
   const [agentGateDismissed, setAgentGateDismissed] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [faqOpen, setFaqOpen] = useState(false);
   const [feedbackPromptPending, setFeedbackPromptPending] = useState(false);
   const feedbackPromptEvaluated = useRef(false);
   const trafficGatePromptOpen = useStore((s) => s.trafficGatePromptOpen && trafficGateState(s.proxy) === "blocked");
@@ -1760,6 +1762,8 @@ export function App() {
           projectsDock={projectsDock}
           liveProjects={liveWorkspace ? { slot: liveProjectsSlot, showChat: () => focusLivePanel("chat") } : undefined}
           onOpenSettings={openSettingsFromButton}
+          onOpenFaq={() => setFaqOpen(true)}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
           liveDestination={<LiveSessionsPopover key={activeWorkspaceId} sessions={liveSessions} selected={tab === "live"}
             onOverview={showLiveOverview} onOpen={openLiveSession} />}
           settingsAttention={updateAvailable(appUpdate) || browserRuntimeUpdateAvailable(browserRuntimeUpdates)}
@@ -1868,6 +1872,13 @@ export function App() {
         <BrowserRuntimeUpdateProgress status={runtimeUpdateInstall} onCancel={cancelRuntimeUpdates} onClose={() => setRuntimeUpdateProgressHidden(true)} onRetry={installBrowserRuntimeUpdates} onOpenManualGuide={openBrowserRuntimeManualGuide} />
       )}
       {unexpectedError && <GlobalErrorNotice error={unexpectedError} onClose={() => setUnexpectedError(undefined)} />}
+      {faqOpen && (
+        <FaqPanel
+          onClose={() => setFaqOpen(false)}
+          onOpenGuide={() => setTab("guide")}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
+        />
+      )}
       {feedbackModal}
     </div></SessionMiniApps.Provider>
   );

@@ -11,6 +11,7 @@ import { shouldDismissModalWithEscape } from "../lib/modalKeyboard";
 import { trackEvent } from "../lib/analytics";
 import { reportUserFacingError } from "../lib/errorReporting";
 import { SidebarNavigation, SidebarSettingsButton } from "./SidebarNavigation";
+import { HelpMenu } from "../features/help";
 import { PinnedMiniApps } from "./PinnedMiniApps";
 import { CREATE_LIVE_PROFILE_EVENT } from "./LiveSessions";
 import { clawbrowserTargetKey, multiloginTargetKey } from "../lib/liveProfileSwitch";
@@ -99,11 +100,13 @@ interface SidebarProps {
   liveProjects?: LiveProjectsPanel;
   onOpenSettings: () => void;
   settingsAttention?: boolean;
+  onOpenFaq: () => void;
+  onFeedback?: () => void;
   /** Profiles rail destination, including the hover preview. */
   liveDestination: ReactNode;
 }
 
-export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, projectsDock, liveProjects }: SidebarProps) {
+export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedback, liveDestination, projectsDock, liveProjects }: SidebarProps) {
   const s = useStore();
   const [automationStatusOpen, setAutomationStatusOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -1348,6 +1351,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
       {activeRecording && <Tooltip content={recordingMiniLabel} side="right"><button className="mini-nav-btn mini-recording-control recording" aria-label={translate("Open active recording")} onClick={() => setAutomationStatusOpen(true)}><Icon name="circle.fill" size={18} /></button></Tooltip>}
       {automationExecution && !activeRecording && <Tooltip content={translate("Automation status")} side="right"><button className="mini-nav-btn" aria-label={translate("Automation status")} onClick={() => setAutomationStatusOpen(true)}><Icon name="play.fill" size={18} /></button></Tooltip>}
       <span className="spacer" />
+      <HelpMenu onOpenFaq={onOpenFaq} onReplayTour={s.showOnboardingAgain} onFeedback={onFeedback} />
       <SidebarSettingsButton collapsed attention={settingsAttention} onClick={onOpenSettings} />
       {s.authed && <Tooltip content={translate("Sign out")} side="right">
         <button type="button" className="sidebar-settings-button is-compact" aria-label={translate("Sign out")} disabled={signingOut} onClick={() => void signOut()}>

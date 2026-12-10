@@ -187,14 +187,14 @@
 }
 .sidebar-settings-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-text); margin-inline-start: auto; }
 .is-compact .sidebar-settings-dot { position: absolute; top: 6px; right: 8px; }
-.sidebar-extensions { padding: 6px; border-radius: 14px; }
+:is(.sidebar-extensions, .sidebar-help) { padding: 6px; border-radius: 14px; }
 .rail-popover-heading { padding: 4px 8px 6px; color: var(--glass-inverse-muted); font-size: 10px; font-weight: 600; }
 /* Same 9px inset and gap as a proxy row below (1px border + 8px padding), so the
    search field, row icons and action buttons sit in one column each. */
 .personal-proxy-popover > .live-session-tools { gap: 9px; margin-bottom: 8px; padding-inline: 9px; }
-.sidebar-extensions .sidebar-destination { width: 100%; height: 36px; padding: 6px 8px; color: var(--glass-inverse-text); box-shadow: none; }
-.sidebar-extensions .sidebar-destination:hover,
-.sidebar-extensions .sidebar-destination.active { background: var(--glass-inverse-control-hover); color: var(--glass-inverse-text); }
-.sidebar-extensions .sidebar-destination-label { font-size: 12px; font-weight: 500; }
-.sidebar-extensions .sidebar-destination-count { color: var(--glass-inverse-muted); }
-.sidebar-extensions .sidebar-destination:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination { width: 100%; height: 36px; padding: 6px 8px; color: var(--glass-inverse-text); box-shadow: none; }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination:hover,
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination.active { background: var(--glass-inverse-control-hover); color: var(--glass-inverse-text); }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-label { font-size: 12px; font-weight: 500; }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-count { color: var(--glass-inverse-muted); }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }

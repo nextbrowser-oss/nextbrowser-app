@@ -1,7 +1,7 @@
 import { formattingLocale, translate } from "../shared/lib/i18n";
 import { glassSurfaceClassName, CommandList, FileDropArea, IconButton, OverlayScrollArea, Tooltip } from "../shared/ui";
 import "./chat.css";
-import { type ClipboardEvent, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
+import { type ClipboardEvent, Fragment, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";
 import { SCRIPTS } from "../skillsCatalog";
@@ -15,6 +15,7 @@ import { ComposerPermissionMode } from "./StockMcpPermissions";
 import { AgentPermissionCard, type AgentPermissionRequest } from "./AgentPermissionCard";
 import { ComposerSkinPicker, ComposerSurface, useComposerSkin } from "./composer-skins/ComposerSkins";
 import { PanelWidgets } from "./PanelWidgets";
+import { FaqChatAnswers, FaqSuggestions, FaqSuggestionsToggle, useFaqThread } from "../features/help";
 import { Grid2X2, Check as GridCheck } from "lucide-react";
 import { OPEN_AGENT_SETTINGS_EVENT } from "../lib/appNavigation";
 import { trackEvent } from "../lib/analytics";
@@ -187,6 +188,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
   const scriptWrapRef = useRef<HTMLDivElement>(null);
   const scriptMenuRef = useRef<HTMLDivElement>(null);
   const conversationKey = `${agentId}:${conv?.id ?? "new"}`;
+  const faqThread = useFaqThread(conversationKey, messages.at(-1)?.id);
   const providerDraft = useRef<{ key: string; text: string; attachments: ChatAttachment[] }>();
 
   const activateApiAgent = () => {
@@ -578,6 +580,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
               )}
               {commandNotice && <div className="chat-command-notice" role="status">{commandNotice}</div>}
               {permission && permission.conversationId === conv?.id && <AgentPermissionCard key={permission.id} request={permission} />}
+              {faqThread.suggestionsOpen && <FaqSuggestions onAsk={faqThread.ask} onClose={faqThread.closeSuggestions} />}
               <ComposerSurface skin={skin}>
                 {activeCommand && <CommandList id={commandMenuId} label={translate("Agent commands")} activeId={activeCommand.name} anchor={composerRef.current?.closest<HTMLElement>(".composer")}
                   options={commandMatches.map(command => ({ id: command.name, title: "/" + command.name, description: command.description }))}
@@ -694,6 +697,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                           disabled={running || remoteOnly || !!s.runtime[BUILTIN_AGENT_ID]?.runningReplyId}
                           onActivate={activateApiAgent} onRefresh={s.refreshBuiltinAgent} />
                     ) },
+                    { key: 'faq', name: 'FAQ', content: <FaqSuggestionsToggle open={faqThread.suggestionsOpen} onToggle={faqThread.toggleSuggestions} /> },
                     ...(builtinAgent && !remoteOnly && s.activeWorkspaceId ? [{
                       key: 'permissions', name: 'Permissions',
                       content: <ComposerPermissionMode key={s.activeWorkspaceId} workspaceId={s.activeWorkspaceId} />,
@@ -805,9 +809,10 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
               </div>
             </div>
           )}
+          <FaqChatAnswers items={faqThread.answersAfter()} />
           {messages.map((m) => (
+            <Fragment key={m.id}>
             <MessageBubble
-              key={m.id}
               message={m}
               canQueue={!!queuedReplyForMessage(m) && s.canManageQueuedReply(queuedReplyForMessage(m)!.id)}
               onCancel={() => {
@@ -849,6 +854,8 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
               savingWorkflow={preparingWorkflowId === m.id}
               showSaveWorkflow={m.id === latestCompletedAssistantId}
             />
+            <FaqChatAnswers items={faqThread.answersAfter(m.id)} />
+            </Fragment>
           ))}
           </OverlayScrollArea>
       </FileDropArea>
