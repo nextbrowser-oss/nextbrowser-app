@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Çalışma alanı eşitlemesi geçici olarak kullanılamıyor. Birkaç dakika sonra yeniden deneyin.",
   "%1 s": "%1 sn",
   "Time in Nextbrowser": "Nextbrowser’da geçen süre",
   "Time online": "Çevrimiçi süre",
@@ -2074,5 +2075,11 @@
   "→ copy the": "Kopyalı The",
   "↻ Rotate": "⁇   ⁇  örtü",
   "➕ Create a dedicated chat for this task": "Bu görevi için özel bir sohbet oluşturun",
-  "🇪🇸 Spain ✓": "⭐⭐ İspanya ✓"
+  "🇪🇸 Spain ✓": "⭐⭐ İspanya ✓",
+  "Never": "Hiçbir zaman",
+  "Delete “%1”?": "“%1” silinsin mi?",
+  "Delete profile \"%1\"?": "“%1” profili silinsin mi?",
+  "No browser profiles found.": "Tarayıcı profili bulunamadı.",
+  "No cloud phones found.": "Bulut telefon bulunamadı.",
+  "Automation copies ready to add: %1": "Eklenebilecek otomasyon kopyaları: %1"
 }

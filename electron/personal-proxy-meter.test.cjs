@@ -53,6 +53,7 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
     : process.platform === "win32" ? path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") : "/usr/bin/chromium");
   try { await fs.access(executable); } catch { return t.skip("No local Chromium fixture available"); }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nb-proxy-fixture-"));
+  let proxiedRequest = false;
   const proxy = scheme === "socks5" ? net.createServer(socket => {
     // A loopback fixture serves one fixed response after the greeting.
     // It never opens a connection on behalf of the test browser.
@@ -62,7 +63,8 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
       socket.once("data", () => {
         socket.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 1]));
         socket.once("data", request => {
-          if (request.subarray(0, 4).toString() === "GET ") {
+          if (/^GET \/via-proxy HTTP\/1\.[01]\r\n/i.test(request.toString("latin1"))) {
+            proxiedRequest = true;
             socket.end("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 34000\r\n\r\n" + "p".repeat(34000));
           } else socket.end();
         });
@@ -70,9 +72,13 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
     });
   }) : http.createServer((req, res) => {
     res.setHeader("connection","close");
+    if (req.url !== "http://meter-test.invalid/via-proxy") {
+      return res.destroy();
+    }
+    proxiedRequest = true;
     res.end("p".repeat(34000));
   });
-  proxy.on("connect", (_req, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"));
+  proxy.on("connect", (_req, socket) => socket.end());
   let upstreamRead = 0, upstreamWrote = 0;
   const sockets = new Set();
   proxy.on("connection", socket => {
@@ -89,7 +95,7 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
         '";if(host==="127.0.0.1")return "DIRECT";return "PROXY 127.0.0.1:1";}');
       return;
     }
-    directRead = true;
+    if (req.url === "/direct") directRead = true;
     res.end("d".repeat(400000));
   });
   const listen = async server => { server.listen(0, "127.0.0.1"); await once(server, "listening"); return server.address().port; };
@@ -105,15 +111,20 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
   await fs.mkdir(path.join(dir,"profiles"));
   await fs.writeFile(path.join(dir,"profiles","test.json"), JSON.stringify({ name: "test", proxy_mode: "manual",
     manual_proxy: { scheme, host: "127.0.0.1", port: proxyPort } }));
-  let latest, streamSize = 0, ended = false;
+  let latest, pipe, streamSize = 0, ended = false;
   meter = await prepareProxyMeter({ args: ["start","--profile","test"], profileRoot: dir,
-    openPipe: (read, end) => openMeterPipe(chunk => { streamSize += chunk.length; read(chunk); }, () => { ended = true; end(); }),
+    openPipe: async (read, end) => {
+      pipe = await openMeterPipe(chunk => { streamSize += chunk.length; read(chunk); }, () => { ended = true; end(); });
+      return pipe;
+    },
     accountForLaunch: async () => ({ apiKey:"fixture" }), writeTotals: async (_a, sample) => { latest = sample; return true; } });
   assert.ok(meter);
+  assert.equal(meter.token, pipe.token);
   const profile = path.join(dir,"browser");
   child = spawn(executable, ["--headless=new","--disable-background-networking","--disable-sync","--disable-default-apps",
-    "--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,(process.env.NEXTBROWSER_METER_TEST_CHROMIUM ? "--proxy-server="+scheme+"://127.0.0.1:"+proxyPort : "--proxy-pac-url=http://127.0.0.1:"+directPort+"/fixture.pac"),
-    meter.args.at(-1),"http://meter-test.invalid/"], { stdio: "ignore", windowsHide: true });
+    "--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,
+    "--proxy-pac-url=http://127.0.0.1:"+directPort+"/fixture.pac",
+    "--log-net-log="+pipe.endpoint,"about:blank"], { stdio: "ignore", windowsHide: true });
   const exited = once(child,"exit");
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   async function until(read) {
@@ -123,10 +134,11 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
   const port = await until(async () => (await fs.readFile(path.join(profile,"DevToolsActivePort"),"utf8").catch(()=>"")).split("\n")[0].trim());
   const version = await (await fetch("http://127.0.0.1:"+port+"/json/version")).json();
   ws = new WebSocket(version.webSocketDebuggerUrl); await once(ws,"open");
-  ws.send(JSON.stringify({id:1,method:"Target.createTarget",params:{url:"http://127.0.0.1:"+directPort+"/"}}));
-  await until(() => directRead && upstreamWrote > 34000);
+  ws.send(JSON.stringify({id:1,method:"Target.createTarget",params:{url:"http://meter-test.invalid/via-proxy"}}));
+  ws.send(JSON.stringify({id:2,method:"Target.createTarget",params:{url:"http://127.0.0.1:"+directPort+"/direct"}}));
+  await until(() => directRead && proxiedRequest && upstreamWrote > 34000);
   await wait(250);
-  ws.send(JSON.stringify({id:2,method:"Browser.close"}));
+  ws.send(JSON.stringify({id:3,method:"Browser.close"}));
   await exited;
   await until(() => latest && !sockets.size);
   assert.deepEqual([latest.received_bytes, latest.sent_bytes],[upstreamWrote,upstreamRead]);

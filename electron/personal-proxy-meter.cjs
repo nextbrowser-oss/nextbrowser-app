@@ -14,6 +14,7 @@ const { createSocketCounter } = require("./personal-proxy-bytes.cjs");
 // Chromium writes its diagnostic stream to a private pipe; only aggregate
 // counters leave this reader. Never pass a regular file to --log-net-log.
 async function openMeterPipe(onData, onEnd) {
+  const token = crypto.randomUUID();
   let close, endpoint;
   let timer;
   let accepted = false;
@@ -27,7 +28,7 @@ async function openMeterPipe(onData, onEnd) {
     socket.once("close", () => { close(); onEnd(); });
   };
   if (process.platform === "win32") {
-    endpoint = "\\\\.\\pipe\\nb-proxy-" + crypto.randomUUID();
+    endpoint = "\\\\.\\pipe\\nb-proxy-" + token;
     let reader;
     const server = net.createServer(socket => {
       if (reader) { socket.destroy(); return; }
@@ -39,7 +40,8 @@ async function openMeterPipe(onData, onEnd) {
     close = () => { clearTimeout(timer); if (server.listening) server.close(); reader?.destroy(); };
     server.unref();
   } else {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "nb-proxy-"));
+    const dir = path.join(os.tmpdir(), "nb-proxy-" + token);
+    await fsp.mkdir(dir, { mode: 0o700 });
     endpoint = path.join(dir, "counter");
     let child;
     close = () => {
@@ -61,17 +63,17 @@ async function openMeterPipe(onData, onEnd) {
   }
   timer = setTimeout(close, 120_000);
   timer.unref();
-  return { endpoint, close };
+  return { token, endpoint, close };
 }
 
 function profileNameForMeter(args) {
-  if (!["start", "rotate"].includes(nextctlCommandName(args)) || args.some(v => /^--(?:log-net-log|net-log-|backend|image|runtime-bin|runtime-root|browser-bin|cdp|proxy-server|proxy-pac-url|no-proxy-server)/.test(v))) return;
+  if (!["start", "rotate"].includes(nextctlCommandName(args)) || args.some(v => /^--(?:personal-proxy-counter|log-net-log|net-log-|backend|image|runtime-bin|runtime-root|browser-bin|cdp|proxy-server|proxy-pac-url|no-proxy-server)/.test(v))) return;
   const index = args.indexOf("--profile");
   const name = index < 0 ? undefined : args[index + 1];
   if (typeof name === "string" && name.length && !name.startsWith("-")) return name;
 }
 
-async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals, openPipe = openMeterPipe }) {
+async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTotals, nativeProxyMeters, openPipe = openMeterPipe }) {
   const name = profileNameForMeter(args);
   if (!name) return;
   const slug = name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
@@ -79,11 +81,13 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
   const proxy = profile.manual_proxy;
   if (profile.name !== name || (profile.proxy_mode && profile.proxy_mode !== "manual") || !proxy?.host || !Number.isInteger(proxy.port)) return;
   const scheme = proxy.scheme || "http";
-  // Authenticated SOCKS uses a separate native bridge. Chromium sees only
-  // its loopback leg, which cannot measure the real upstream connection.
-  if (!["http","socks5"].includes(scheme) || (scheme === "socks5" && proxy.username)) return;
+  if (!["http","socks5"].includes(scheme)) return;
   const account = await accountForLaunch();
   if (!account.apiKey) return;
+  if (scheme === "socks5" && proxy.username) {
+    // The persisted profile holds the username. nextctl manages the password.
+    return nativeProxyMeters?.prepare(account);
+  }
   const host = proxy.host.replace(/^\[(.*)\]$/, "$1");
   const addresses = new Set(net.isIP(host) ? [host] : []);
   if (!addresses.size) {
@@ -114,7 +118,7 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
     counter(chunk);
     if (!interval) { interval = setInterval(flush, 30_000); interval.unref(); }
   }, () => { clearInterval(interval); flush(); });
-  return { args: [...args, ...(args.includes("--") ? [] : ["--"]), "--log-net-log=" + pipe.endpoint], close: pipe.close };
+  return { token: pipe.token, close: pipe.close };
 }
 module.exports = { prepareProxyMeter, openMeterPipe, profileNameForMeter };
 

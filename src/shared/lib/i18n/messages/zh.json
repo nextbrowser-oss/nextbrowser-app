@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "工作区同步暂时不可用。请在几分钟后重试。",
   "%1 s": "%1 秒",
   "Time in Nextbrowser": "Nextbrowser 使用时间",
   "Time online": "在线时间",
@@ -2074,5 +2075,11 @@
   "→ copy the": "复制 The",
   "↻ Rotate": "⁇ 旋转",
   "➕ Create a dedicated chat for this task": "⁇  为此任务创建一个专门的聊天",
-  "🇪🇸 Spain ✓": "↓↓ 西班牙 ✓"
+  "🇪🇸 Spain ✓": "↓↓ 西班牙 ✓",
+  "Never": "从不",
+  "Delete “%1”?": "要删除“%1”吗？",
+  "Delete profile \"%1\"?": "要删除个人资料“%1”吗？",
+  "No browser profiles found.": "未找到浏览器配置文件。",
+  "No cloud phones found.": "未找到云手机。",
+  "Automation copies ready to add: %1": "可添加的自动化副本：%1"
 }

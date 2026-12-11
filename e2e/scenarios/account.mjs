@@ -1,14 +1,14 @@
 import { blocked } from "../lib/blocked.mjs";
 import { activeWorkspace, createWorkspace, deleteCurrentWorkspace, profileNames, sidebar, switchWorkspace, waitFor } from "../lib/ui.mjs";
-import { accountLabel, createProject, projectNames, sleep, workspaceNames } from "../lib/ui-workflows.mjs";
+import { accountLabel, createProject, openAccount, projectNames, workspaceNames } from "../lib/ui-workflows.mjs";
 
 // Signing in is a browser flow the suite cannot finish by itself. «Sign in»
-// in the sidebar footer opens "Sign in to Nextbrowser": the app asks the
+// in My account opens "Sign in to Nextbrowser": the app asks the
 // backend for a pairing request (pairing_start) and opens its verification
 // page in the default browser of the machine the app runs on. A person then,
 // in that browser tab, signs in to the account (the second one, later the
 // original one again) and approves «Nextbrowser Desktop». The app polls the
-// request every 2 s and signs in on its own; the sidebar footer then shows
+// request every 2 s and signs in on its own; My account then shows
 // the account's email. An expired or rejected request offers «Start again»,
 // which this scenario presses, and the person signs in on the new page.
 const SIGN_IN_WAIT_MS = 600_000;
@@ -26,31 +26,31 @@ async function snapshot(page) {
 }
 
 async function signOut(page) {
-  await sidebar(page).getByRole("button", { name: "Sign out of Nextbrowser" }).click();
+  const signOutButton = sidebar(page).getByRole("button", { name: "Sign out", exact: true });
+  await signOutButton.click();
   // Sign-out first saves this account's state to the cloud.
   await waitFor(async () => {
-    const error = sidebar(page).locator(".sidebar-account-error");
+    const error = page.getByRole("dialog", { name: "Sign out failed" });
     if (await error.isVisible()) throw new Error(`Sign-out failed: ${(await error.innerText()).trim()}`);
-    return sidebar(page).getByRole("button", { name: "Sign in", exact: true }).isVisible();
+    return !await signOutButton.isVisible();
   }, "the app to sign out", 120_000, 1_000);
 }
 
 /** Starts the browser sign-in and waits for a person to finish it in that account. */
 async function signInByHand(s, who, accepts) {
-  await sidebar(s.page).getByRole("button", { name: "Sign in", exact: true }).click();
+  await (await openAccount(s.page)).getByRole("button", { name: "Sign in", exact: true }).click();
   const dialog = s.page.getByRole("dialog", { name: "Sign in to Nextbrowser" });
+  await dialog.waitFor();
   console.log(`  account: sign in to ${who} in the browser page Nextbrowser just opened (up to ${SIGN_IN_WAIT_MS / 60_000} min)`);
   s.note(`A person signed in to ${who} in the browser; the suite waited up to ${SIGN_IN_WAIT_MS / 60_000} min`);
   let label = "";
   await waitFor(async () => {
     const again = dialog.getByRole("button", { name: "Start again" });
     if (await again.isVisible().catch(() => false)) await again.click();
+    if (await dialog.isVisible() || await activeWorkspace(s.page) === "no workspace") return false;
     label = await accountLabel(s.page);
     return isEmail(label) && accepts(label);
   }, `a person to sign in to ${who}`, SIGN_IN_WAIT_MS, 3_000);
-  // The account's workspaces load after the footer changes.
-  await waitFor(async () => (await activeWorkspace(s.page)) !== "Create workspace", "the account's workspaces to load", 120_000, 1_000);
-  await sleep(5_000);
   return label;
 }
 
@@ -97,9 +97,10 @@ export default {
     await s.step("Logout", async () => {
       await signOut(s.page);
       const label = await accountLabel(s.page);
-      if (isEmail(label)) throw new Error(`The sidebar still shows ${label} after signing out`);
-      const left = { workspaces: await workspaceNames(s.page), profiles: await profileNames(s.page), projects: await projectNames(s.page) };
-      if (left.workspaces.length || left.profiles.length || left.projects.length) {
+      if (isEmail(label)) throw new Error(`My account still shows ${label} after signing out`);
+      const switcher = s.page.getByRole("button", { name: /^Switch workspace, / });
+      const left = { workspace: await activeWorkspace(s.page), workspaces: await switcher.isEnabled() ? await workspaceNames(s.page) : [], profiles: await profileNames(s.page), projects: await projectNames(s.page) };
+      if (left.workspace !== "no workspace" || left.workspaces.length || left.profiles.length || left.projects.length) {
         throw new Error(`The signed-out window still lists ${JSON.stringify(left)}`);
       }
     });

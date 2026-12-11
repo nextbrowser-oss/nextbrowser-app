@@ -615,14 +615,34 @@ function missingDefaultBrowsers(check) {
   ).map((item) => item.runtime);
 }
 
-async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, clawbrowserExecutable = "", readDasbrowserVersion = async () => "", isRuntimeInstalled = {}, platform = process.platform, arch = process.arch }) {
+async function clawbrowserReleaseForDesktop(fetchImpl, platform, arch, windowsBuild) {
+  if (platform !== "win32" || arch !== "x64" || !windowsBuild) {
+    return latestClawbrowserRelease(fetchImpl, platform, arch);
+  }
+  // The desktop installer pins the Windows engine published alongside it.
+  // Offer a newer upstream engine as soon as it is available for Windows.
+  const upstream = await latestClawbrowserRelease(fetchImpl, platform, arch).catch(() => undefined);
+  const version = assertRuntimeReleaseVersion(windowsBuild.version);
+  if (upstream?.availability === "available" && compareVersions(upstream.version, version) >= 0) return upstream;
+  if (!/^v\d+\.\d+\.\d+$/.test(windowsBuild.tag) || !/^[a-f\d]{64}$/.test(windowsBuild.sha256)) {
+    throw new Error("Invalid Windows Clawbrowser release metadata.");
+  }
+  const releases = "https://github.com/nextbrowser-oss/nextbrowser-app/releases";
+  return {
+    version, availability: "available", digest: `sha256:${windowsBuild.sha256}`,
+    downloadUrl: `${releases}/download/${windowsBuild.tag}/clawbrowser-win-amd64.zip`,
+    releasePage: `${releases}/tag/${windowsBuild.tag}`,
+  };
+}
+
+async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, clawbrowserExecutable = "", windowsClawbrowserBuild, readDasbrowserVersion = async () => "", isRuntimeInstalled = {}, platform = process.platform, arch = process.arch }) {
   const installed = {
     clawbrowser: await installedClawbrowserVersion(runtimeRoot, clawbrowserExecutable, platform),
     camoufox: await installedCamoufoxVersion(runtimeRoot),
     dasbrowser: normalizeVersion(await readDasbrowserVersion()),
   };
   const latestReaders = {
-    clawbrowser: () => latestClawbrowserRelease(fetchImpl, platform, arch),
+    clawbrowser: () => clawbrowserReleaseForDesktop(fetchImpl, platform, arch, windowsClawbrowserBuild),
     camoufox: () => latestCamoufoxVersion(fetchImpl),
     dasbrowser: () => latestDasbrowserVersion(fetchImpl),
   };

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -70,8 +70,16 @@ jobs:
       - name: Multilogin sign-in window regression
         run: node node_modules/electron/cli.js scripts/test-multilogin-window.cjs
       - run: npm run build
-      - name: Install and use Mini Apps in Electron
-        run: node scripts/test-mini-apps.mjs
+      - name: Desktop E2E — first workspace, projects and Mini Apps
+        run: npm run test:e2e:smoke
+      - name: Preserve failed desktop E2E screenshots
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: desktop-e2e-${{ matrix.os }}
+          path: e2e-out/desktop-smoke/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Verify production Settings blur in Electron
         run: node node_modules/electron/cli.js scripts/test-settings-blur.cjs
       - name: Preserve failed Settings blur screenshots

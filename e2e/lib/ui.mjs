@@ -3,35 +3,70 @@
 // backend calls drive a scenario.
 import { blocked } from "./blocked.mjs";
 
-const PROFILE_ROW = /^Select profile (.+)$/;
+export const sidebar = (page) => page.locator("#app-sidebar");
 
-export const sidebar = (page) => page.getByRole("complementary");
+async function railPanel(page, name) {
+  const panel = page.getByRole("dialog", { name, exact: true });
+  if (!await panel.isVisible()) {
+    await sidebar(page).getByRole("button", { name: `Open ${name}`, exact: true }).press("ArrowRight");
+  }
+  await panel.waitFor();
+  return panel;
+}
+
+export async function openProjects(page) {
+  const dock = page.getByRole("complementary", { name: "Projects", exact: true });
+  return await dock.isVisible() ? dock : railPanel(page, "Projects");
+}
+
+export async function projectNames(page) {
+  const panel = await openProjects(page);
+  const tree = panel.getByRole("tree", { name: "Project folders" });
+  await tree.waitFor();
+  const names = await tree.getByRole("treeitem", { name: /^project / }).evaluateAll(rows =>
+    rows.map(row => row.getAttribute("aria-label").slice("project ".length)));
+  if (await panel.getAttribute("role") === "dialog") await page.keyboard.press("Escape");
+  return names;
+}
 
 export async function profileNames(page) {
-  const names = [];
-  for (const button of await sidebar(page).getByRole("button", { name: PROFILE_ROW }).all()) {
-    const label = await button.getAttribute("aria-label");
-    const match = label?.match(PROFILE_ROW);
-    if (match) names.push(match[1]);
-  }
+  const panel = await railPanel(page, "Processes");
+  const names = await panel.locator(".live-session-row strong").allTextContents();
+  await page.keyboard.press("Escape");
   return names;
 }
 
 export async function sectionCount(page, section) {
-  const button = sidebar(page).getByRole("button", { name: new RegExp(`^(Expand|Collapse) ${section}$`, "i") });
-  const text = (await button.first().innerText()).replace(/\s+/g, " ");
-  const count = text.match(/(\d+)/);
-  return count ? Number(count[1]) : 0;
+  if (section === "profiles") return (await profileNames(page)).length;
+  if (section === "projects") return (await projectNames(page)).length;
+  throw new Error(`Unknown section: ${section}`);
+}
+
+const workspaceSwitcher = page => page.getByRole("button", { name: /^Switch workspace, / });
+export async function openWorkspaces(page) {
+  const panel = page.getByRole("dialog", { name: "Workspaces", exact: true });
+  if (!await panel.isVisible()) {
+    await workspaceSwitcher(page).focus();
+    await workspaceSwitcher(page).press("Enter");
+  }
+  await panel.waitFor();
+  return panel;
+}
+
+export async function workspaceNames(page) {
+  const panel = await openWorkspaces(page);
+  const names = await panel.locator(".workspace-switcher-item").allTextContents();
+  await page.keyboard.press("Escape");
+  return names;
 }
 
 export async function activeWorkspace(page) {
-  const label = await sidebar(page).getByRole("button", { name: /^Workspace / }).first().getAttribute("aria-label").catch(() => null);
-  const text = label ?? await sidebar(page).locator(".workspace-picker strong").innerText();
-  return text.replace(/^Workspace\s+/, "").trim();
+  const label = await workspaceSwitcher(page).getAttribute("aria-label");
+  return label.slice("Switch workspace, ".length);
 }
 
 export async function createWorkspace(page, name) {
-  await sidebar(page).getByRole("button", { name: "Create workspace", exact: true }).click();
+  await (await openWorkspaces(page)).getByRole("button", { name: "Create workspace", exact: true }).click();
   const field = page.getByRole("textbox", { name: /Workspace name/ });
   await field.fill(name);
   await field.press("Enter");
@@ -41,15 +76,13 @@ export async function createWorkspace(page, name) {
 
 export async function switchWorkspace(page, name) {
   if ((await activeWorkspace(page)) === name) return;
-  await sidebar(page).locator(".workspace-picker").click();
-  await page.locator(".workspace-menu-list button", { hasText: name }).first().click();
+  await (await openWorkspaces(page)).getByRole("button", { name, exact: true }).click();
   await waitFor(async () => (await activeWorkspace(page)) === name, `workspace «${name}» to become active`);
 }
 
 export async function deleteCurrentWorkspace(page) {
   const name = await activeWorkspace(page);
-  await sidebar(page).locator(".workspace-picker").click();
-  await page.getByRole("button", { name: /Delete current workspace/ }).click();
+  await (await openWorkspaces(page)).getByRole("button", { name: `Delete workspace ${name}`, exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: /Delete workspace and contents/ }).click();
   await page.getByRole("alertdialog").waitFor({ state: "detached", timeout: 60_000 });
   return name;
@@ -61,8 +94,7 @@ export async function deleteCurrentWorkspace(page) {
  * country search understands; personalProxy: the saved proxy's visible name.
  */
 export async function createProfile(page, { name, connection = "managed", country = "US", toolset = "Clawbrowser", personalProxy }) {
-  await page.getByRole("button", { name: "Open Profiles", exact: true }).hover();
-  await page.getByRole("dialog", { name: "Profiles", exact: true }).getByRole("button", { name: "Create browser profile" }).click();
+  await (await railPanel(page, "Processes")).getByRole("button", { name: "Create browser profile" }).click();
   const dialog = page.getByRole("dialog", { name: "Create profile" });
   await dialog.waitFor();
   try {
@@ -120,38 +152,47 @@ export async function deleteProfile(page, name) {
 }
 
 export async function openProfileActions(page, name) {
-  await sidebar(page).getByRole("button", { name: `Profile actions for ${name}`, exact: true }).click();
+  const overview = await openProcesses(page);
+  await overview.getByRole("button", { name: `Settings for ${name}`, exact: true }).click();
   await page.getByRole("dialog", { name: `Profile actions for ${name}` }).waitFor();
 }
 
+async function openProcesses(page) {
+  const overview = page.getByRole("region", { name: "Processes", exact: true });
+  if (!await overview.isVisible()) await openMainView(page, "Processes");
+  await overview.waitFor();
+  return overview;
+}
+
 export async function profileStatus(page, name) {
-  const row = sidebar(page).getByRole("button", { name: `Select profile ${name}`, exact: true });
+  const overview = await openProcesses(page);
+  const row = overview.getByRole("button", { name: `Open ${name}`, exact: true });
   return (await row.innerText()).replace(/\s+/g, " ").trim();
 }
 
 export async function startProfile(page, name, { timeoutMs = 240_000 } = {}) {
-  await sidebar(page).getByRole("button", { name: `Start ${name}`, exact: true }).click();
+  const overview = await openProcesses(page);
+  await overview.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  const download = page.getByRole("button", { name: "Download & start", exact: true });
   await waitFor(async () => {
-    if (await sidebar(page).getByRole("button", { name: `Stop ${name}`, exact: true }).count()) return true;
-    const failure = await visibleProfileError(page);
-    if (failure) throw new Error(`Start of «${name}» failed: ${failure}`);
-    return false;
+    if (await download.isVisible()) await download.click();
+    if (await page.getByRole("button", { name: "Open Accessibility settings" }).isVisible()) blocked("Live View requires local system permission");
+    const error = page.locator(".live-error");
+    if (await error.isVisible()) throw new Error(`Start of «${name}» failed: ${await error.innerText()}`);
+    const panel = await railPanel(page, "Processes");
+    const row = panel.getByRole("button").filter({ has: page.getByText(name, { exact: true }) });
+    const running = await row.getByText(/ · Running$/).isVisible();
+    await page.keyboard.press("Escape");
+    return running;
   }, `profile «${name}» to run`, timeoutMs);
 }
 
 export async function stopProfile(page, name) {
-  const stop = sidebar(page).getByRole("button", { name: `Stop ${name}`, exact: true });
-  if (!(await stop.count())) return;
+  if (/\bStopped\b/.test(await profileStatus(page, name))) return;
+  await openProfileActions(page, name);
+  const stop = page.getByRole("dialog", { name: `Profile actions for ${name}` }).getByRole("button", { name: "Stop profile", exact: true });
   await stop.click();
-  await waitFor(async () => (await sidebar(page).getByRole("button", { name: `Start ${name}`, exact: true }).count()) > 0, `profile «${name}» to stop`, 120_000);
-}
-
-async function visibleProfileError(page) {
-  const errors = sidebar(page).locator('[class~="error"], [role="alert"]');
-  for (const error of await errors.all()) {
-    if (await error.isVisible()) return (await error.innerText()).replace(/\s+/g, " ").trim();
-  }
-  return "";
+  await waitFor(async () => /\bStopped\b/.test(await profileStatus(page, name)), `profile «${name}» to stop`, 120_000);
 }
 
 // ---- Project chat ----

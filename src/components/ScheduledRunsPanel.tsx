@@ -1,4 +1,4 @@
-import { formattingLocale, translate } from "../shared/lib/i18n";
+import { formattingLocale, getLanguage, translate } from "../shared/lib/i18n";
 import { Tooltip } from "../shared/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useStore } from "../store";
@@ -124,7 +124,11 @@ export function ScheduledRunsPanel({ asPage = false, embedded = false }: { asPag
             <div className="schedule-info">
               <div className="schedule-title">{run.title}</div>
               <div className="muted small">
-                {run.intervalMinutes ? translate("Every %1 minute%2", run.intervalMinutes, run.intervalMinutes === 1 ? "" : "s") : `${String(run.hour).padStart(2, "0")}:${String(run.minute).padStart(2, "0")} · ${weekdaysSummary(run.weekdays)}`}
+                {run.intervalMinutes
+                  ? getLanguage() === "en"
+                    ? translate("Every %1 minute%2", run.intervalMinutes, run.intervalMinutes === 1 ? "" : "s")
+                    : translate("Every %1", formatInterval(run.intervalMinutes))
+                  : `${String(run.hour).padStart(2, "0")}:${String(run.minute).padStart(2, "0")} · ${weekdaysSummary(run.weekdays)}`}
               </div>
               {run.lastFiredAt && <div className="muted small">{translate("Last started")} {lastStarted(run.lastFiredAt)}</div>}
               {run.lastError && (
@@ -199,7 +203,7 @@ export function ScheduledRunsPanel({ asPage = false, embedded = false }: { asPag
       {pendingDelete && (
         <div className="modal-overlay">
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="schedule-delete-title">
-            <p id="schedule-delete-title">{translate("Delete “")}{pendingDelete.title}”?</p>
+            <p id="schedule-delete-title">{translate("Delete “%1”?", pendingDelete.title)}</p>
             <p className="muted small">{translate("This schedule will stop running. Existing chats are kept.")}</p>
             <div className="row" style={{ marginTop: 12, gap: 8 }}>
               <button className="secondary" autoFocus onClick={() => setPendingDelete(null)}>{translate("Cancel")}</button>
@@ -253,7 +257,7 @@ function MonitorScheduleRow({ run, entry, lastPassAt, note, busy, menuOpen, menu
   onDelete: () => void;
 }) {
   const minutes = run.intervalMinutes ?? 0;
-  const every = `Every ${formatInterval(minutes)}`;
+  const every = translate("Every %1", formatInterval(minutes));
   return (
     <div className="schedule-row schedule-row-monitor">
       {entry && <SkillLogo entry={entry} size={30} />}

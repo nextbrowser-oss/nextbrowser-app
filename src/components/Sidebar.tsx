@@ -1790,7 +1790,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
       {workspaceToDelete && createPortal((
         <div className="modal-overlay" onMouseDown={() => { if (!workspaceDeletePending) setWorkspaceDeleteId(undefined); }}>
           <section className="modal-card workspace-create-modal" role="alertdialog" aria-modal="true" aria-labelledby="workspace-delete-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="profile-menu-head"><Icon name="trash" size={15} /><strong id="workspace-delete-title">{translate("Delete “")}{workspaceToDelete.name}”?</strong></div>
+            <div className="profile-menu-head"><Icon name="trash" size={15} /><strong id="workspace-delete-title">{translate("Delete “%1”?", workspaceToDelete.name)}</strong></div>
             <p className="muted small">{translate("Deleting this workspace will permanently erase its projects (%1), chats, scheduled runs, local artifacts, and profiles used only here. Profiles shared with another workspace will remain available there. This cannot be undone.", projectsToDelete)}</p>
             {workspaceDeletePending && workspaceDeleteProgress && <p className="muted small" role="status" aria-live="polite">{workspaceDeleteProgress}</p>}
             {workspaceDeleteError && <p className="error small" role="alert">{workspaceDeleteError}</p>}
@@ -2232,7 +2232,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
       {confirmDelete && createPortal((
         <div className="modal-overlay" onMouseDown={() => !profileDeleting && setConfirmDelete(null)}>
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-profile-title" onMouseDown={(event) => event.stopPropagation()}>
-            <p id="delete-profile-title">{translate("Delete profile \"")}{confirmDelete}"?</p>
+            <p id="delete-profile-title">{translate('Delete profile "%1"?', confirmDelete)}</p>
             {profileDeleteError && (
               <div className="error small" role="alert" style={{ marginTop: 10 }}>
                 <UserFacingError message={profileDeleteError} surface="profile_delete" />
@@ -2271,7 +2271,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
         return (
           <div className="modal-overlay" onMouseDown={() => setConfirmDeleteChat(null)}>
             <div className="modal-card delete-chat-modal" role="dialog" aria-modal="true" aria-labelledby="delete-chat-title" onMouseDown={(event) => event.stopPropagation()}>
-              <h3 id="delete-chat-title">{translate("Delete “")}{chat.title}”?</h3>
+              <h3 id="delete-chat-title">{translate("Delete “%1”?", chat.title)}</h3>
               <p>{translate("This removes the chat and its message history. Profiles stay in the workspace.")}</p>
               {chatDeleteError && <div className="error small">{chatDeleteError}</div>}
               {runningProfiles.length > 0 && (

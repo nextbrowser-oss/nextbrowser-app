@@ -1004,14 +1004,15 @@ export function App() {
     return s.authed && s.workspacesLoaded && s.workspaceSetupRequired;
   });
   const workspaceSetupAuto = useStore((s) => s.workspaceSetupAuto);
+  const manualWorkspaceSetup = workspaceSetupAuto === "failed" || workspaceSetupAuto === "unavailable";
   const ensureDefaultWorkspaceSetup = useStore((s) => s.ensureDefaultWorkspaceSetup);
   // Create the default workspace/project/profiles silently on first run instead
   // of blocking the user with the setup modal.
   useEffect(() => {
     if (!workspaceSetupRequired) return;
-    if (workspaceSetupAuto === "running" || workspaceSetupAuto === "failed") return;
+    if (workspaceSetupAuto === "running" || manualWorkspaceSetup) return;
     void ensureDefaultWorkspaceSetup();
-  }, [workspaceSetupRequired, workspaceSetupAuto, ensureDefaultWorkspaceSetup]);
+  }, [workspaceSetupRequired, workspaceSetupAuto, manualWorkspaceSetup, ensureDefaultWorkspaceSetup]);
   const setAppActive = useStore((s) => s.setAppActive);
   const didTrackThemeChange = useRef(false);
   const tabHistory = useRef<AppTab[]>([]);
@@ -1610,7 +1611,16 @@ export function App() {
       });
       return;
     }
-    bootstrap();
+    void bootstrap().then(() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("setupAccount") !== "1") return;
+      url.searchParams.delete("setupAccount");
+      window.history.replaceState(null, "", url.href);
+      const state = useStore.getState();
+      if (state.accountOwnerId) return;
+      if (state.showOnboarding) state.suspendOnboardingForSetup();
+      state.setDashboardKeyPromptOpen(true);
+    });
   }, [bootstrap, preview]);
 
   useEffect(() => {
@@ -1858,7 +1868,7 @@ export function App() {
         <AgentConnectionGate onDismiss={() => setAgentGateDismissed(true)} />
       )}
       {showOnboarding && <OnboardingView />}
-      {!checking && agentReady && workspaceSetupRequired && workspaceSetupAuto === "failed" && <WorkspaceSetupGate />}
+      {!checking && agentReady && workspaceSetupRequired && manualWorkspaceSetup && <WorkspaceSetupGate />}
       {browserRuntimeInstall && !browserInstallHidden && <BrowserRuntimeInstallModal status={browserRuntimeInstall} onHide={() => setBrowserInstallHiddenKey(browserRuntimeInstallKey(browserRuntimeInstall))} onCancel={() => {
         trackEvent("browser_runtime_download_stopped", { runtime: browserRuntimeInstall.runtime });
         if (browserRuntimeInstall.requestId) void invoke("nextctl_cancel", { requestId: browserRuntimeInstall.requestId });

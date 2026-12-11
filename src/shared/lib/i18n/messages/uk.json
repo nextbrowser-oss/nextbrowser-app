@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Сервіс синхронізації робочих просторів тимчасово недоступний. Спробуйте ще раз за кілька хвилин.",
   "%1 s": "%1 с",
   "Time in Nextbrowser": "Час у Nextbrowser",
   "Time online": "Час онлайн",
@@ -2074,5 +2075,11 @@
   "→ copy the": "Копіювати The",
   "↻ Rotate": "Ротація",
   "➕ Create a dedicated chat for this task": "⁇  Створення присвяченого чату для цієї задачі",
-  "🇪🇸 Spain ✓": "⭐⭐ Іспанія ✓"
+  "🇪🇸 Spain ✓": "⭐⭐ Іспанія ✓",
+  "Never": "Ніколи",
+  "Delete “%1”?": "Видалити «%1»?",
+  "Delete profile \"%1\"?": "Видалити профіль «%1»?",
+  "No browser profiles found.": "Профілі браузера не знайдено.",
+  "No cloud phones found.": "Хмарні телефони не знайдено.",
+  "Automation copies ready to add: %1": "Копій автоматизацій, доступних для додавання: %1"
 }

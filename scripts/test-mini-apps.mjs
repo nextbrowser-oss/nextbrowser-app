@@ -68,6 +68,19 @@ async function until(check) {
 async function board(fn) {
   return page.locator('webview.mini-apps-guest').evaluate((guest, script) => guest.executeJavaScript(script), '(' + fn.toString() + ')()');
 }
+async function clickBoardButton(selector) {
+  const view = page.locator('webview.mini-apps-guest');
+  const point = await view.evaluate((guest, selector) => guest.executeJavaScript(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    button.scrollIntoView({ block: 'nearest' });
+    const box = button.getBoundingClientRect();
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  })()`), selector);
+  // A macOS window can lose its key-window status when the guest reloads.
+  // Playwright waits for the host element to be stable and unobscured.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
+  await view.click({ position: point });
+}
 async function waitForCard(text) {
   await until(async () => await board(() => document.querySelector('article strong')?.textContent) === text);
 }
@@ -164,17 +177,14 @@ try {
   await until(async () => await guestAccent() === '#07aa55');
   await page.evaluate(original => document.documentElement.style.setProperty('--accent', original), inlineAccent);
   await until(async () => await guestAccent() === hostAccent);
-  const viewport = await page.locator('webview.mini-apps-guest').boundingBox();
-  const addButton = await board(() => document.querySelector('#add').getBoundingClientRect().toJSON());
-  await page.mouse.click(viewport.x + addButton.x + addButton.width / 2, viewport.y + addButton.y + addButton.height / 2);
+  await clickBoardButton('#add');
   await until(() => board(() => document.activeElement.id === 'task-title'));
   // A webview owns a separate Chromium input target from the Playwright host page.
   await app.evaluate(async ({ webContents }) => {
     const guest = webContents.getAllWebContents().find(contents => contents.getType() === 'webview' && contents.getURL() === 'https://mini-app.invalid/index.html');
     await guest.insertText('Review mini apps');
   });
-  const saveButton = await board(() => document.querySelector('button[type=submit]').getBoundingClientRect().toJSON());
-  await page.mouse.click(viewport.x + saveButton.x + saveButton.width / 2, viewport.y + saveButton.y + saveButton.height / 2);
+  await clickBoardButton('button[type=submit]');
   await waitForCard('Review mini apps');
   await board(() => {
     [...document.querySelectorAll('button')].find(b => b.textContent === 'Edit').click();
@@ -247,7 +257,7 @@ try {
   console.log('Passed catalog and file installs, card creation and move, isolated guest state, switching, restart and uninstall.');
 } catch (error) {
   if (page && !page.isClosed()) {
-    console.error(await board(() => document.body.innerText).catch(() => 'Guest unavailable.'));
+    console.error(await board(() => ({ text: document.body.innerText, focus: document.activeElement?.id, hasFocus: document.hasFocus() })).catch(() => 'Guest unavailable.'));
     console.error(await page.locator('.mini-apps').innerText({ timeout: 1000 }).catch(() => 'Mini Apps did not mount.'));
     console.error(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map(w => ({ type: w.getType(), url: w.getURL() }))).catch(() => []));
   }

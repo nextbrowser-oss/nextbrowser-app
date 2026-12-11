@@ -263,6 +263,34 @@ test("does not prompt for an update when the selected Clawbrowser version is unk
   assert.deepEqual(selectAvailableRuntimeUpdates(result, ["clawbrowser"]), []);
 });
 
+test("offers the pinned desktop asset only to Windows x64 and accepts newer upstream builds", async (t) => {
+  const runtimeRoot = fixture(t);
+  const windowsClawbrowserBuild = { tag: "v0.2.90", version: "1.0.12.1", sha256: "ab".repeat(32) };
+  let upstream = "1.0.12";
+  const fetchImpl = async (url) => {
+    if (!url.includes("github.com")) return { ok: false, status: 503 };
+    if (!upstream) throw new Error("offline");
+    return { ok: true, json: async () => ({
+      tag_name: upstream,
+      assets: [{ name: "clawbrowser-win-amd64.zip" }, { name: "clawbrowser-macos-arm64.tar.gz" }],
+    }) };
+  };
+  async function check(platform, arch, build = windowsClawbrowserBuild) {
+    const { runtimes } = await checkBrowserRuntimeUpdates({ runtimeRoot, fetchImpl, platform, arch, windowsClawbrowserBuild: build });
+    return runtimes.find(item => item.runtime === "clawbrowser");
+  }
+  const selected = await check("win32", "x64");
+  assert.equal(selected.latestVersion, windowsClawbrowserBuild.version);
+  assert.equal(selected.digest, "sha256:" + windowsClawbrowserBuild.sha256);
+  assert.equal(selected.downloadUrl, "https://github.com/nextbrowser-oss/nextbrowser-app/releases/download/v0.2.90/clawbrowser-win-amd64.zip");
+  assert.equal((await check("darwin", "arm64")).latestVersion, upstream);
+  upstream = "1.0.13";
+  assert.equal((await check("win32", "x64")).latestVersion, upstream);
+  upstream = undefined;
+  assert.equal((await check("win32", "x64")).downloadUrl, selected.downloadUrl);
+  assert.equal((await check("win32", "x64", { ...windowsClawbrowserBuild, sha256: "" })).status, "error");
+});
+
 test("checks every runtime independently and preserves partial results", async (t) => {
   const root = fixture(t);
   fs.mkdirSync(path.join(root, "data"), { recursive: true });
@@ -324,33 +352,23 @@ test("fails closed on an error envelope even with a zero exit code", async () =>
   }), /could not confirm/);
 });
 
-test("Windows setup receives the staged release without rediscovering latest or downloading again", async (t) => {
-  const vm = require("node:vm");
+test("Windows stages the selected release and reads the mini-installer as data", async t => {
   const root = fixture(t);
-  const staged = path.join(root, "extract");
-  const executable = path.join(root, "Application", "clawbrowser.exe");
-  fs.mkdirSync(path.dirname(executable));
-  fs.writeFileSync(executable, "");
-  const calls = [];
+  const setup = path.join(root, "setup.exe");
+  fs.writeFileSync(setup, "");
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const installer = source.slice(source.indexOf("async function installClawbrowserWithNextctl("), source.indexOf("async function updateClawbrowserRuntime("));
-  const context = vm.createContext({
-    fs: fs.promises, path, nextbrowserRuntimeRoot: () => root, launchable: fs.existsSync,
-    browserInstallArgs: require("./browser-runtime.cjs").browserInstallArgs,
-    run: async (_bin, args) => {
-      calls.push(args);
-      return { code: 0, stdout: JSON.stringify({ data: { browser_path: executable } }) };
-    },
+  const fn = source.slice(source.indexOf("async function windowsReleaseBrowser("), source.indexOf("function setupBrowserExecutable("));
+  const calls = [];
+  const stage = require("node:vm").runInNewContext(fn + "\nwindowsReleaseBrowser", {
+    fs: fs.promises, path, __dirname, app: { isPackaged: false }, process: { env: { SystemRoot: root } },
+    findClawbrowserReleaseAsset: async () => null,
+    run: async (file, args) => { calls.push({ file, args }); return { code: 0 }; },
   });
-  const install = vm.runInContext(installer + "\ninstallClawbrowserWithNextctl", context);
-  await install("nextctl", staged, { version: "1.0.11", assetName: "clawbrowser-win-amd64.zip", url: "https://github.com/clawbrowser/clawbrowser/releases/download/1.0.11/clawbrowser-win-amd64.zip" });
+  assert.equal(await stage(root), path.join(root, "Chrome-bin", "clawbrowser.exe"));
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "install");
-  assert.equal(calls[0][calls[0].indexOf("--source-root") + 1], staged);
-  assert.equal(calls[0][calls[0].indexOf("--clawbrowser-install-ref") + 1], "1.0.11");
-  assert.equal(await installedClawbrowserVersion(root, executable, "win32"), "1.0.11");
+  assert.equal(calls[0].args[calls[0].args.indexOf("-SetupPath") + 1], setup);
+  assert.notEqual(calls[0].file, setup);
 });
-
 test("fails closed when process liveness cannot be checked", async () => {
   await assert.rejects(assertClawbrowserSessionsStopped({
     sessionNames: ["worker"],

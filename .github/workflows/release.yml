@@ -42,7 +42,20 @@ jobs:
       - name: Critical feature regressions (mandatory)
         run: npm run test:critical
       - run: npm test
-      - run: npm run dist:win
+      - name: Build Windows installer
+        env:
+          NEXTBROWSER_ANALYTICS: "1"
+        run: npm run dist:win
+      - name: Gate release on desktop user journeys
+        run: npm run test:e2e:smoke
+      - name: Preserve failed desktop E2E screenshots
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-desktop-e2e-windows
+          path: e2e-out/desktop-smoke/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Launch packaged app
         run: node scripts/smoke-launch.mjs release/win-unpacked/NextBrowser.exe
       - name: Upload Windows installer
@@ -100,6 +113,15 @@ jobs:
           NODE
           cd release-artifacts
           sha256sum --check macos-SHA256SUMS
+      - name: Verify the Windows engine staged for this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expected=$(node -e 'const build = require("./package.json").windowsClawbrowserBuild; if (build?.tag === process.env.GITHUB_REF_NAME) console.log("sha256:" + build.sha256)')
+          if [[ -n "$expected" ]]; then
+            actual=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | select(.name == "clawbrowser-win-amd64.zip") | .digest')
+            [[ "$actual" == "$expected" ]] || { echo "The staged Clawbrowser archive does not match the desktop build."; exit 1; }
+          fi
       - name: Publish coordinated Windows and macOS release
         uses: softprops/action-gh-release@v2
         with:
@@ -111,5 +133,6 @@ jobs:
             release-artifacts/latest*.yml
             release-artifacts/macos-signing-evidence.json
             release-artifacts/macos-SHA256SUMS
+            examples/file-explorer/file-explorer.nbmini.json
           body_path: release-notes.md
           fail_on_unmatched_files: true
