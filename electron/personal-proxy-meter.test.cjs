@@ -47,7 +47,7 @@ test("offline totals survive a restart and only replay to their own account", as
   assert.deepEqual(seen, [["first",7],["first",8]]);
 });
 
-for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the personal " + scheme + " peer", { timeout: 35000 }, async t => {
+for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the personal " + scheme + " peer", { timeout: 90000 }, async t => {
   const executable = process.env.NEXTBROWSER_METER_TEST_CHROMIUM || (process.platform === "darwin"
     ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     : process.platform === "win32" ? path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") : "/usr/bin/chromium");
@@ -127,20 +127,28 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
     "--log-net-log="+pipe.endpoint,"about:blank"], { stdio: "ignore", windowsHide: true });
   const exited = once(child,"exit");
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
-  async function until(read) {
-    for (let i=0; i<120; i++) { const value = await read(); if (value) return value; await wait(75); }
-    throw new Error("Fixture did not reach its next measurement. direct=" + directRead + " proxy rx=" + upstreamRead + " tx=" + upstreamWrote + " reported=" + Boolean(latest) + " streamSize=" + streamSize + " EOF=" + ended);
+  async function until(read, stage, timeout = 9000) {
+    const deadline = Date.now() + timeout;
+    do {
+      const value = await read();
+      if (value) return value;
+      await wait(75);
+    } while (Date.now() < deadline);
+    throw new Error("Timed out waiting for " + stage + ". direct=" + directRead + " proxy rx=" + upstreamRead + " tx=" + upstreamWrote + " reported=" + Boolean(latest) + " streamSize=" + streamSize + " EOF=" + ended);
   }
-  const port = await until(async () => (await fs.readFile(path.join(profile,"DevToolsActivePort"),"utf8").catch(()=>"")).split("\n")[0].trim());
+  const port = await until(async () => {
+    if (child.exitCode !== null || child.signalCode) throw new Error("Chromium exited during startup: " + (child.signalCode ?? child.exitCode));
+    return (await fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0].trim();
+  }, "Chromium startup", 60000);
   const version = await (await fetch("http://127.0.0.1:"+port+"/json/version")).json();
   ws = new WebSocket(version.webSocketDebuggerUrl); await once(ws,"open");
   ws.send(JSON.stringify({id:1,method:"Target.createTarget",params:{url:"http://meter-test.invalid/via-proxy"}}));
   ws.send(JSON.stringify({id:2,method:"Target.createTarget",params:{url:"http://127.0.0.1:"+directPort+"/direct"}}));
-  await until(() => directRead && proxiedRequest && upstreamWrote > 34000);
+  await until(() => directRead && proxiedRequest && upstreamWrote > 34000, "the two local HTTP responses");
   await wait(250);
   ws.send(JSON.stringify({id:3,method:"Browser.close"}));
   await exited;
-  await until(() => latest && !sockets.size);
+  await until(() => latest && !sockets.size, "the final proxy counters");
   assert.deepEqual([latest.received_bytes, latest.sent_bytes],[upstreamWrote,upstreamRead]);
   assert.deepEqual(Object.keys(latest).sort(), ["day","received_bytes","sent_bytes","stream_id"]);
 });

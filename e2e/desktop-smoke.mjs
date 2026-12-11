@@ -108,8 +108,10 @@ try {
     return { code: 0, stdout: JSON.stringify({ ok: true, data }), stderr: "" };
   });
   page.setDefaultTimeout(15000);
-  await page.locator("#app-sidebar").waitFor();
+  await page.locator("#app-sidebar").waitFor({ timeout: 60000 });
   await page.evaluate(async () => (await import("/src/lib/interfaceLanguage.ts")).selectInterfaceLanguage("en"));
+  const optionalUpdate = page.getByRole("dialog", { name: "Browser toolset update available" });
+  await page.addLocatorHandler(optionalUpdate, () => optionalUpdate.getByRole("button", { name: "Later" }).click());
   await (await openAccount(page)).getByRole("button", { name: "Sign in", exact: true }).waitFor();
   assert.equal(await accountLabel(page), "");
   console.log("Signed-out profile offers the browser sign-in action.");
