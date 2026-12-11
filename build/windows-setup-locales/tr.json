@@ -1,4 +1,10 @@
 {
+  "How did you hear about us?": "Bizi nereden duydunuz?",
+  "Optional. For example, a video, a search, or a friend.": "Yanıt vermek isteğe bağlıdır. Örneğin bir videodan, arama motorundan veya bir arkadaşınızdan.",
+  "Save and open Nextbrowser": "Kaydet ve Nextbrowser’ı aç",
+  "Save and close": "Kaydet ve kapat",
+  "Could not save your answer. Retry or clear the field to continue.": "Yanıtınız kaydedilemedi. Tekrar deneyin veya devam etmek için alanı boş bırakın.",
+  "Saving your answer…": "Yanıtınız kaydediliyor…",
   "Are you sure?": "Emin misiniz?",
   "We use error reports to find and fix bugs. We do not send these reports from the app to third parties.": "Hataları bulup düzeltmek için hata raporlarını kullanıyoruz. Bu raporları uygulamadan üçüncü taraflara göndermiyoruz.",
   "Our mission is to make Nextbrowser better for you.": "Amacımız Nextbrowser’ı sizin için daha iyi hâle getirmek.",

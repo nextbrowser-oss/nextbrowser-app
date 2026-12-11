@@ -1,4 +1,10 @@
 {
+  "How did you hear about us?": "您是从哪里了解到我们的？",
+  "Optional. For example, a video, a search, or a friend.": "选填。例如，通过视频、搜索或朋友推荐。",
+  "Save and open Nextbrowser": "保存并打开 Nextbrowser",
+  "Save and close": "保存并关闭",
+  "Could not save your answer. Retry or clear the field to continue.": "未能保存您的回答。请重试，或清空输入框以继续。",
+  "Saving your answer…": "正在保存您的回答…",
   "Are you sure?": "确定要停止发送吗？",
   "We use error reports to find and fix bugs. We do not send these reports from the app to third parties.": "我们使用错误报告来查找和修复问题。我们不会通过应用向第三方发送这些报告。",
   "Our mission is to make Nextbrowser better for you.": "我们的目标是让 Nextbrowser 更好用。",

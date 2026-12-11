@@ -9,6 +9,7 @@ foreach ($name in 'Watermark','Mark','Help','EmailSupport','EmailSupportLabel','
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
+foreach ($name in 'Survey','SurveyQuestion','SurveyHint','SurveyAnswer') { $ui[$name] = $window.FindName($name) }
 $shape = [Windows.Media.Geometry]::Parse($logo.SelectSingleNode("//*[local-name()='path']").GetAttribute('d'))
 $ui.Mark.Data = $ui.Watermark.Data = $shape
 # Clip the blurred wallpaper to the card after WPF measures its localized contents.
@@ -298,9 +299,74 @@ function Start-Setup {
         $timer.Start()
     } catch { Show-Failure $_.Exception.Message }
 }
+function Set-FinishLabels {
+    if ($ui.SurveyAnswer.Text.Trim()) {
+        $ui.Primary.Content = L 'Save and open Nextbrowser'
+        $ui.Secondary.Content = L 'Save and close'
+    } else {
+        $ui.Primary.Content = L 'Open Nextbrowser'
+        $ui.Secondary.Content = L 'Later'
+    }
+}
+function Show-InstallerSurvey {
+    $ui.SurveyQuestion.Text = L 'How did you hear about us?'
+    $ui.SurveyHint.Text = L 'Optional. For example, a video, a search, or a friend.'
+    $ui.Survey.Visibility = 'Visible'
+    Set-FinishLabels
+}
+function Close-FinishedSetup([bool]$openApp) {
+    if ($openApp) {
+        $location = $folders[$scope]
+        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location
+    }
+    $window.Close()
+}
+function Show-SurveyRetry {
+    $script:phase = 'done'
+    $ui.SurveyAnswer.IsEnabled = $ui.Primary.IsEnabled = $ui.Secondary.IsEnabled = $ui.CloseButton.IsEnabled = $true
+    $ui.Status.Text = L 'Could not save your answer. Retry or clear the field to continue.'
+}
+function Finish-Setup([bool]$openApp) {
+    $answer = $ui.SurveyAnswer.Text.Trim()
+    if (!$answer) { Close-FinishedSetup $openApp; return }
+    $script:surveyOpenApp = $openApp
+    $script:phase = 'survey-saving'
+    $ui.SurveyAnswer.IsEnabled = $ui.Primary.IsEnabled = $ui.Secondary.IsEnabled = $ui.CloseButton.IsEnabled = $false
+    $ui.Status.Text = L 'Saving your answer…'
+    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Put, "$accountApi/v1/installer-survey")
+    try {
+        $request.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $script:setupAccountKey)
+        $payload = @{discovery_source=$answer} | ConvertTo-Json -Compress
+        $request.Content = [Net.Http.StringContent]::new($payload, [Text.Encoding]::UTF8, 'application/json')
+        $script:surveyTask = $accountHttp.SendAsync($request)
+        $script:surveyMessage = $request
+        $timer.Start()
+    } catch {
+        $request.Dispose()
+        Show-SurveyRetry
+    }
+}
+function Complete-SurveyRequest {
+    if (!$script:surveyTask.IsCompleted) { return }
+    $timer.Stop()
+    try {
+        $response = $script:surveyTask.GetAwaiter().GetResult()
+        try { [void]$response.EnsureSuccessStatusCode() } finally { $response.Dispose() }
+    } catch {
+        Show-SurveyRetry
+        return
+    } finally {
+        $script:surveyMessage.Dispose()
+        $script:surveyTask = $script:surveyMessage = $null
+    }
+    $script:phase = 'done'
+    Close-FinishedSetup $script:surveyOpenApp
+}
+$ui.SurveyAnswer.Add_TextChanged({ if ($script:phase -eq 'done') { $ui.Status.Text = ''; Set-FinishLabels } })
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(350)
 $timer.Add_Tick({
+    if ($script:phase -eq 'survey-saving') { Complete-SurveyRequest; return }
     try {
         if ($script:phase -eq 'copy') {
             if (!$script:child.HasExited) { return }
@@ -342,27 +408,23 @@ $timer.Add_Tick({
         $script:phase = 'done'
         $ui.CloseButton.IsEnabled = $true
         $script:exitCode = 0
-        $script:setupAccountKey = $null
         Show-Work (L 'Nextbrowser is ready') (L 'Installation and browser checks are complete.')
         $ui.Progress.IsIndeterminate = $false
         $ui.Progress.Value = 100
         $ui.Status.Text = ''
-        $ui.Primary.Content = L 'Open Nextbrowser'
+        Show-InstallerSurvey
         $ui.Primary.IsEnabled = $true
-        $ui.Secondary.Content = L 'Later'
         $ui.Secondary.Visibility = 'Visible'
     } catch { Show-Failure $_.Exception.Message }
 })
 $ui.Primary.Add_Click({
     if ($script:phase -eq 'account') { Start-AccountSignIn }
     elseif ($script:phase -eq 'done') {
-        $location = $folders[$scope]
-        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location
-        $window.Close()
+        Finish-Setup $true
     } else { Start-Setup }
 })
 $ui.Secondary.Add_Click({
-    if ($script:phase -eq 'done') { $window.Close() }
+    if ($script:phase -eq 'done') { Finish-Setup $false }
     elseif ($script:phase -eq 'failed') { Show-Options }
 })
 foreach ($language in $languageNames.PSObject.Properties) {
@@ -459,7 +521,7 @@ $ui.Consent.Add_Unchecked({
 })
 $ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
 $ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })
-$window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker') { $e.Cancel = $true } })
+$window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker','survey-saving') { $e.Cancel = $true } })
 $window.Add_Closed({ Stop-AccountSignIn; $accountHttp.Dispose(); $script:setupAccountKey = $null })
 $initialLocale = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE } else { (Get-UICulture).Name }
 Set-SetupLanguage $initialLocale

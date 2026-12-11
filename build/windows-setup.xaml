@@ -298,6 +298,17 @@
         <StackPanel Name="Results" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0">
           <TextBlock Name="Description" Foreground="#C1C1C7" Margin="0,0,0,12"/>
           <ScrollViewer MaxHeight="175" VerticalScrollBarVisibility="Auto"><StackPanel Name="Checks"/></ScrollViewer>
+          <StackPanel Name="Survey" Visibility="Collapsed" Margin="0,16,0,0">
+            <TextBlock Name="SurveyQuestion" Foreground="#F4F4F6" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Name="SurveyHint" Foreground="#C1C1C7" Margin="0,3,0,8" FontSize="13"/>
+            <Border CornerRadius="6" BorderThickness="1" Background="#151519">
+              <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#494951"/>
+                <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#95CBFF"/></Trigger></Style.Triggers>
+              </Style></Border.Style>
+              <TextBox Name="SurveyAnswer" MaxLength="160" Padding="9,7" Background="Transparent" BorderThickness="0" Foreground="#F4F4F6" CaretBrush="White"
+                       AutomationProperties.LabeledBy="{Binding ElementName=SurveyQuestion}" AutomationProperties.HelpText="{Binding Text, ElementName=SurveyHint}"/>
+            </Border>
+          </StackPanel>
         </StackPanel>
       </Grid>
       <StackPanel Grid.Row="2" Margin="34,0,34,0">
