@@ -1,4 +1,8 @@
 {
+  "Are you sure?": "エラー報告の送信を停止しますか？",
+  "We use error reports to find and fix bugs. We do not sell your data to third parties.": "エラー報告は、不具合の特定と修正に役立ちます。お客様のデータを第三者に販売することはありません。",
+  "Our mission is to make Nextbrowser better for you.": "私たちの目標は、Nextbrowser をより使いやすくすることです。",
+  "Yes, stop sending data": "はい、データの送信を停止します",
   "Need help?": "お困りですか？",
   "Email support": "メールで問い合わせる",
   "Open this address manually.": "このアドレスを手動で開いてください。",

@@ -150,6 +150,23 @@
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#842B34"/></Trigger>
       </Style.Triggers>
     </Style>
+    <DataTemplate x:Key="DiagnosticsConfirmation">
+      <Border Background="#1B1B1F" BorderBrush="#44444B" BorderThickness="1" CornerRadius="14" Padding="24"
+              TextElement.Foreground="#F4F4F6" KeyboardNavigation.TabNavigation="Cycle">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <Button DockPanel.Dock="Right" Style="{StaticResource CloseControl}" IsCancel="True"
+                    AutomationProperties.Name="{Binding CloseLabel}" ToolTip="{Binding CloseLabel}">
+              <Path Data="M 1,1 L 11,11 M 11,1 L 1,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"/>
+            </Button>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#D3D3D8" Margin="0,12,0,0"/>
+          <TextBlock TextWrapping="Wrap" Foreground="#D3D3D8" Margin="0,10,0,0"><Run Text="{Binding Mission, Mode=OneWay}"/> <Run FontFamily="Segoe UI Emoji">🥺</Run></TextBlock>
+          <Button Name="Confirm" Content="{Binding ConfirmLabel}" Style="{StaticResource {x:Type Button}}" Margin="0,22,0,0"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
   <Grid ClipToBounds="True">
     <Grid x:Name="Wallpaper" Background="#09090A" ClipToBounds="True" IsHitTestVisible="False">

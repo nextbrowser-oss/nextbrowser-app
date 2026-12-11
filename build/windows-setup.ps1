@@ -84,6 +84,39 @@ function Set-OptionStatus([string]$source) {
     $ui.Status.Tag = $source
     $ui.Status.Text = L $source
 }
+function Show-DiagnosticsConfirmation {
+    $content = $window.FindResource('DiagnosticsConfirmation').LoadContent()
+    $content.DataContext = [pscustomobject]@{
+        Title = L 'Are you sure?'
+        Description = L 'We use error reports to find and fix bugs. We do not sell your data to third parties.'
+        Mission = L 'Our mission is to make Nextbrowser better for you.'
+        ConfirmLabel = L 'Yes, stop sending data'
+        CloseLabel = L 'Close'
+    }
+    $dialog = [Windows.Window]::new()
+    $dialog.Owner = $window
+    $dialog.Title = $content.DataContext.Title
+    $dialog.Language = $window.Language
+    $dialog.FontFamily = $window.FontFamily
+    $dialog.FontSize = $window.FontSize
+    $dialog.WindowStartupLocation = 'CenterOwner'
+    $dialog.WindowStyle = 'None'
+    $dialog.ResizeMode = 'NoResize'
+    $dialog.AllowsTransparency = $true
+    $dialog.Background = 'Transparent'
+    $dialog.ShowInTaskbar = $false
+    $dialog.Width = 424
+    $dialog.SizeToContent = 'Height'
+    $dialog.Content = $content
+    $content.FindName('Confirm').Add_Click({
+        param($sender, $event)
+        [Windows.Window]::GetWindow($sender).DialogResult = $true
+    })
+    $opacity = $window.Content.Opacity
+    $window.Content.Opacity = 0.45
+    try { return $dialog.ShowDialog() }
+    finally { $window.Content.Opacity = $opacity }
+}
 $driveFolders = @{user=@{}; machine=@{}}
 $freeSpace = @{}
 $syncingDrive = $false
@@ -420,6 +453,9 @@ $ui.Location.Add_Click({
             $ui.LocationPath.Focus() | Out-Null
         }
     } catch { Set-OptionStatus 'Could not open the folder picker. Enter the folder path instead.' }
+})
+$ui.Consent.Add_Unchecked({
+    if ($script:phase -eq 'options' -and !(Show-DiagnosticsConfirmation)) { $ui.Consent.IsChecked = $true }
 })
 $ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
 $ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })
