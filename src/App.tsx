@@ -1611,7 +1611,16 @@ export function App() {
       });
       return;
     }
-    bootstrap();
+    void bootstrap().then(() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("setupAccount") !== "1") return;
+      url.searchParams.delete("setupAccount");
+      window.history.replaceState(null, "", url.href);
+      const state = useStore.getState();
+      if (state.accountOwnerId) return;
+      if (state.showOnboarding) state.suspendOnboardingForSetup();
+      state.setDashboardKeyPromptOpen(true);
+    });
   }, [bootstrap, preview]);
 
   useEffect(() => {
