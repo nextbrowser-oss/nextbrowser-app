@@ -56,12 +56,14 @@ export function SettingsUpdates({ appVersion, appUpdate, appLabel, appActions, r
       <div className="row"><button className="mini" onClick={onShowProgress}>{translate("Show progress")}</button><button className="mini" disabled={operation.cancelRequested} onClick={() => onCancel()}>{operation.cancelRequested ? translate("Stopping…") : operation.items?.length ? translate("Stop all installations") : operation.canCancel ? translate("Cancel update") : translate("Stop after this component")}</button></div>
     </div>}
     {!running && operation.status !== "idle" && <div className="settings-group settings-operation" role="status"><strong>{operation.status === "ready" ? translate("Browser toolsets ready") : operation.status === "cancelled" ? translate("Updates stopped") : translate("Some updates need attention")}</strong><p className="small">{operation.message}</p>{!!operation.errors?.length && <button className="mini" onClick={onShowProgress}>{translate("Review and retry")}</button>}</div>}
-    <div className="settings-group settings-runtime-list">
+    <div className="settings-group settings-app-update setup-update-surface">
       <div className="settings-runtime-row">
         <div className="settings-runtime-copy"><strong>Nextbrowser</strong><span className="muted small">{translate("Installed")} {appVersion}</span><span className="small">{appLabel}</span></div>
         <div className="settings-update-cell">{appActions}</div>
       </div>
       {appUpdate.status === "downloading" && <InstallationProgress label={translate("Downloading Nextbrowser")} percent={appUpdate.percent} />}
+    </div>
+    <div className="settings-group settings-runtime-list">
       <div className="settings-runtime-row">
         <div className="settings-runtime-copy"><strong>{translate("nextctl")}</strong><span className="muted small">{nextctlVersion || translate("Not detected")}</span>{(cliStatus || cliError) && <span className="small">{cliError || cliStatus}</span>}</div>
         <button className="mini" disabled={!canStart} onClick={onUpdateCli}>{cliUpdating ? translate("Updating…") : translate("Check and update")}</button>

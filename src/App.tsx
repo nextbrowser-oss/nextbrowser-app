@@ -271,6 +271,9 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
 // the new version, but send users to the release page to update manually.
 // Flip this to `false` once mac builds are signed to re-enable in-place updates.
 const MANUAL_UPDATE = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+const BACKGROUND_UPDATE = window.nextbrowser?.platform
+  ? window.nextbrowser.platform === "win32"
+  : /Windows/i.test(navigator.userAgent);
 
 function updateAvailable(status?: AppUpdateStatus | null): boolean {
   return status?.status === "available" || status?.status === "downloaded" || status?.status === "downloading";
@@ -292,7 +295,9 @@ function updateLabel(status?: AppUpdateStatus | null): string {
   if (!status) return translate("Check for updates");
   if (status.status === "available") return translate("Update to %1", status.version ?? "new version");
   if (status.status === "downloading") return translate("Downloading %1%", status.percent ?? 0);
-  if (status.status === "downloaded") return translate("Restart to install %1", status.version ?? "update");
+  if (status.status === "downloaded") return BACKGROUND_UPDATE
+    ? translate("Version %1 is ready to install when you quit Nextbrowser.", status.version ?? "")
+    : translate("Restart to install %1", status.version ?? "update");
   if (status.status === "not-available") return translate("Up to date");
   if (status.status === "checking") return translate("Checking...");
   if (status.status === "disabled") return translate("Updates unavailable in this build");
@@ -799,7 +804,7 @@ function AppUpdatePrompt({
   }, [onLater]);
   return (
     <div className="modal-overlay">
-      <div className="modal-card update-prompt" role="dialog" aria-modal="true" aria-labelledby="app-update-title">
+      <div className="modal-card update-prompt setup-update-surface" role="dialog" aria-modal="true" aria-labelledby="app-update-title">
         <div className="modal-title-row">
           <Icon name="sparkles" size={18} className="warn" />
           <div>
@@ -1083,12 +1088,13 @@ export function App() {
     if (shouldPromptForFeedback(localStorage)) setFeedbackPromptPending(true);
   }, [feedbackAvailable, showOnboarding, workspaceSetupRequired]);
 
+  const showAppUpdatePrompt = !BACKGROUND_UPDATE && updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion;
   const feedbackPromptWaiting = feedbackPromptBlocked({
     onboarding: showOnboarding || workspaceSetupRequired,
     agentGate: agentGateDue,
     trafficGate: trafficGatePromptOpen,
     githubStar: githubStarPromptOpen,
-    appUpdate: updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion,
+    appUpdate: showAppUpdatePrompt,
     runtimeUpdate: !!runtimeUpdatePrompt,
     settings: settingsOpen,
   });
@@ -1836,7 +1842,7 @@ export function App() {
           onUiScaleChange={setUiScale}
         />
       )}
-      {updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion && !settingsOpen && (
+      {showAppUpdatePrompt && !settingsOpen && (
         <AppUpdatePrompt
           status={appUpdate}
           manual={MANUAL_UPDATE}

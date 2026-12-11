@@ -1,6 +1,7 @@
 ; Show the branded wizard before the NSIS singleton is acquired. The wizard
 ; invokes this same installer in silent mode for the normal file/registry work.
 !ifndef BUILD_UNINSTALLER
+  !include WordFunc.nsh
   Var setupNeedsDefaults
 !endif
 !macro preInit
@@ -8,6 +9,11 @@
     SetRegView 64
     ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
     ReadRegStr $2 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ; Older desktops pass --updated --force-run without /S. Bypass all
+    ; assisted pages, keeping electron-builder's registered scope and path.
+    ${If} ${isUpdated}
+      SetSilent silent
+    ${EndIf}
     ${IfNot} ${FileExists} "$1\${APP_EXECUTABLE_FILENAME}"
     ${AndIfNot} ${FileExists} "$2\${APP_EXECUTABLE_FILENAME}"
     ${AndIfNot} ${isUpdated}
@@ -29,9 +35,32 @@
           ${If} ${FileExists} "$1\${APP_EXECUTABLE_FILENAME}"
             StrCpy $3 "user"
             StrCpy $4 "$1"
+            ReadRegStr $7 HKCU "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
           ${ElseIf} ${FileExists} "$2\${APP_EXECUTABLE_FILENAME}"
             StrCpy $3 "machine"
             StrCpy $4 "$2"
+            ReadRegStr $7 HKLM "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
+          ${EndIf}
+          ; Opening a newer installer directly is an in-place upgrade too.
+          ; A partially finished first installation can still resume its wizard.
+          ReadRegDWORD $5 HKCU "${INSTALL_REGISTRY_KEY}" SetupPending
+          ClearErrors
+          ${If} $3 != "new"
+          ${AndIf} $5 != 1
+          ${AndIf} $7 != ""
+            ${VersionCompare} "${VERSION}" "$7" $8
+            ${If} $8 == 1
+              ${If} $3 == "machine"
+                StrCpy $6 "/allusers"
+              ${Else}
+                StrCpy $6 "/currentuser"
+              ${EndIf}
+              ExecWait '"$EXEPATH" --updated /S --force-run $6' $0
+              IfErrors 0 +2
+              StrCpy $0 1
+              SetErrorLevel $0
+              Quit
+            ${EndIf}
           ${EndIf}
           InitPluginsDir
           SetOutPath "$PLUGINSDIR"
@@ -81,6 +110,17 @@
           SetErrorLevel $0
           Quit
       ${EndIf}
+    ${EndIf}
+  !endif
+!macroend
+
+!macro customInit
+  !ifndef BUILD_UNINSTALLER
+    ; With both registry entries the assisted template defaults to CurrentUser
+    ; but its silent install section otherwise elevates on the HKLM flag alone.
+    ${If} ${isUpdated}
+    ${AndIf} $installMode == "CurrentUser"
+      StrCpy $hasPerMachineInstallation "0"
     ${EndIf}
   !endif
 !macroend

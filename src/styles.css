@@ -4744,6 +4744,33 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 }
 .settings-actions { margin-top: 8px; }
 .update-prompt { width: min(420px, calc(100vw - 32px)); }
+.setup-update-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--glass-inverse-text);
+  background: var(--black);
+  border: 1px solid color-mix(in srgb, var(--white) 18%, var(--black));
+  border-radius: var(--radius-lg);
+  --muted: var(--glass-inverse-muted);
+  --text: var(--glass-inverse-text);
+}
+.setup-update-surface::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(0deg, var(--black), transparent 95%), url("/nextbrowser-logo.svg") right 8% center / auto 165% no-repeat;
+  opacity: .22;
+}
+.settings-app-update { padding: 14px; }
+.settings-app-update .settings-runtime-row { padding: 0; }
+.settings-app-update .settings-runtime-copy span { white-space: normal; }
+.settings-app-update .browser-install-progress { margin-top: 12px; background: var(--glass-inverse-control-hover); }
+.settings-app-update .browser-install-progress span { background: var(--glass-inverse-text); }
+.setup-update-surface :is(.primary, .primary-mini) { background: var(--glass-inverse-text); color: var(--black); }
+.setup-update-surface .secondary { background: var(--glass-inverse-control); color: var(--glass-inverse-text); }
 .primary-mini {
   background: var(--accent);
   color: var(--white);
