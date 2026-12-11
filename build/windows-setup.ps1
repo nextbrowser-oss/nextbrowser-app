@@ -11,6 +11,16 @@ foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
 $shape = [Windows.Media.Geometry]::Parse($logo.SelectSingleNode("//*[local-name()='path']").GetAttribute('d'))
 $ui.Mark.Data = $ui.Watermark.Data = $shape
+# Clip the blurred wallpaper to the card after WPF measures its localized contents.
+$driveCard = $window.FindName('DriveCard')
+$driveGlass = $window.FindName('DriveGlass')
+$driveGlass.Clip = [Windows.Media.RectangleGeometry]::new([Windows.Rect]::Empty, $driveCard.CornerRadius.TopLeft, $driveCard.CornerRadius.TopLeft)
+$driveCard.Add_LayoutUpdated({
+    if ($ui.Options.Visibility -ne 'Visible' -or $driveCard.ActualWidth -le 0) { return }
+    $origin = $driveCard.TranslatePoint([Windows.Point]::new(0, 0), $driveGlass)
+    $bounds = [Windows.Rect]::new($origin, $driveCard.RenderSize)
+    if ($driveGlass.Clip.Rect -ne $bounds) { $driveGlass.Clip.Rect = $bounds }
+})
 $ru = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE -eq 'ru' } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'ru' }
 $phase = 'options'
 $installed = $false

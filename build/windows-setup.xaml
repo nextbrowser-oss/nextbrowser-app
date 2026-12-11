@@ -117,12 +117,20 @@
     </Style>
   </Window.Resources>
   <Grid ClipToBounds="True">
-    <Path x:Name="Watermark" Width="370" Height="370" Stretch="Uniform" Fill="#303033"
-          HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-38,-26,0" IsHitTestVisible="False"/>
-    <Rectangle IsHitTestVisible="False"><Rectangle.Fill>
-      <LinearGradientBrush StartPoint="0,1" EndPoint="0,0"><GradientStop Color="#FF09090A" Offset="0"/>
-        <GradientStop Color="#CC09090A" Offset=".38"/><GradientStop Color="#0009090A" Offset="1"/></LinearGradientBrush>
-    </Rectangle.Fill></Rectangle>
+    <Grid x:Name="Wallpaper" Background="#09090A" ClipToBounds="True" IsHitTestVisible="False">
+      <Path x:Name="Watermark" Width="370" Height="370" Stretch="Uniform" Fill="#303033"
+            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-38,-26,0"/>
+      <Rectangle><Rectangle.Fill>
+        <LinearGradientBrush StartPoint="0,1" EndPoint="0,0"><GradientStop Color="#FF09090A" Offset="0"/>
+          <GradientStop Color="#CC09090A" Offset=".38"/><GradientStop Color="#0009090A" Offset="1"/></LinearGradientBrush>
+      </Rectangle.Fill></Rectangle>
+    </Grid>
+    <Grid x:Name="DriveGlass" IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=Options}">
+      <Rectangle>
+        <Rectangle.Fill><VisualBrush Visual="{Binding ElementName=Wallpaper}" Stretch="Fill"/></Rectangle.Fill>
+        <Rectangle.Effect><BlurEffect Radius="16" KernelType="Gaussian"/></Rectangle.Effect>
+      </Rectangle>
+    </Grid>
     <Grid Margin="0,0,0,24">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Height="54" Margin="34,0,12,0">
@@ -144,7 +152,18 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <TextBlock Name="Heading" FontSize="34" FontWeight="SemiBold" Margin="0,0,0,9"/>
         <StackPanel Name="Options" Grid.Row="1" VerticalAlignment="Top">
-          <Border CornerRadius="10" Background="#F018181B" BorderBrush="#37373D" BorderThickness="1" Padding="14,11" Margin="0,0,0,12">
+          <Border x:Name="DriveCard" CornerRadius="10" BorderThickness="1" Padding="14,11" Margin="0,0,0,12">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#63444750" Offset="0"/><GradientStop Color="#52272930" Offset=".5"/>
+                <GradientStop Color="#501B1C21" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#48777C88" Offset="0"/><GradientStop Color="#314E535D" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.BorderBrush>
             <StackPanel>
               <DockPanel LastChildFill="True">
                 <TextBlock Name="DriveLabel" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
