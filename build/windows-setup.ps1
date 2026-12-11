@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, System.Windows.Forms
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-setup.xaml')))
 $ui = @{}
-foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','clawbrowser','camoufox','dasbrowser','Consent','Location','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
+foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','clawbrowser','camoufox','dasbrowser','Consent','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
@@ -19,21 +19,35 @@ $jobs = @('clawbrowser','camoufox','dasbrowser')
 $names = @{clawbrowser='Clawbrowser'; camoufox='Camoufox'; dasbrowser='DasBrowser'}
 $retryIds = @()
 $registry = 'HKCU:\' + $RegistryKey
-$location = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Programs\' + $AppFolder)
+$folders = @{
+    user = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Programs\' + $AppFolder)
+    machine = Join-Path $env:ProgramW6432 $AppFolder
+}
+$scope = if ($InstallScope -eq 'machine') { 'machine' } else { 'user' }
 $pending = Get-ItemProperty -LiteralPath $registry -ErrorAction SilentlyContinue
 if ($InstallScope -ne 'new') {
-    $location = $ExistingDirectory
+    $folders[$scope] = $ExistingDirectory
     $ui.AllUsers.IsChecked = $InstallScope -eq 'machine'
     $ui.Consent.IsChecked = $null
     if ($null -ne $pending.SetupRuntimes) {
         foreach ($job in $jobs) { $ui[$job].IsChecked = $job -in ($pending.SetupRuntimes -split ',') }
     }
-} elseif ($pending.SetupPending -and $pending.SetupDirectory) { $location = $pending.SetupDirectory }
+} elseif ($pending.SetupPending -and $pending.SetupDirectory) {
+    if ($pending.SetupScope -eq 'machine') { $scope = 'machine'; $ui.AllUsers.IsChecked = $true }
+    $folders[$scope] = $pending.SetupDirectory
+}
 $id = [guid]::NewGuid().ToString('N')
 $session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
 $env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
 $utf8 = New-Object Text.UTF8Encoding($false)
 function L([string]$english, [string]$russian) { if ($script:ru) { $russian } else { $english } }
+function Test-SetupFolder([string]$folder) {
+    if ([IO.Path]::GetPathRoot($folder) -eq $folder) { return $false }
+    if (!(Test-Path -LiteralPath $folder)) { return $true }
+    if (!(Test-Path -LiteralPath $folder -PathType Container)) { return $false }
+    if ($scope -eq $InstallScope -and $folder -eq $ExistingDirectory) { return $true }
+    return $null -eq (Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop | Select-Object -First 1)
+}
 function Set-SetupHint($owner, [string]$text, [switch]$Below) {
     $hint = New-Object Windows.Controls.ToolTip
     $hint.Style = $window.FindResource('SetupHint')
@@ -56,7 +70,9 @@ function Show-Options {
         else { L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.' }
     Set-SetupHint $ui.Consent $consentHint
     $ui.AllUsers.Content = L 'Install for all Windows users' 'Установить для всех пользователей Windows'
-    $ui.Location.Content = (L 'Install folder' 'Папка установки') + '  ·  ' + $script:location
+    $ui.Location.Content = L 'Change folder…' 'Изменить папку…'
+    $ui.LocationPath.Text = $folders[$scope]
+    Set-SetupHint $ui.LocationPath $folders[$scope]
     $ui.Language.Content = L 'Русский' 'English'
     Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
     Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
@@ -67,7 +83,7 @@ function Show-Options {
     $ui.Language.Visibility = 'Visible'
     $ui.Secondary.Visibility = $ui.Results.Visibility = 'Collapsed'
     $ui.Options.Visibility = 'Visible'
-    $ui.Location.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed -and $InstallScope -eq 'new'
+    $ui.Location.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed
     $ui.Progress.IsIndeterminate = $false
     $ui.Progress.Value = 0
     $ui.Status.Text = ''
@@ -116,10 +132,16 @@ function Start-Worker {
     $statusFile = Join-Path $session 'status.json'
     if ([IO.File]::Exists($statusFile)) { [IO.File]::Delete($statusFile) }
     $script:phase = 'worker'
-    $script:child = Start-Process -FilePath (Join-Path $script:location $AppFile) -WorkingDirectory $script:location -ArgumentList ("--windows-setup=" + $id) -WindowStyle Hidden -PassThru
+    $location = $folders[$scope]
+    $script:child = Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location -ArgumentList ("--windows-setup=" + $id) -WindowStyle Hidden -PassThru
 }
 function Start-Setup {
     try {
+        $location = $folders[$scope]
+        if (!$script:installed -and !(Test-SetupFolder $location)) {
+            $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.'
+            return
+        }
         $ui.CloseButton.IsEnabled = $false
         [void][IO.Directory]::CreateDirectory($session)
         Show-Work (L 'Installing Nextbrowser' 'Установка Nextbrowser') (L 'Unpacking the application…' 'Распаковываем приложение…')
@@ -128,17 +150,20 @@ function Start-Setup {
         $ui.Status.Text = ''
         if ($script:installed) { Start-Worker }
         else {
-            $targetExe = Join-Path $script:location $AppFile
+            $targetExe = Join-Path $location $AppFile
             if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($AppFile)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }) {
                 throw (L 'Close Nextbrowser and retry.' 'Закройте Nextbrowser и повторите установку.')
             }
             if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
             Set-ItemProperty -LiteralPath $registry -Name SetupPending -Value 1
-            Set-ItemProperty -LiteralPath $registry -Name SetupDirectory -Value $script:location
+            Set-ItemProperty -LiteralPath $registry -Name SetupDirectory -Value $location
+            Set-ItemProperty -LiteralPath $registry -Name SetupScope -Value $scope
             $script:phase = 'copy'
-            $scope = if ($ui.AllUsers.IsChecked) { '/allusers' } else { '/currentuser' }
             # NSIS requires /D to be the last argument, with spaces unquoted.
-            $script:child = Start-Process -FilePath $Installer -ArgumentList ("/S $scope --setup-from-wizard /D=" + $script:location) -WindowStyle Hidden -PassThru
+            $flag = if ($scope -eq 'machine') { '/allusers' } else { '/currentuser' }
+            $launch = @{ FilePath = $Installer; ArgumentList = "/S $flag --setup-from-wizard /D=$location"; PassThru = $true }
+            if ($scope -eq 'machine') { $launch.Verb = 'RunAs' }
+            $script:child = Start-Process @launch -WindowStyle Hidden
         }
         $timer.Start()
     } catch { Show-Failure $_.Exception.Message }
@@ -149,7 +174,7 @@ $timer.Add_Tick({
     try {
         if ($script:phase -eq 'copy') {
             if (!$script:child.HasExited) { return }
-            if ($script:child.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $script:location $AppFile))) {
+            if ($script:child.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $folders[$scope] $AppFile))) {
                 throw (L 'Application installation failed.' 'Не удалось установить приложение.')
             }
             $script:installed = $true
@@ -182,7 +207,7 @@ $timer.Add_Tick({
             return
         }
         if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
-        Remove-ItemProperty -LiteralPath $registry -Name SetupPending,SetupDirectory -ErrorAction SilentlyContinue
+        Remove-ItemProperty -LiteralPath $registry -Name SetupPending,SetupDirectory,SetupScope -ErrorAction SilentlyContinue
         Set-ItemProperty -LiteralPath $registry -Name SetupRuntimes -Value (($jobs | Where-Object { $ui[$_].IsChecked }) -join ',')
         $script:phase = 'done'
         $ui.CloseButton.IsEnabled = $true
@@ -199,7 +224,8 @@ $timer.Add_Tick({
 })
 $ui.Primary.Add_Click({
     if ($script:phase -eq 'done') {
-        Start-Process -FilePath (Join-Path $script:location $AppFile) -WorkingDirectory $script:location -ArgumentList '--setup-account'
+        $location = $folders[$scope]
+        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location -ArgumentList '--setup-account'
         $window.Close()
     } else { Start-Setup }
 })
@@ -209,16 +235,21 @@ $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.CloseButton.Add_Click({ $window.Close() })
 $ui.Location.Add_Click({
     $picker = New-Object Windows.Forms.FolderBrowserDialog
+    $owner = New-Object Windows.Forms.NativeWindow
     try {
-        $picker.Description = L 'Choose the parent folder for Nextbrowser' 'Выберите папку, в которой будет создана папка Nextbrowser'
-        if ($picker.ShowDialog() -eq 'OK') { $script:location = Join-Path $picker.SelectedPath $AppFolder; Show-Options }
-    } finally { $picker.Dispose() }
+        $owner.AssignHandle(([Windows.Interop.WindowInteropHelper]::new($window)).Handle)
+        $picker.Description = L 'Select or create an empty installation folder.' 'Выберите или создайте пустую папку для установки.'
+        $current = $folders[$scope]
+        $picker.SelectedPath = if (Test-Path -LiteralPath $current) { $current } else { Split-Path -Parent $current }
+        if ($picker.ShowDialog($owner) -eq 'OK') {
+            if (Test-SetupFolder $picker.SelectedPath) { $folders[$scope] = $picker.SelectedPath; Show-Options }
+            else { $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.' }
+        }
+    } catch { $ui.Status.Text = $_.Exception.Message }
+    finally { $owner.ReleaseHandle(); $picker.Dispose() }
 })
-$ui.AllUsers.Add_Click({
-    $root = if ($ui.AllUsers.IsChecked) { $env:ProgramW6432 } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs' }
-    $script:location = Join-Path $root $AppFolder
-    Show-Options
-})
+$ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
+$ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })
 $window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker') { $e.Cancel = $true } })
 Show-Options
 [void]$window.ShowDialog()

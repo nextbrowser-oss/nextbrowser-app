@@ -33,6 +33,12 @@ test("a manual reinstall can preserve the existing diagnostics choice", async t 
   assert.equal(await runSetup(f.options), true);
   assert.deepEqual(f.calls, []);
 });
+test("setup applies the checked diagnostics option and verifies a selected DasBrowser", async t => {
+  const f = await fixture(t, ["dasbrowser"]);
+  await fs.writeFile(path.join(f.folder, "options.json"), JSON.stringify({ runtimes: ["dasbrowser"], diagnostics: true }));
+  assert.equal(await runSetup(f.options), true);
+  assert.deepEqual(f.calls, [true, "dasbrowser", "tested dasbrowser"]);
+});
 test("deselecting all browsers skips downloads and checks", async t => {
   const f = await fixture(t, []);
   assert.equal(await runSetup(f.options), true);

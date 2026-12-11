@@ -129,9 +129,13 @@
           <CheckBox Name="camoufox" Content="Camoufox" HorizontalAlignment="Left"/>
           <CheckBox Name="dasbrowser" Content="DasBrowser" HorizontalAlignment="Left"/>
           <Border Height="1" Background="#303034" Margin="0,10,0,7" Width="340" HorizontalAlignment="Left"/>
-          <CheckBox Name="Consent" HorizontalAlignment="Left"/>
-          <Button Name="Location" HorizontalAlignment="Left" FontWeight="Normal" FontSize="12" Background="Transparent"
-                  Foreground="#C2C2CA" Padding="0,5,8,5" MaxWidth="575"/>
+          <CheckBox Name="Consent" IsChecked="True" HorizontalAlignment="Left"/>
+          <DockPanel Margin="0,3,0,3" MaxWidth="630" HorizontalAlignment="Left" LastChildFill="True">
+            <Button Name="Location" DockPanel.Dock="Right" Background="#2A2A30" Foreground="White"
+                    FontSize="12" Padding="10,4" Margin="10,0,0,0"/>
+            <TextBlock Name="LocationPath" Foreground="#C2C2CA" FontSize="12" VerticalAlignment="Center"
+                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
           <CheckBox Name="AllUsers" FontSize="12" Margin="0,0" Foreground="#C2C2CA" HorizontalAlignment="Left"/>
         </StackPanel>
         <StackPanel Name="Results" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0">
