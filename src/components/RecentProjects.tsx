@@ -70,12 +70,12 @@ export function RecentProjects({ activeId, open: controlledOpen, onOpenChange, b
     </div>
   </>;
   if (dock && docked) return <>
-    <Tooltip content={translate("Projects")} side="right"><button type="button" className="sidebar-destination active" aria-label={translate("Open Projects")}
+    <Tooltip content={translate("Projects")} side="right"><button type="button" className="sidebar-destination active" data-learn="nav-projects" aria-label={translate("Open Projects")}
       aria-expanded="true" aria-controls="pinned-projects" onClick={() => search.current?.focus()}><Glyph name="folder" /></button></Tooltip>
     {createPortal(<ProjectsDock>{contents}</ProjectsDock>, dock)}
   </>;
   return <><RailPopover label={translate("Projects")} open={open} onOpenChange={setOpen} boundaryRef={boundaryRef}
-    className="recent-projects" trigger={props => <button {...props} className="sidebar-destination" aria-label={translate("Open Projects")}>
+    className="recent-projects" trigger={props => <button {...props} className="sidebar-destination" data-learn="nav-projects" aria-label={translate("Open Projects")}>
       <Glyph name="folder" />
     </button>}>{contents}</RailPopover>
     {livePanel?.slot && createPortal(contents, livePanel.slot)}

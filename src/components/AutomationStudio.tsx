@@ -1429,7 +1429,7 @@ export function AutomationStudio() {
       </header>
       <div className="automation-sections" role="tablist">
         {(["recorder", "workflows", "artifacts"] as StudioSection[]).map((item) => (
-          <button key={item} className={section === item ? "active" : ""} onClick={() => setSection(item)}>
+          <button key={item} data-learn={`automation-${item}`} className={section === item ? "active" : ""} onClick={() => setSection(item)}>
             <Icon name={item === "recorder" ? "play.rectangle.on.rectangle.fill" : item === "workflows" ? "arrow.triangle.branch" : "tray.full.fill"} size={15} />
             {item === "recorder" ? translate("Recorder") : item === "workflows" ? translate("Workflow Builder") : translate("Artifact Center")}
           </button>

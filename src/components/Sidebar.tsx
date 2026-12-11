@@ -869,6 +869,22 @@ export function Sidebar({ onOpenSettings, settingsAttention, liveDestination, pr
     setManualError(null);
   };
 
+  // The Guide opens the Personal proxies list the way the profile form's Manage link does.
+  const openPersonalProxies = useRef<() => void>(() => {});
+  openPersonalProxies.current = () => {
+    if (!s.authed) { s.setDashboardKeyPromptOpen(true); return; }
+    resetManualProxyForm();
+    setManualProxyDeleting(null);
+    setManualProxyEditing(s.personalProxies.length === 0);
+    setManualProxyOpen(true);
+    void s.loadPersonalProxies().catch(() => setManualError(translate("Could not load proxies. Try opening the list again.")));
+  };
+  useEffect(() => {
+    const open = () => openPersonalProxies.current();
+    window.addEventListener("nextbrowser:open-personal-proxies", open);
+    return () => window.removeEventListener("nextbrowser:open-personal-proxies", open);
+  }, []);
+
   const proxyTestRevertTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   useEffect(() => () => {
     for (const timer of Object.values(proxyTestRevertTimers.current)) clearTimeout(timer);

@@ -100,7 +100,7 @@ export function MainViewNavigation({ onSelectPrimary, primaryActive = true }: { 
       style={group.position && positionStyle(group.position)} role="tablist" aria-label={i === 0 ? translate("Main views") : translate("Detached views")}>
       {group.tabs.map(id => {
         const view = views.find(v => v.id === id)!;
-        return <Tooltip key={id} content={translate("%1 · Drag to detach or group", view.label)}><button type="button" role="tab"
+        return <Tooltip key={id} content={translate("%1 · Drag to detach or group", view.label)}><button type="button" role="tab" data-learn={`view-${id}`}
           aria-label={translate("Open %1", view.label)} aria-selected={primaryActive && tab === id} data-moving={drag?.tab === id || undefined}
           onPointerDown={e => start(e, id)} onPointerMove={e => move(e, false)} onPointerUp={e => move(e, true)}
           onPointerCancel={cancel} onLostPointerCapture={() => { if (gesture.current) cancel(); }}
