@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Die Synchronisierung der Arbeitsbereiche ist vorübergehend nicht verfügbar. Versuche es in ein paar Minuten erneut.",
   "%1 s": "%1 s",
   "Time in Nextbrowser": "Zeit in Nextbrowser",
   "Time online": "Onlinezeit",
@@ -2072,6 +2073,12 @@
   "↻ Rotate": "⁇  Rotation",
   "➕ Create a dedicated chat for this task": "⁇  Erstellen Sie einen dedizierten Chat für diese Aufgabe",
   "🇪🇸 Spain ✓": "⭐⭐ Spanien ✓",
+  "Never": "Nie",
+  "Delete “%1”?": "„%1“ löschen?",
+  "Delete profile \"%1\"?": "Profil „%1“ löschen?",
+  "No browser profiles found.": "Keine Browserprofile gefunden.",
+  "No cloud phones found.": "Keine Cloud-Telefone gefunden.",
+  "Automation copies ready to add: %1": "Kopien von Automatisierungen zum Hinzufügen: %1",
   "Built-in agent or your own CLI": "Integrierter Agent oder eigene CLI",
   "Use the built-in agent or connect your own CLI.": "Integrierten Agenten nutzen oder eigene CLI verbinden.",
   "Change country or proxy, or add your own proxies.": "Land oder Proxy ändern oder eigene Proxys hinzufügen.",

@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Tạm thời không thể đồng bộ không gian làm việc. Vui lòng thử lại sau vài phút.",
   "%1 s": "%1 giây",
   "Time in Nextbrowser": "Thời gian trong Nextbrowser",
   "Time online": "Thời gian trực tuyến",
@@ -2072,6 +2073,12 @@
   "↻ Rotate": "⁇  Đổi",
   "➕ Create a dedicated chat for this task": "⁇  Tạo một trò chuyện dành riêng cho nhiệm vụ này",
   "🇪🇸 Spain ✓": "⭐⭐ Tây Ban Nha ✓",
+  "Never": "Không bao giờ",
+  "Delete “%1”?": "Xóa “%1”?",
+  "Delete profile \"%1\"?": "Xóa hồ sơ “%1”?",
+  "No browser profiles found.": "Không tìm thấy hồ sơ trình duyệt.",
+  "No cloud phones found.": "Không tìm thấy điện thoại đám mây.",
+  "Automation copies ready to add: %1": "Số bản sao quy trình tự động hóa có thể thêm: %1",
   "Built-in agent or your own CLI": "Tác nhân tích hợp hoặc CLI của bạn",
   "Use the built-in agent or connect your own CLI.": "Dùng tác nhân tích hợp hoặc kết nối CLI của bạn.",
   "Change country or proxy, or add your own proxies.": "Đổi quốc gia hoặc proxy, hoặc thêm proxy của riêng bạn.",

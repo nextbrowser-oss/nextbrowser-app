@@ -295,7 +295,7 @@ export function MultiloginConnectorView({
                       );
                     })}
                     {!activeProfiles.length && !activeProfilesError && (
-                      <div className="connector-profile-empty">{translate("No")} {profileKind === "browser" ? translate("browser profiles") : translate("cloud phones")} {translate("found.")}</div>
+                      <div className="connector-profile-empty">{translate(profileKind === "browser" ? "No browser profiles found." : "No cloud phones found.")}</div>
                     )}
                     {activeProfilesError && <div className="error small connector-profile-error">{activeProfilesError}</div>}
                   </div>

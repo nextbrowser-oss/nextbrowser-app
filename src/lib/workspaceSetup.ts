@@ -1,6 +1,15 @@
 import type { Conversation, Workspace } from "../types";
 import { settingsStorage } from "./settingsStorage";
 
+export function setupErrorDetail(cause: unknown): string {
+  const detail = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  return detail.trim().replace(/^Error invoking remote method ['"][^'"]+['"]:\s*(?:Error:\s*)?/i, "");
+}
+
+export function isWorkspaceSyncUnavailable(cause: unknown): boolean {
+  return /^Project sync failed \(5\d\d\)/.test(setupErrorDetail(cause));
+}
+
 const setupDoneKey = (ownerId: string) => `workspaceSetupDone:${ownerId}`;
 
 function readSetupDone(ownerId?: string): boolean {

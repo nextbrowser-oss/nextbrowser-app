@@ -8,12 +8,15 @@ import { CountrySelect } from "./CountrySelect";
 import { Icon, Spinner } from "./Icon";
 import { UserFacingError } from "./UserFacingError";
 import { entityNameLimits, validateEntityName } from "../lib/entityValidation";
+import { isWorkspaceSyncUnavailable, setupErrorDetail } from "../lib/workspaceSetup";
+
+const syncUnavailable = () => translate("Workspace sync is temporarily unavailable. Try again in a few minutes.");
 
 export function WorkspaceSetupGate() {
   const s = useStore();
   const workspace = s.workspaces.find((item) => item.id === s.activeWorkspaceId);
   const chats = workspace ? s.conversations.filter((chat) => chat.workspaceId === workspace.id) : [];
-  const [workspaceName, setWorkspaceName] = useState("");
+  const [workspaceName, setWorkspaceName] = useState(() => s.workspaceSetupAuto === "unavailable" ? translate("My workspace") : "");
   const [chatName, setChatName] = useState("");
   const [chatMode, setChatMode] = useState<"chat" | "terminal">("chat");
   const [profileName, setProfileName] = useState("");
@@ -21,7 +24,7 @@ export function WorkspaceSetupGate() {
   const [direct, setDirect] = useState(false);
   const [toolset, setToolset] = useState<"clawbrowser" | "dasbrowser" | "camoufox">("clawbrowser");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string | undefined>(() => s.workspaceSetupAuto === "unavailable" ? syncUnavailable() : undefined);
   // The backend keeps a created profile even when the follow-up assignment
   // fails, so a retry must not try to create it again.
   const createdProfileRef = useRef<{ requested: string; identity: string } | null>(null);
@@ -55,8 +58,9 @@ export function WorkspaceSetupGate() {
       }
     } catch (cause) {
       console.error("[WORKSPACE_SETUP_FAILED]", cause);
-      const detail = cause instanceof Error ? cause.message.trim() : String(cause ?? "").trim();
-      setError(detail || internalError("We couldn't complete workspace setup.", "WORKSPACE_SETUP_FAILED"));
+      setError(!workspace && isWorkspaceSyncUnavailable(cause)
+        ? syncUnavailable()
+        : setupErrorDetail(cause) || internalError("We couldn't complete workspace setup.", "WORKSPACE_SETUP_FAILED"));
     } finally {
       setSaving(false);
     }
@@ -102,7 +106,7 @@ export function WorkspaceSetupGate() {
             <label className={"project-mode-option" + (toolset === "camoufox" ? " is-selected" : "")}><input type="radio" checked={toolset === "camoufox"} onChange={() => setToolset("camoufox")} /><Icon name="shield" size={16} /><span><strong>Camoufox</strong><small>{translate("Firefox anti-detect browser")}</small></span></label>
           </fieldset>
         </>}
-        {error && <div className="error small"><UserFacingError message={error} surface="workspace_setup" /></div>}
+        {error && <div className="error small" role="alert"><UserFacingError message={error} surface="workspace_setup" /></div>}
         <button className="primary workspace-setup-submit" disabled={saving || (step === 1 ? !workspaceName.trim() : step === 2 ? !chatName.trim() : !profileName.trim())}>
           {saving ? <Spinner size={13} /> : <Icon name="arrow.right" size={13} />}
           {step === 3 ? translate("Finish setup") : translate("Continue")}

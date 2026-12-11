@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampWatchlistInterval,
   conversationPreview,
+  formatInterval,
   humanBytes,
   normalizeWatchHandle,
   parseWatchState,
@@ -10,6 +11,7 @@ import {
 } from "./types";
 import { countryFlag, countryLabel, filterCountries, ROTATION_COUNTRIES } from "./lib/countryFlag";
 import { normalizeNextctlVersion } from "./lib/version";
+import { applyLanguage } from "./shared/lib/i18n";
 
 const conversation = (messages: Conversation["messages"]): Conversation => ({
   id: "c", title: "Test", agent: "claude", messages, createdAt: 0, updatedAt: 0,
@@ -54,6 +56,20 @@ describe("Swift-compatible model helpers", () => {
     expect(humanBytes(1_024)).toBe("1 KiB");
     expect(humanBytes(1.5 * 1024 * 1024)).toBe("1.5 MiB");
     expect(humanBytes(1024 * 1024 * 1024)).toBe("1 GiB");
+  });
+
+  it("localizes schedule intervals and weekdays in Russian", async () => {
+    await applyLanguage("ru");
+    try {
+      expect(formatInterval(5)).toMatch(/^5\s+мин\.?$/);
+      expect(formatInterval(90)).toMatch(/^1\s+ч\.? 30\s+мин\.?$/);
+      expect(formatInterval(4320, true)).toMatch(/^3\s*д(?:н)?\.?$/);
+      expect(weekdaysSummary([2, 4])).toBe("пн ср");
+      expect(weekdaysSummary([2, 3, 4, 5, 6])).toBe("Будни");
+      expect(weekdaysSummary([1, 7])).toBe("Выходные");
+    } finally {
+      await applyLanguage("en");
+    }
   });
 });
 

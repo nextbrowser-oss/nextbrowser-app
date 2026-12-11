@@ -33,7 +33,7 @@ const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
 if (!executablePath) throw new Error("Set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH to an installed Chromium browser.");
 const output = resolve("e2e-out/chat-composer");
 await mkdir(output, { recursive: true });
-const server = await createServer({ cacheDir: resolve(output, "vite-cache"), configFile: false, define: { __APP_VERSION__: JSON.stringify("composer-fixture") },
+const server = await createServer({ cacheDir: resolve(output, "vite-cache"), configFile: false, define: { __APP_VERSION__: JSON.stringify("composer-fixture"), __ANALYTICS_ENABLED__: "false" },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve("."), realpathSync("node_modules/@fontsource/hanken-grotesk")] } }, plugins: [{
   name: "chat-composer-fixture",
   resolveId: id => id === "virtual:chat-composer-fixture" ? "\0chat-composer-fixture" : undefined,

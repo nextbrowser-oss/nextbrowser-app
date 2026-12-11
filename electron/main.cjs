@@ -145,6 +145,8 @@ const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const windowsSetup = require("./windows-setup.cjs");
+const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
 const { SCHEDULE_WORKER_ARG, hasEnabledSchedules, flushScheduleWindow } = require("./schedule-background.cjs");
 const { RESET_MARKER, deleteCloudWorkspaces, finishPendingWorkspaceReset } = require("./workspace-reset.cjs");
 const { createLiveWindowManager, managedBrowserPID, nativeLiveRuntime } = require("./live-window.cjs");
@@ -269,7 +271,7 @@ const { cancelAllAutomationRecipes, cancelAutomationRecipe, executeAutomationRec
 const { annotateRecording, annotateWorkflow, createSharedCopyRegistry, markSharedCopyOnServer } = require("./automation-shared-copies.cjs");
 const { cancelAllAutomationElementPicks, cancelAutomationElementPick, pickAutomationElement } = require("./automation-element-picker.cjs");
 const { activeAutomationRecordingHasDataAction, activeAutomationTraceFile, attachAutomationPageRecording, cancelAllAutomationPageRecordings, recordAutomationToolAction, startAutomationPageRecording, stopAutomationPageRecording } = require("./automation-page-recorder.cjs");
-const { browserInstallArgs, requiresBrowserRuntime, resolveBrowserRuntime } = require("./browser-runtime.cjs");
+const { requiresBrowserRuntime, resolveBrowserRuntime } = require("./browser-runtime.cjs");
 const {
   assertClawbrowserSessionsStopped,
   assertRuntimeReleaseVersion,
@@ -458,6 +460,7 @@ async function systemProxyIsLoopback() {
   return routes.some((route) => !route.failed && isLoopbackProxyList(route.value));
 }
 const errorReporterOptions = {
+  initiallyEnabled: process.platform !== "win32",
   dir: path.join(app.getPath("userData"), "client-errors"),
   allowed: errorReportingAllowed({ isDevBuild }),
   client: {
@@ -516,12 +519,14 @@ async function postPersonalProxyObservation(account, body) {
 const personalProxyOutbox = require("./personal-proxy-outbox.cjs").createObservationOutbox(
   path.join(dataDir(), "personal-proxy-observations"), postPersonalProxyObservation,
 );
+const nativeProxyMeters = require("./personal-proxy-native.cjs").createNativeProxyMeters(personalProxyOutbox);
 const reportPersonalProxyInventory = isDevBuild ? undefined :
   require("./personal-proxy-inventory.cjs").createInventoryReporter(personalProxyOutbox.write);
 const desktopActivityReporter = require("./desktop-activity.cjs").createDesktopActivityReporter({
   allowed: !isDevBuild,
   resolveEndpoint: async () => {
     const account = await runtimeBackendEndpoint();
+    void nativeProxyMeters.resume(account).catch(() => {});
     void personalProxyOutbox.replay(account).catch(() => {});
     return account;
   },
@@ -1165,7 +1170,7 @@ async function extractArchive(archive, kind, targetDir) {
     return;
   }
   if (process.platform === "win32") {
-    const result = await run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `Expand-Archive -Force ${JSON.stringify(archive)} ${JSON.stringify(targetDir)}`]);
+    const result = await run(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", archive, "-C", targetDir]);
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || "zip extraction failed").trim());
     return;
   }
@@ -1289,11 +1294,12 @@ async function executeNextctlRaw(commandArgs, options = {}) {
       && !options.extraEnv?.NBC_PROFILE_ROOT && !options.extraEnv?.NEXTBROWSER_CONFIG_DIR
       ? await prepareProxyMeter({
           args: adaptedArgs, profileRoot: path.join(nextbrowserRuntimeRoot(), "profiles"),
-          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write,
+          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write, nativeProxyMeters,
         }).catch(() => undefined)
       : undefined;
     try {
-      const result = await run(bin, ["--verify-on-start-only", ...(meter?.args ?? adaptedArgs)], options.extraEnv || {}, options);
+      const extraEnv = { ...options.extraEnv, NBC_DESKTOP_PROXY_METER: meter?.token ?? "" };
+      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, options);
       if (result.code !== 0) meter?.close();
       return result;
     } catch (error) {
@@ -2134,6 +2140,7 @@ async function checkForBrowserRuntimeUpdates() {
   browserRuntimeUpdateCheckPromise = installedCamoufoxExecutable().then((camoufox) => checkBrowserRuntimeUpdates({
     fetchImpl: systemProxy.fetch,
     runtimeRoot: nextbrowserRuntimeRoot(),
+    windowsClawbrowserBuild: require("../package.json").windowsClawbrowserBuild,
     clawbrowserExecutable,
     platform: process.platform,
     arch: process.arch,
@@ -2215,6 +2222,13 @@ async function replaceClawbrowserRelease(source, release, options = {}) {
       if (signature.code !== 0) throw new Error("The downloaded Clawbrowser app failed macOS signature verification.");
     } else {
       await fs.cp(path.dirname(source), staged, { recursive: true, verbatimSymlinks: true });
+      if (process.platform === "win32") {
+        // Chromium's sandboxed renderers need read/execute access to the
+        // staged binaries even in a private per-user installation directory.
+        const acl = await run(path.join(process.env.SystemRoot, "System32", "icacls.exe"),
+          [staged, "/grant", "*S-1-15-2-1:(OI)(CI)(RX)", "*S-1-15-2-2:(OI)(CI)(RX)"], {}, { timeoutMs: 60000 });
+        if (acl.code !== 0) throw Error("Could not grant Chromium sandbox processes access to the browser files");
+      }
     }
     try {
       await fs.rename(target, backup);
@@ -2322,33 +2336,56 @@ async function assertClawbrowserRuntimeIdle(nextctlBin) {
     },
   });
 }
-async function releaseHasWindowsSetup(root) {
-  const entries = await fs.readdir(root, { recursive: true }).catch(() => []);
-  return entries.some((entry) => path.basename(String(entry)).toLowerCase() === "setup.exe");
+async function windowsReleaseBrowser(extracted) {
+  const portable = await findClawbrowserReleaseAsset(extracted);
+  if (portable) return portable;
+  const entries = await fs.readdir(extracted, { recursive: true });
+  const setup = entries.find(entry => path.basename(String(entry)).toLowerCase() === "setup.exe");
+  if (!setup) throw Error("The archive contains no Clawbrowser executable or installer.");
+  const script = path.join(app.isPackaged ? process.resourcesPath : __dirname, "windows-browser-payload.ps1");
+  const result = await run(path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+      "-SetupPath", path.join(extracted, setup), "-Destination", extracted], {}, { timeoutMs: 300000 });
+  if (result.code !== 0) throw Error(result.stderr.trim().slice(0, 500) || "Could not extract the Clawbrowser payload");
+  return path.join(extracted, "Chrome-bin", "clawbrowser.exe");
 }
-async function installClawbrowserWithNextctl(nextctlBin, extracted, release) {
-  const runtimeRoot = nextbrowserRuntimeRoot();
-  const args = [...browserInstallArgs(runtimeRoot), "--source-root", extracted, "--clawbrowser-install-ref", release.version];
-  // Use the extracted setup.exe from the selected platform archive. Running
-  // "update" here would query the unauthenticated releases API a second time.
-  const result = await run(nextctlBin, args, { NBC_AUTO_UPDATE: "0" }, { timeoutMs: 60 * 60 * 1000 });
-  if (result.code !== 0) {
-    let message = "";
-    try {
-      message = String(JSON.parse(result.stdout || "{}")?.error?.message || "").trim();
-    } catch {
-      // Use the bounded command output below.
+function setupBrowserExecutable(id) {
+  if (id === "camoufox") return installedCamoufoxExecutable();
+  if (id === "dasbrowser") return resolveDasbrowserRuntime(dasbrowserRuntimeOptions());
+  return resolveBrowserRuntime({ platform: process.platform, homeDir: home(), env: process.env, runtimeRoot: nextbrowserRuntimeRoot() });
+}
+async function installSetupBrowser(id, retry) {
+  if (id !== "clawbrowser") {
+    if (!retry && await setupBrowserExecutable(id)) return;
+    if (retry && await setupBrowserExecutable(id)) {
+      if (id === "dasbrowser") await ensureDasbrowserRuntime({ force: true, reportStatus: false });
+      else {
+        const check = await checkForBrowserRuntimeUpdates();
+        const version = check.runtimes.find(item => item.runtime === id)?.latestVersion;
+        if (!version) throw Error("Could not check the Camoufox release");
+        await updateCamoufoxRuntime(version);
+      }
+    } else {
+      const result = await runtimeInstaller().install([id]);
+      if (result.status !== "ready") throw Error(result.errors?.[0]?.message || result.message);
     }
-    throw nbcResultError(result, new Error(message || String(result.stderr || result.stdout || "").trim().slice(0, 800) || "nextctl could not install Clawbrowser."));
+    return;
   }
-  const installed = JSON.parse(result.stdout)?.data?.browser_path;
-  if (!installed || !path.isAbsolute(installed) || !launchable(installed)) throw new Error("Windows setup did not return an installed Clawbrowser executable.");
-  const data = path.join(runtimeRoot, "data");
-  await fs.mkdir(data, { recursive: true });
-  await fs.writeFile(path.join(data, ".clawbrowser-browser-release.json"), JSON.stringify({
-    repository: "clawbrowser/clawbrowser", version: release.version, asset_name: release.assetName,
-    archive_url: release.url, browser_path: installed, source: "release-archive",
-  }));
+  const pin = require("../package.json").windowsClawbrowserBuild;
+  const version = await installedBrowserRuntimeVersion(id);
+  if (!retry && version && compareVersions(version, pin.version) >= 0) return;
+  const archive = process.env.NEXTBROWSER_SETUP_ARCHIVE;
+  await windowsSetup.verifyArchive(archive, pin.sha256);
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-bundled-"));
+  try {
+    await extractArchive(archive, "zip", temp);
+    const source = await windowsReleaseBrowser(temp);
+    const assetName = "clawbrowser-win-amd64.zip";
+    const url = "https://github.com/nextbrowser-oss/nextbrowser-app/releases/download/" + pin.tag + "/" + assetName;
+    await replaceClawbrowserRelease(source, { assetName, version: pin.version, url });
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
+  }
 }
 async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = () => {}, downloadUrl, digest, firstInstall = false } = {}) {
   const runtimeRoot = nextbrowserRuntimeRoot();
@@ -2380,13 +2417,7 @@ async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = ()
           signal?.throwIfAborted();
           onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Installing and verifying Clawbrowser. Installation must finish before stopping." });
           await extractArchive(archive, release.kind, extracted);
-          const source = await findClawbrowserReleaseAsset(extracted);
-          if (!source && process.platform === "win32" && await releaseHasWindowsSetup(extracted)) {
-            // Some Windows releases use native setup instead of a portable folder.
-            await checkIdle();
-            await installClawbrowserWithNextctl(nextctlBin, extracted, { ...release, url: downloadUrl || release.url });
-            return;
-          }
+          const source = process.platform === "win32" ? await windowsReleaseBrowser(extracted) : await findClawbrowserReleaseAsset(extracted);
           if (!source) throw new Error("The Clawbrowser release did not contain a browser executable.");
           await replaceClawbrowserRelease(source, { ...release, url: downloadUrl || release.url }, {
             beforeActivate: checkIdle,
@@ -2542,7 +2573,8 @@ function startBrowserRuntimeUpdateChecks() {
   setTimeout(async () => {
     try {
       const check = await checkForBrowserRuntimeUpdates();
-      const missing = missingDefaultBrowsers(check);
+      const installedWithWizard = process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile));
+      const missing = installedWithWizard ? [] : missingDefaultBrowsers(check);
       if (missing.length && process.env.NEXTBROWSER_SMOKE_LAUNCH !== "1") {
         await runtimeInstaller().install(missing, { missingOnly: true });
       }
@@ -4149,10 +4181,11 @@ function createWindow() {
     if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
   });
   window.on("closed", () => killTerminalsForWebContents(windowWebContentsId));
-  const query = scheduleWorker ? { backgroundSchedule: "1" } : {};
+  const query = scheduleWorker ? { backgroundSchedule: "1" } :
+    process.argv.includes("--setup-account") ? { setupAccount: "1" } : {};
   if (process.env.VITE_DEV_SERVER_URL) {
     const url = new URL(process.env.VITE_DEV_SERVER_URL);
-    if (scheduleWorker) url.searchParams.set("backgroundSchedule", "1");
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     void window.loadURL(url.href);
   } else {
     void window.loadFile(path.join(__dirname, "..", "dist", "index.html"), { query });
@@ -4240,10 +4273,23 @@ app.on("child-process-gone", (_event, details) => {
 });
 
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+if (windowsSetupFolder) {
+  if (!gotLock) app.exit(2);
+  else app.whenReady().then(() => windowsSetup.runSetup({
+    folder: windowsSetupFolder, userData: dataDir(),
+    setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    resolve: setupBrowserExecutable,
+    install: installSetupBrowser,
+    progress: id => runtimeInstaller().snapshot().items.find(item => item.runtime === id)?.percent,
+  })).then(ok => app.exit(ok ? 0 : 1)).catch(error => {
+    fsSync.writeFileSync(path.join(windowsSetupFolder, "status.json"), JSON.stringify({ stage: "failed", message: error.message }));
+    app.exit(1);
+  });
+} else if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    if (windowsSetup.sessionDirectory(argv)) return;
     openScheduledWorkerWindow();
     for (const arg of argv) handleDeepLink(arg);
   });

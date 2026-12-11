@@ -174,7 +174,9 @@ export function MultiloginChatProfilePickerView({
               })}
               {!visibleProfiles.length && (
                 <div className="multilogin-chat-empty">
-                  {query.trim() ? translate("No matching profiles") : translate("No %1 found", profileKind === "browser" ? "browser profiles" : "cloud phones")}
+                  {query.trim()
+                    ? translate("No matching profiles")
+                    : translate(profileKind === "browser" ? "No browser profiles found." : "No cloud phones found.")}
                 </div>
               )}
             </div>

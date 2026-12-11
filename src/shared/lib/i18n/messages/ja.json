@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "ワークスペースを一時的に同期できません。数分後にもう一度お試しください。",
   "%1 s": "%1 秒",
   "Time in Nextbrowser": "Nextbrowser の利用時間",
   "Time online": "オンライン時間",
@@ -2072,6 +2073,12 @@
   "↻ Rotate": "ロタート",
   "➕ Create a dedicated chat for this task": "⁇  このタスクのために専用のチャットを作成する",
   "🇪🇸 Spain ✓": "↓↓ スペイン ✓",
+  "Never": "なし",
+  "Delete “%1”?": "「%1」を削除しますか？",
+  "Delete profile \"%1\"?": "プロファイル「%1」を削除しますか？",
+  "No browser profiles found.": "ブラウザープロファイルが見つかりません。",
+  "No cloud phones found.": "クラウドフォンが見つかりません。",
+  "Automation copies ready to add: %1": "追加できる自動化のコピー：%1件",
   "Built-in agent or your own CLI": "内蔵エージェントまたは独自の CLI",
   "Use the built-in agent or connect your own CLI.": "内蔵エージェントを使うか、独自の CLI を接続します。",
   "Change country or proxy, or add your own proxies.": "国やプロキシを変更するか、独自のプロキシを追加します。",

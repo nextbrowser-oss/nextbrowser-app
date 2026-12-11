@@ -1,4 +1,5 @@
 {
+  "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Çalışma alanı eşitlemesi geçici olarak kullanılamıyor. Birkaç dakika sonra yeniden deneyin.",
   "%1 s": "%1 sn",
   "Time in Nextbrowser": "Nextbrowser’da geçen süre",
   "Time online": "Çevrimiçi süre",
@@ -2072,6 +2073,12 @@
   "↻ Rotate": "⁇   ⁇  örtü",
   "➕ Create a dedicated chat for this task": "Bu görevi için özel bir sohbet oluşturun",
   "🇪🇸 Spain ✓": "⭐⭐ İspanya ✓",
+  "Never": "Hiçbir zaman",
+  "Delete “%1”?": "“%1” silinsin mi?",
+  "Delete profile \"%1\"?": "“%1” profili silinsin mi?",
+  "No browser profiles found.": "Tarayıcı profili bulunamadı.",
+  "No cloud phones found.": "Bulut telefon bulunamadı.",
+  "Automation copies ready to add: %1": "Eklenebilecek otomasyon kopyaları: %1",
   "Built-in agent or your own CLI": "Yerleşik ajan veya kendi CLI aracınız",
   "Use the built-in agent or connect your own CLI.": "Yerleşik ajanı kullanın veya kendi CLI aracınızı bağlayın.",
   "Change country or proxy, or add your own proxies.": "Ülkeyi veya proxy’yi değiştirin ya da kendi proxy’lerinizi ekleyin.",

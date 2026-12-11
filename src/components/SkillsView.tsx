@@ -425,7 +425,7 @@ export function SkillsView({ onOpenAgentSettings }: { onOpenAgentSettings: () =>
       {deleteRequest && (
         <div className="modal-overlay" onMouseDown={() => { if (!deleting) setDeleteRequest(undefined); }}>
           <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-skill-title" onMouseDown={(event) => event.stopPropagation()}>
-            <strong id="delete-skill-title">{translate("Delete “")}{deleteRequest.title}”?</strong>
+            <strong id="delete-skill-title">{translate("Delete “%1”?", deleteRequest.title)}</strong>
             <p>{translate("This removes your saved instructions. This action cannot be undone.")}</p>
             {deleteError && <div role="alert"><UserFacingError message={deleteError} surface="skill_delete" /></div>}
             <div className="modal-actions">

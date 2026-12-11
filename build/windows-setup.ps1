@@ -1,0 +1,226 @@
+﻿param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$AppFile,
+      [Parameter(Mandatory)][string]$AppFolder, [Parameter(Mandatory)][string]$RegistryKey,
+      [ValidateSet('new','user','machine')][string]$InstallScope='new', [string]$ExistingDirectory)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, System.Windows.Forms
+$window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-setup.xaml')))
+$ui = @{}
+foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','clawbrowser','camoufox','dasbrowser','Consent','Location','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
+    $ui[$name] = $window.FindName($name)
+}
+$logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
+$shape = [Windows.Media.Geometry]::Parse($logo.SelectSingleNode("//*[local-name()='path']").GetAttribute('d'))
+$ui.Mark.Data = $ui.Watermark.Data = $shape
+$ru = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE -eq 'ru' } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'ru' }
+$phase = 'options'
+$installed = $false
+$exitCode = 1
+$jobs = @('clawbrowser','camoufox','dasbrowser')
+$names = @{clawbrowser='Clawbrowser'; camoufox='Camoufox'; dasbrowser='DasBrowser'}
+$retryIds = @()
+$registry = 'HKCU:\' + $RegistryKey
+$location = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Programs\' + $AppFolder)
+$pending = Get-ItemProperty -LiteralPath $registry -ErrorAction SilentlyContinue
+if ($InstallScope -ne 'new') {
+    $location = $ExistingDirectory
+    $ui.AllUsers.IsChecked = $InstallScope -eq 'machine'
+    $ui.Consent.IsChecked = $null
+    if ($null -ne $pending.SetupRuntimes) {
+        foreach ($job in $jobs) { $ui[$job].IsChecked = $job -in ($pending.SetupRuntimes -split ',') }
+    }
+} elseif ($pending.SetupPending -and $pending.SetupDirectory) { $location = $pending.SetupDirectory }
+$id = [guid]::NewGuid().ToString('N')
+$session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
+$env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
+$utf8 = New-Object Text.UTF8Encoding($false)
+function L([string]$english, [string]$russian) { if ($script:ru) { $russian } else { $english } }
+function Set-SetupHint($owner, [string]$text, [switch]$Below) {
+    $hint = New-Object Windows.Controls.ToolTip
+    $hint.Style = $window.FindResource('SetupHint')
+    $hint.Content = $text
+    $hint.Placement = if ($Below) { 'Bottom' } else { 'Top' }
+    $hint.PlacementTarget = $owner
+    [Windows.Controls.ToolTipService]::SetInitialShowDelay($owner, 180)
+    [Windows.Automation.AutomationProperties]::SetHelpText($owner, $text)
+    $owner.ToolTip = $hint
+}
+function Show-Options {
+    $script:phase = 'options'
+    $ui.Heading.Text = L 'Install Nextbrowser' 'Установка Nextbrowser'
+    $ui.ChooseLabel.Text = L 'Choose your browsers' 'Какие браузеры установить?'
+    Set-SetupHint $ui.clawbrowser (L 'The default Chromium browser for Nextbrowser profiles. Included in this installer.' 'Основной браузер для профилей Nextbrowser. Уже включён в установщик.')
+    Set-SetupHint $ui.camoufox (L 'A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately.' 'Браузер на базе Firefox для профилей, которым нужен движок Gecko. Скачивается отдельно.')
+    Set-SetupHint $ui.dasbrowser (L 'An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.' 'Альтернативный браузер на базе Chromium для профилей Nextbrowser. Скачивается отдельно.')
+    $ui.Consent.Content = L 'Allow diagnostic reports' 'Разрешить передачу отладочной информации?'
+    $consentHint = if ($null -eq $ui.Consent.IsChecked) { L 'Keep your current diagnostics setting or choose a new one.' 'Сохранить текущую настройку отчётов. Нажмите, чтобы изменить выбор.' }
+        else { L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.' }
+    Set-SetupHint $ui.Consent $consentHint
+    $ui.AllUsers.Content = L 'Install for all Windows users' 'Установить для всех пользователей Windows'
+    $ui.Location.Content = (L 'Install folder' 'Папка установки') + '  ·  ' + $script:location
+    $ui.Language.Content = L 'Русский' 'English'
+    Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
+    Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
+    [Windows.Automation.AutomationProperties]::SetName($ui.MinimizeButton, $ui.MinimizeButton.ToolTip.Content)
+    [Windows.Automation.AutomationProperties]::SetName($ui.CloseButton, $ui.CloseButton.ToolTip.Content)
+    $ui.Primary.Content = L 'Install' 'Установить'
+    $ui.Primary.IsEnabled = $true
+    $ui.Language.Visibility = 'Visible'
+    $ui.Secondary.Visibility = $ui.Results.Visibility = 'Collapsed'
+    $ui.Options.Visibility = 'Visible'
+    $ui.Location.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed -and $InstallScope -eq 'new'
+    $ui.Progress.IsIndeterminate = $false
+    $ui.Progress.Value = 0
+    $ui.Status.Text = ''
+}
+function Show-Work([string]$heading, [string]$detail) {
+    $ui.Options.Visibility = $ui.Language.Visibility = $ui.Secondary.Visibility = 'Collapsed'
+    $ui.Results.Visibility = 'Visible'
+    $ui.Primary.IsEnabled = $false
+    $ui.Heading.Text = $heading
+    $ui.Description.Text = $detail
+}
+function Show-Checks($checks) {
+    $ui.Checks.Children.Clear()
+    foreach ($check in $checks) {
+        $line = New-Object Windows.Controls.TextBlock
+        $line.TextWrapping = 'Wrap'
+        $line.Margin = '0,4,0,4'
+        if ($check.ok) {
+            $line.Text = $names[$check.id] + '   ·   ' + (L 'Test page opened' 'Тестовая страница открылась')
+            $line.Foreground = '#A5E5BE'
+        } else {
+            $reason = if ($check.phase -eq 'test') { L 'Could not open the test page' 'Не удалось открыть тестовую страницу' } else { L 'Installation failed' 'Не удалось установить' }
+            $line.Text = $names[$check.id] + '   ·   ' + $reason
+            Set-SetupHint $line $check.message
+            $line.Foreground = '#FFADA7'
+        }
+        [void]$ui.Checks.Children.Add($line)
+    }
+}
+function Show-Failure([string]$message) {
+    $timer.Stop()
+    $script:phase = 'failed'
+    $ui.CloseButton.IsEnabled = $true
+    Show-Work (L 'Setup needs attention' 'Не удалось завершить установку') $message
+    $ui.Progress.IsIndeterminate = $false
+    $ui.Primary.Content = L 'Retry' 'Повторить'
+    $ui.Primary.IsEnabled = $true
+    $ui.Secondary.Content = L 'Components' 'Компоненты'
+    $ui.Secondary.Visibility = 'Visible'
+    $ui.Status.Text = ''
+}
+function Start-Worker {
+    $chosen = @($jobs | Where-Object { $ui[$_].IsChecked })
+    $opts = @{runtimes=$chosen; diagnostics=$ui.Consent.IsChecked; retry=$script:retryIds}
+    [IO.File]::WriteAllText((Join-Path $session 'options.json'), ($opts | ConvertTo-Json -Compress), $utf8)
+    $statusFile = Join-Path $session 'status.json'
+    if ([IO.File]::Exists($statusFile)) { [IO.File]::Delete($statusFile) }
+    $script:phase = 'worker'
+    $script:child = Start-Process -FilePath (Join-Path $script:location $AppFile) -WorkingDirectory $script:location -ArgumentList ("--windows-setup=" + $id) -WindowStyle Hidden -PassThru
+}
+function Start-Setup {
+    try {
+        $ui.CloseButton.IsEnabled = $false
+        [void][IO.Directory]::CreateDirectory($session)
+        Show-Work (L 'Installing Nextbrowser' 'Установка Nextbrowser') (L 'Unpacking the application…' 'Распаковываем приложение…')
+        $ui.Checks.Children.Clear()
+        $ui.Progress.IsIndeterminate = $true
+        $ui.Status.Text = ''
+        if ($script:installed) { Start-Worker }
+        else {
+            $targetExe = Join-Path $script:location $AppFile
+            if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($AppFile)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }) {
+                throw (L 'Close Nextbrowser and retry.' 'Закройте Nextbrowser и повторите установку.')
+            }
+            if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
+            Set-ItemProperty -LiteralPath $registry -Name SetupPending -Value 1
+            Set-ItemProperty -LiteralPath $registry -Name SetupDirectory -Value $script:location
+            $script:phase = 'copy'
+            $scope = if ($ui.AllUsers.IsChecked) { '/allusers' } else { '/currentuser' }
+            # NSIS requires /D to be the last argument, with spaces unquoted.
+            $script:child = Start-Process -FilePath $Installer -ArgumentList ("/S $scope --setup-from-wizard /D=" + $script:location) -WindowStyle Hidden -PassThru
+        }
+        $timer.Start()
+    } catch { Show-Failure $_.Exception.Message }
+}
+$timer = New-Object Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(350)
+$timer.Add_Tick({
+    try {
+        if ($script:phase -eq 'copy') {
+            if (!$script:child.HasExited) { return }
+            if ($script:child.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $script:location $AppFile))) {
+                throw (L 'Application installation failed.' 'Не удалось установить приложение.')
+            }
+            $script:installed = $true
+            Start-Worker
+        }
+        $ended = $script:child.HasExited
+        $s = $null
+        $file = Join-Path $session 'status.json'
+        if ([IO.File]::Exists($file)) {
+            try { $s = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { if (!$ended) { return } }
+        }
+        if ($s.stage -eq 'install') {
+            $ui.Description.Text = (L 'Preparing ' 'Подготавливаем ') + $names[$s.id] + '…'
+            $ui.Status.Text = "$($s.index + 1) / $($s.count)"
+            $ui.Progress.IsIndeterminate = $null -eq $s.percent
+            if ($null -ne $s.percent) { $ui.Progress.Value = ($s.index * 100 + $s.percent) / $s.count }
+        } elseif ($s.stage -eq 'test') {
+            Show-Work (L 'Browser check' 'Проверка браузеров') ((L 'Opening a test page in ' 'Открываем тестовую страницу в ') + $names[$s.id] + '…')
+            Show-Checks $s.checks
+            $ui.Status.Text = ''
+            $ui.Progress.IsIndeterminate = $true
+        }
+        if (!$ended) { return }
+        $timer.Stop()
+        Show-Checks $s.checks
+        if ($s.stage -ne 'done' -or $script:child.ExitCode -ne 0) {
+            $script:retryIds = @($s.checks | Where-Object { $_ -and !$_.ok } | ForEach-Object { $_.id })
+            $message = if ($s.message) { $s.message } elseif (!$s) { L 'Close Nextbrowser and retry.' 'Закройте Nextbrowser и повторите установку.' } else { L 'Review the results below.' 'Проверьте результат ниже.' }
+            Show-Failure $message
+            return
+        }
+        if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
+        Remove-ItemProperty -LiteralPath $registry -Name SetupPending,SetupDirectory -ErrorAction SilentlyContinue
+        Set-ItemProperty -LiteralPath $registry -Name SetupRuntimes -Value (($jobs | Where-Object { $ui[$_].IsChecked }) -join ',')
+        $script:phase = 'done'
+        $ui.CloseButton.IsEnabled = $true
+        $script:exitCode = 0
+        Show-Work (L 'Nextbrowser is ready' 'Nextbrowser готов') (L 'Sign in or create an account to get started.' 'Войдите или создайте аккаунт, чтобы начать работу.')
+        $ui.Progress.IsIndeterminate = $false
+        $ui.Progress.Value = 100
+        $ui.Status.Text = ''
+        $ui.Primary.Content = L 'Sign in or register' 'Войти или зарегистрироваться'
+        $ui.Primary.IsEnabled = $true
+        $ui.Secondary.Content = L 'Later' 'Позже'
+        $ui.Secondary.Visibility = 'Visible'
+    } catch { Show-Failure $_.Exception.Message }
+})
+$ui.Primary.Add_Click({
+    if ($script:phase -eq 'done') {
+        Start-Process -FilePath (Join-Path $script:location $AppFile) -WorkingDirectory $script:location -ArgumentList '--setup-account'
+        $window.Close()
+    } else { Start-Setup }
+})
+$ui.Secondary.Add_Click({ if ($script:phase -eq 'done') { $window.Close() } else { Show-Options } })
+$ui.Language.Add_Click({ $script:ru = !$script:ru; Show-Options })
+$ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
+$ui.CloseButton.Add_Click({ $window.Close() })
+$ui.Location.Add_Click({
+    $picker = New-Object Windows.Forms.FolderBrowserDialog
+    try {
+        $picker.Description = L 'Choose the parent folder for Nextbrowser' 'Выберите папку, в которой будет создана папка Nextbrowser'
+        if ($picker.ShowDialog() -eq 'OK') { $script:location = Join-Path $picker.SelectedPath $AppFolder; Show-Options }
+    } finally { $picker.Dispose() }
+})
+$ui.AllUsers.Add_Click({
+    $root = if ($ui.AllUsers.IsChecked) { $env:ProgramW6432 } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs' }
+    $script:location = Join-Path $root $AppFolder
+    Show-Options
+})
+$window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker') { $e.Cancel = $true } })
+Show-Options
+[void]$window.ShowDialog()
+if ([IO.Directory]::Exists($session)) { [IO.Directory]::Delete($session, $true) }
+exit $script:exitCode
