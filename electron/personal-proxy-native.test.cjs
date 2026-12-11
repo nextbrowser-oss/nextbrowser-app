@@ -29,8 +29,7 @@ test("authenticated SOCKS checkpoints survive restarts and only reach the launch
   }));
   const args = ["--profile", "p", "--runtime", "clawbrowser", "start"];
   const meter = await prepareProxyMeter({ args, profileRoot: root, accountForLaunch: async () => account, nativeProxyMeters: reader });
-  assert.deepEqual(meter.args.slice(0, -1), [...args, "--"]);
-  const token = meter.args.at(-1).split("=")[1];
+  const token = meter.token;
   const stream = randomUUID();
   const day = Math.floor(Date.now() / 86_400_000);
   const bucket = path.join(root, "nb-proxy-count-" + token, [stream, owner.pid, day, "counts"].join("."));

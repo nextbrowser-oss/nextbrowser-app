@@ -111,16 +111,20 @@ for (const scheme of ["http", "socks5"]) test("Chromium byte counts match the pe
   await fs.mkdir(path.join(dir,"profiles"));
   await fs.writeFile(path.join(dir,"profiles","test.json"), JSON.stringify({ name: "test", proxy_mode: "manual",
     manual_proxy: { scheme, host: "127.0.0.1", port: proxyPort } }));
-  let latest, streamSize = 0, ended = false;
+  let latest, pipe, streamSize = 0, ended = false;
   meter = await prepareProxyMeter({ args: ["start","--profile","test"], profileRoot: dir,
-    openPipe: (read, end) => openMeterPipe(chunk => { streamSize += chunk.length; read(chunk); }, () => { ended = true; end(); }),
+    openPipe: async (read, end) => {
+      pipe = await openMeterPipe(chunk => { streamSize += chunk.length; read(chunk); }, () => { ended = true; end(); });
+      return pipe;
+    },
     accountForLaunch: async () => ({ apiKey:"fixture" }), writeTotals: async (_a, sample) => { latest = sample; return true; } });
   assert.ok(meter);
+  assert.equal(meter.token, pipe.token);
   const profile = path.join(dir,"browser");
   child = spawn(executable, ["--headless=new","--disable-background-networking","--disable-sync","--disable-default-apps",
     "--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,
     "--proxy-pac-url=http://127.0.0.1:"+directPort+"/fixture.pac",
-    meter.args.at(-1),"about:blank"], { stdio: "ignore", windowsHide: true });
+    "--log-net-log="+pipe.endpoint,"about:blank"], { stdio: "ignore", windowsHide: true });
   const exited = once(child,"exit");
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   async function until(read) {

@@ -100,7 +100,7 @@ function createNativeProxyMeters(outbox, temp = os.tmpdir()) {
     }
   }
 
-  async function prepare(args, account) {
+  async function prepare(account) {
     const token = randomUUID();
     const dir = path.join(temp, "nb-proxy-count-" + token);
     const launches = outbox.nativeLaunches(account);
@@ -109,8 +109,7 @@ function createNativeProxyMeters(outbox, temp = os.tmpdir()) {
     try { await fs.writeFile(path.join(launches, token), "", { flag: "wx", mode: 0o600 }); }
     catch (error) { await fs.rmdir(dir); throw error; }
     const watcher = watch(account, token);
-    return { args: [...args, ...(args.includes("--") ? [] : ["--"]), "--personal-proxy-counter=" + token],
-      close: watcher.close };
+    return { token, close: watcher.close };
   }
   return { prepare, resume };
 }

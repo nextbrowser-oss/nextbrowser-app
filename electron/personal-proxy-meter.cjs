@@ -14,6 +14,7 @@ const { createSocketCounter } = require("./personal-proxy-bytes.cjs");
 // Chromium writes its diagnostic stream to a private pipe; only aggregate
 // counters leave this reader. Never pass a regular file to --log-net-log.
 async function openMeterPipe(onData, onEnd) {
+  const token = crypto.randomUUID();
   let close, endpoint;
   let timer;
   let accepted = false;
@@ -27,7 +28,7 @@ async function openMeterPipe(onData, onEnd) {
     socket.once("close", () => { close(); onEnd(); });
   };
   if (process.platform === "win32") {
-    endpoint = "\\\\.\\pipe\\nb-proxy-" + crypto.randomUUID();
+    endpoint = "\\\\.\\pipe\\nb-proxy-" + token;
     let reader;
     const server = net.createServer(socket => {
       if (reader) { socket.destroy(); return; }
@@ -39,7 +40,8 @@ async function openMeterPipe(onData, onEnd) {
     close = () => { clearTimeout(timer); if (server.listening) server.close(); reader?.destroy(); };
     server.unref();
   } else {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "nb-proxy-"));
+    const dir = path.join(os.tmpdir(), "nb-proxy-" + token);
+    await fsp.mkdir(dir, { mode: 0o700 });
     endpoint = path.join(dir, "counter");
     let child;
     close = () => {
@@ -61,7 +63,7 @@ async function openMeterPipe(onData, onEnd) {
   }
   timer = setTimeout(close, 120_000);
   timer.unref();
-  return { endpoint, close };
+  return { token, endpoint, close };
 }
 
 function profileNameForMeter(args) {
@@ -84,7 +86,7 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
   if (!account.apiKey) return;
   if (scheme === "socks5" && proxy.username) {
     // The persisted profile holds the username. nextctl manages the password.
-    return nativeProxyMeters?.prepare(args, account);
+    return nativeProxyMeters?.prepare(account);
   }
   const host = proxy.host.replace(/^\[(.*)\]$/, "$1");
   const addresses = new Set(net.isIP(host) ? [host] : []);
@@ -116,7 +118,7 @@ async function prepareProxyMeter({ args, profileRoot, accountForLaunch, writeTot
     counter(chunk);
     if (!interval) { interval = setInterval(flush, 30_000); interval.unref(); }
   }, () => { clearInterval(interval); flush(); });
-  return { args: [...args, ...(args.includes("--") ? [] : ["--"]), "--log-net-log=" + pipe.endpoint], close: pipe.close };
+  return { token: pipe.token, close: pipe.close };
 }
 module.exports = { prepareProxyMeter, openMeterPipe, profileNameForMeter };
 
