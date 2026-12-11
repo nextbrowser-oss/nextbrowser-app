@@ -1515,8 +1515,6 @@
   "Send %1 data": "Senden %1 Daten",
   "Send error reports": "Fehlerberichte senden",
   "Send feedback": "Feedback zu senden",
-  "Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)": "Feedback ( ⁇ F auf macOS, Ctrl+Shift+F auf Windows/Linux)",
-  "Send feedback. Shortcut: Command or Control, Shift, F": "Schnitt: Befehl oder Steuerung, Shift, F",
   "Send message to the selected agent": "Senden Sie eine Nachricht an den ausgewählten Agent",
   "Send or remove attached files before using a chat command.": "Senden oder entfernen Sie die zugehörigen Dateien, bevor Sie eine chat-Command verwenden.",
   "Send the last user message again": "Senden Sie die letzte Benutzernachricht erneut",

@@ -1515,8 +1515,6 @@
   "Send %1 data": "发送 %1 数据",
   "Send error reports": "错误报告",
   "Send feedback": "发送 feedback",
-  "Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)": "发送反馈( ⁇ F在 macOS 上, Ctrl+Shift+F在 Windows/Linux 上)",
-  "Send feedback. Shortcut: Command or Control, Shift, F": "发送反馈. 短片:命令或控制, Shift, F",
   "Send message to the selected agent": "向所选代理发送信息",
   "Send or remove attached files before using a chat command.": "发送或删除附件文件之前使用聊天命令。",
   "Send the last user message again": "再次发送最后的用户消息",

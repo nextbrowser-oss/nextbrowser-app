@@ -1515,8 +1515,6 @@
   "Send %1 data": "Посилання %1 даних",
   "Send error reports": "Повідомлення про помилку",
   "Send feedback": "Посилання на Feedback",
-  "Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)": "Надіслати відгуки ( ⁇ F на macOS, Ctrl+Shift+F на Windows/Linux)",
-  "Send feedback. Shortcut: Command or Control, Shift, F": "Надіслати відгуки. коротко: Командування або контроль, зміна, F",
   "Send message to the selected agent": "Надіслати повідомлення до обраного агента",
   "Send or remove attached files before using a chat command.": "Послати або видалити прикріплені файли перед використанням команди чату.",
   "Send the last user message again": "Повторно відправляти останнє повідомлення користувача",

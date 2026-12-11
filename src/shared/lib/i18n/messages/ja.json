@@ -1515,8 +1515,6 @@
   "Send %1 data": "データの割合 %1",
   "Send error reports": "エラー報告書を送信",
   "Send feedback": "フィードバックを送る",
-  "Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)": "フィードバックを送信する( ⁇ F macOS、Ctrl+Shift+F Windows/Linux)",
-  "Send feedback. Shortcut: Command or Control, Shift, F": "コマンドまたはコントロール、シフト、F",
   "Send message to the selected agent": "選ばれたエージェントにメッセージを送る",
   "Send or remove attached files before using a chat command.": "チャットコマンドを使用する前に付属ファイルを送信または削除します。",
   "Send the last user message again": "最後のユーザーメッセージを再度送信",

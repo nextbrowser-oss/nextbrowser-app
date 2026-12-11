@@ -327,21 +327,6 @@ function SettingsButton({ onClick, hasUpdate }: { onClick: () => void; hasUpdate
   );
 }
 
-function FeedbackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Tooltip side="bottom" content={translate("Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)")}><button
-      className="titlebar-feedback"
-      type="button"
-      aria-haspopup="dialog"
-      onClick={onClick}
-      aria-label={translate("Send feedback. Shortcut: Command or Control, Shift, F")}
-    >
-      <Icon name="bubble.left.and.bubble.right.fill" size={17} />
-      <span>{translate("Feedback")}</span>
-    </button></Tooltip>
-  );
-}
-
 function GlobalErrorNotice({ error, onClose }: { error: { reference: string; detail: string }; onClose: () => void }) {
   return (
     <div className="global-error-notice" role="alert">
@@ -1665,7 +1650,6 @@ export function App() {
   const titlebarActions = <>
     {permission && (tab !== 'chat' || selectedConversation !== permission.conversationId || settingsOpen || utilityDialog || feedbackOpen) &&
       <TitlebarActions placement="workspace"><Button onClick={() => openPermissionChat(permission.conversationId)}>{translate("Review agent request")}</Button></TitlebarActions>}
-    {feedbackAvailable && <TitlebarActions placement="workspace"><FeedbackButton onClick={() => setFeedbackOpen(true)} /></TitlebarActions>}
     <TitlebarActions>
       <CommunityControls />
       <ThemeToggle theme={theme} onToggle={() => setThemePreference(theme === "dark" ? "light" : "dark")} />

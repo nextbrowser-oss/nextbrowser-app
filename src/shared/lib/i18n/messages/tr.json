@@ -1515,8 +1515,6 @@
   "Send %1 data": "%1 veri gönderme",
   "Send error reports": "Hatayı bildirenler",
   "Send feedback": "Feedback gönder",
-  "Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)": "Yorum gönder ( macOS'ta F, Windows/Linux'ta Ctrl+Shift+F)",
-  "Send feedback. Shortcut: Command or Control, Shift, F": "İletişim: Komut veya Kontrol, Shift, F",
   "Send message to the selected agent": "Seçilen ajanı gönderin",
   "Send or remove attached files before using a chat command.": "Bir sohbet komutu kullanmadan önce eklenen dosyaları gönderin veya kaldırın.",
   "Send the last user message again": "Son kullanıcı mesajını tekrar gönderin",

@@ -623,6 +623,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                 />
                 <div className="composer-actions">
                   <PanelWidgets surface="chat.panel" editing={editingGrid} controls={[
+                    { key: 'faq', name: 'FAQ', content: <FaqSuggestionsToggle open={faqThread.suggestionsOpen} onToggle={faqThread.toggleSuggestions} /> },
                     { key: 'attach', name: 'Attach', content: (
                         <IconButton
                           label={translate("Attach local files to the next message")}
@@ -697,7 +698,6 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                           disabled={running || remoteOnly || !!s.runtime[BUILTIN_AGENT_ID]?.runningReplyId}
                           onActivate={activateApiAgent} onRefresh={s.refreshBuiltinAgent} />
                     ) },
-                    { key: 'faq', name: 'FAQ', content: <FaqSuggestionsToggle open={faqThread.suggestionsOpen} onToggle={faqThread.toggleSuggestions} /> },
                     ...(builtinAgent && !remoteOnly && s.activeWorkspaceId ? [{
                       key: 'permissions', name: 'Permissions',
                       content: <ComposerPermissionMode key={s.activeWorkspaceId} workspaceId={s.activeWorkspaceId} />,
