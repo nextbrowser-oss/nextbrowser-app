@@ -81,6 +81,7 @@
     "appId": "com.nextbrowser.desktop",
     "productName": "NextBrowser",
     "asar": true,
+    "beforePack": "./scripts/prepare-windows-installer.cjs",
     "asarUnpack": [
       "electron/account-activity-worker.cjs",
       "electron/tab-mcp.cjs",
@@ -139,6 +140,10 @@
     },
     "win": {
       "extraResources": [
+        {
+          "from": "electron/windows-browser-payload.ps1",
+          "to": "windows-browser-payload.ps1"
+        },
         {
           "from": "build/live-window-helper.exe",
           "to": "live-window-helper.exe"

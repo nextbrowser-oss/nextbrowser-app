@@ -237,6 +237,7 @@ function createClientErrorReporter({
   fetchImpl = (...args) => fetch(...args),
   homeDir,
   platform = process.platform,
+  initiallyEnabled = true,
   now = () => Date.now(),
   random = Math.random,
   // Pending reports must never keep a process alive on their own. The quit
@@ -266,7 +267,7 @@ function createClientErrorReporter({
 
   let state = readJSON(statePath);
   if (!state || typeof state !== "object" || typeof state.install_id !== "string" || !/^[0-9a-f-]{36}$/i.test(state.install_id)) {
-    state = { install_id: randomUUID(), enabled: state?.enabled !== false };
+    state = { install_id: randomUUID(), enabled: state?.enabled ?? initiallyEnabled };
   }
   let userEnabled = state.enabled !== false;
   let queue = [];
