@@ -49,14 +49,14 @@ if ($InstallScope -ne 'new') {
 }
 $profileDirectory = if ($env:NEXTBROWSER_DEV_DATA_ROOT) { Join-Path $env:NEXTBROWSER_DEV_DATA_ROOT 'app' } else { Join-Path $env:APPDATA $AppFolder }
 $consentState = Join-Path $profileDirectory 'client-errors/state.json'
-$ui.Consent.IsChecked = $InstallScope -eq 'new'
+$savedConsent = $null
 if ([IO.File]::Exists($consentState)) {
     try {
         $saved = [IO.File]::ReadAllText($consentState) | ConvertFrom-Json
-        if ($saved.enabled -is [bool]) { $ui.Consent.IsChecked = $saved.enabled }
+        if ($saved.enabled -is [bool]) { $savedConsent = $saved.enabled }
     } catch { } # A corrupt preferences file has no usable choice.
 }
-$initialConsent = $ui.Consent.IsChecked
+$ui.Consent.IsChecked = $savedConsent -ne $false
 $id = [guid]::NewGuid().ToString('N')
 $session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
 $env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
@@ -211,7 +211,7 @@ function Show-Failure([string]$message) {
 function Start-Worker {
     $chosen = @(Get-SelectedBrowsers)
     $consent = $ui.Consent.IsChecked
-    if ($InstallScope -ne 'new' -and $consent -eq $initialConsent) { $consent = $null }
+    if ($null -ne $savedConsent -and $consent -eq $savedConsent) { $consent = $null }
     $opts = @{runtimes=$chosen; diagnostics=$consent; retry=$script:retryIds; connectAccount=[bool]$script:setupAccountKey}
     [IO.File]::WriteAllText((Join-Path $session 'options.json'), ($opts | ConvertTo-Json -Compress), $utf8)
     $statusFile = Join-Path $session 'status.json'
