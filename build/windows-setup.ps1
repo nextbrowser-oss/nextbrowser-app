@@ -9,18 +9,21 @@ foreach ($name in 'Watermark','Mark','Help','EmailSupport','EmailSupportLabel','
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
-foreach ($name in 'Survey','SurveyQuestion','SurveyHint','SurveyAnswer') { $ui[$name] = $window.FindName($name) }
+foreach ($name in 'Survey','SurveyChoices','SurveyAnswer','OtherField','OtherHint') { $ui[$name] = $window.FindName($name) }
 $shape = [Windows.Media.Geometry]::Parse($logo.SelectSingleNode("//*[local-name()='path']").GetAttribute('d'))
 $ui.Mark.Data = $ui.Watermark.Data = $shape
-# Clip the blurred wallpaper to the card after WPF measures its localized contents.
+# Reuse the blurred wallpaper under the visible glass surface.
 $driveCard = $window.FindName('DriveCard')
-$driveGlass = $window.FindName('DriveGlass')
-$driveGlass.Clip = [Windows.Media.RectangleGeometry]::new([Windows.Rect]::Empty, $driveCard.CornerRadius.TopLeft, $driveCard.CornerRadius.TopLeft)
-$driveCard.Add_LayoutUpdated({
-    if ($ui.Options.Visibility -ne 'Visible' -or $driveCard.ActualWidth -le 0) { return }
-    $origin = $driveCard.TranslatePoint([Windows.Point]::new(0, 0), $driveGlass)
-    $bounds = [Windows.Rect]::new($origin, $driveCard.RenderSize)
-    if ($driveGlass.Clip.Rect -ne $bounds) { $driveGlass.Clip.Rect = $bounds }
+$glass = $window.FindName('BackdropGlass')
+$glass.Clip = [Windows.Media.RectangleGeometry]::new([Windows.Rect]::Empty, 10, 10)
+$window.Add_LayoutUpdated({
+    $surface = if ($driveCard.IsVisible) { $driveCard } elseif ($ui.OtherField.IsVisible) { $ui.OtherField }
+    $bounds = [Windows.Rect]::Empty
+    if ($surface -and $surface.ActualWidth -gt 0) {
+        $origin = $surface.TranslatePoint([Windows.Point]::new(0, 0), $glass)
+        $bounds = [Windows.Rect]::new($origin, $surface.RenderSize)
+    }
+    if ($glass.Clip.Rect -ne $bounds) { $glass.Clip.Rect = $bounds }
 })
 $namesFile = Join-Path $PSScriptRoot 'language-names.json'
 if (![IO.File]::Exists($namesFile)) { $namesFile = Join-Path $PSScriptRoot '../src/shared/lib/i18n/language-names.json' }
@@ -299,39 +302,53 @@ function Start-Setup {
         $timer.Start()
     } catch { Show-Failure $_.Exception.Message }
 }
-function Set-FinishLabels {
-    if ($ui.SurveyAnswer.Text.Trim()) {
-        $ui.Primary.Content = L 'Save and open Nextbrowser'
-        $ui.Secondary.Content = L 'Save and close'
-    } else {
-        $ui.Primary.Content = L 'Open Nextbrowser'
-        $ui.Secondary.Content = L 'Later'
+function Get-SurveyAnswer {
+    foreach ($choice in $ui.SurveyChoices.Children) {
+        if (!$choice.IsChecked) { continue }
+        if ($choice.Tag -ne 'Other') { return $choice.Tag }
+        $detail = $ui.SurveyAnswer.Text.Trim()
+        if ($detail -and $detail -notmatch '\p{Cc}') { return "Other: $detail" }
     }
 }
 function Show-InstallerSurvey {
-    $ui.SurveyQuestion.Text = L 'How did you hear about us?'
-    $ui.SurveyHint.Text = L 'Optional. For example, a video, a search, or a friend.'
+    $script:phase = 'survey'
+    $ui.Heading.Text = L 'How did you hear about us?'
+    foreach ($choice in $ui.SurveyChoices.Children) { $choice.Content = L $choice.Tag }
+    $ui.OtherHint.Text = L 'Enter your source'
+    [Windows.Automation.AutomationProperties]::SetName($ui.SurveyAnswer, $ui.OtherHint.Text)
+    $ui.Results.Visibility = $ui.Options.Visibility = $ui.Secondary.Visibility = $ui.Progress.Visibility = 'Collapsed'
     $ui.Survey.Visibility = 'Visible'
-    Set-FinishLabels
+    $ui.Primary.Content = L 'Continue'
+    $ui.CloseButton.IsEnabled = $true
+    $ui.Status.Text = ''
+    $ui.Primary.IsEnabled = [bool](Get-SurveyAnswer)
 }
-function Close-FinishedSetup([bool]$openApp) {
-    if ($openApp) {
-        $location = $folders[$scope]
-        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location
-    }
-    $window.Close()
+function Show-SetupComplete {
+    $script:phase = 'done'
+    $script:exitCode = 0
+    $script:setupAccountKey = $null
+    $ui.Survey.Visibility = 'Collapsed'
+    Show-Work (L 'Nextbrowser is ready') (L 'Installation and browser checks are complete.')
+    $ui.Progress.IsIndeterminate = $false
+    $ui.Progress.Value = 100
+    $ui.Progress.Visibility = 'Visible'
+    $ui.Primary.Content = L 'Open Nextbrowser'
+    $ui.Secondary.Content = L 'Later'
+    $ui.Secondary.Visibility = 'Visible'
+    $ui.Primary.IsEnabled = $ui.CloseButton.IsEnabled = $true
+    $ui.Status.Text = ''
 }
 function Show-SurveyRetry {
-    $script:phase = 'done'
-    $ui.SurveyAnswer.IsEnabled = $ui.Primary.IsEnabled = $ui.Secondary.IsEnabled = $ui.CloseButton.IsEnabled = $true
-    $ui.Status.Text = L 'Could not save your answer. Retry or clear the field to continue.'
+    $script:phase = 'survey'
+    $ui.Survey.IsEnabled = $ui.Primary.IsEnabled = $ui.CloseButton.IsEnabled = $true
+    $ui.Status.Text = L 'Could not save your answer. Please try again.'
 }
-function Finish-Setup([bool]$openApp) {
-    $answer = $ui.SurveyAnswer.Text.Trim()
-    if (!$answer) { Close-FinishedSetup $openApp; return }
-    $script:surveyOpenApp = $openApp
+function Submit-InstallerSurvey {
+    if ($script:phase -ne 'survey') { return }
+    $answer = Get-SurveyAnswer
+    if (!$answer) { return }
     $script:phase = 'survey-saving'
-    $ui.SurveyAnswer.IsEnabled = $ui.Primary.IsEnabled = $ui.Secondary.IsEnabled = $ui.CloseButton.IsEnabled = $false
+    $ui.Survey.IsEnabled = $ui.Primary.IsEnabled = $ui.CloseButton.IsEnabled = $false
     $ui.Status.Text = L 'Saving your answer…'
     $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Put, "$accountApi/v1/installer-survey")
     try {
@@ -359,10 +376,19 @@ function Complete-SurveyRequest {
         $script:surveyMessage.Dispose()
         $script:surveyTask = $script:surveyMessage = $null
     }
-    $script:phase = 'done'
-    Close-FinishedSetup $script:surveyOpenApp
+    Show-SetupComplete
 }
-$ui.SurveyAnswer.Add_TextChanged({ if ($script:phase -eq 'done') { $ui.Status.Text = ''; Set-FinishLabels } })
+foreach ($choice in $ui.SurveyChoices.Children) {
+    $choice.Add_Checked({
+        param($sender, $event)
+        $ui.OtherField.Visibility = if ($sender.Tag -eq 'Other') { 'Visible' } else { 'Collapsed' }
+        $ui.Status.Text = ''
+        $ui.Primary.IsEnabled = [bool](Get-SurveyAnswer)
+    })
+}
+$ui.SurveyAnswer.Add_TextChanged({
+    if ($script:phase -eq 'survey') { $ui.Status.Text = ''; $ui.Primary.IsEnabled = [bool](Get-SurveyAnswer) }
+})
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(350)
 $timer.Add_Tick({
@@ -405,26 +431,20 @@ $timer.Add_Tick({
         if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
         Remove-ItemProperty -LiteralPath $registry -Name SetupPending,SetupDirectory,SetupScope -ErrorAction SilentlyContinue
         Set-ItemProperty -LiteralPath $registry -Name SetupRuntimes -Value ((Get-SelectedBrowsers) -join ',')
-        $script:phase = 'done'
-        $ui.CloseButton.IsEnabled = $true
-        $script:exitCode = 0
-        Show-Work (L 'Nextbrowser is ready') (L 'Installation and browser checks are complete.')
-        $ui.Progress.IsIndeterminate = $false
-        $ui.Progress.Value = 100
-        $ui.Status.Text = ''
         Show-InstallerSurvey
-        $ui.Primary.IsEnabled = $true
-        $ui.Secondary.Visibility = 'Visible'
     } catch { Show-Failure $_.Exception.Message }
 })
 $ui.Primary.Add_Click({
     if ($script:phase -eq 'account') { Start-AccountSignIn }
+    elseif ($script:phase -eq 'survey') { Submit-InstallerSurvey }
     elseif ($script:phase -eq 'done') {
-        Finish-Setup $true
-    } else { Start-Setup }
+        $location = $folders[$scope]
+        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location
+        $window.Close()
+    } elseif ($script:phase -in 'options','failed') { Start-Setup }
 })
 $ui.Secondary.Add_Click({
-    if ($script:phase -eq 'done') { Finish-Setup $false }
+    if ($script:phase -eq 'done') { $window.Close() }
     elseif ($script:phase -eq 'failed') { Show-Options }
 })
 foreach ($language in $languageNames.PSObject.Properties) {
