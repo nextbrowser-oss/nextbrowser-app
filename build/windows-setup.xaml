@@ -6,24 +6,63 @@
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style x:Key="SurveyChoice" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#ECECF1"/><Setter Property="FontSize" Value="16"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Border x:Name="Row" Background="Transparent" CornerRadius="7" Padding="8,8,14,8">
+          <StackPanel Orientation="Horizontal">
+            <Grid Width="18" Height="18" VerticalAlignment="Center">
+              <Ellipse x:Name="Ring" Fill="#242429" Stroke="#85858E" StrokeThickness="1.5"/>
+              <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#A5E5BE" Visibility="Hidden"/>
+            </Grid>
+            <ContentPresenter Margin="11,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#602F2F36"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#A5E5BE"/><Setter TargetName="Dot" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="#484852"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="DriveTab" TargetType="ListBoxItem">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#C2C2CA"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="Chip" CornerRadius="6" BorderBrush="#414148" BorderThickness="1" Background="#222226" Padding="10,4">
+          <StackPanel Orientation="Horizontal">
+            <Path Width="13" Height="11" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"
+                  Data="M 1,8 L 3,2 L 13,2 L 15,8 L 15,12 L 1,12 Z M 1,8 L 15,8 M 10,10 L 13,10"
+                  Stroke="{TemplateBinding Foreground}" StrokeThickness="1.3" StrokeLineJoin="Round"/>
+            <ContentPresenter/>
+          </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="#34343B"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Chip" Property="Background" Value="#E7E7EA"/>
+            <Setter TargetName="Chip" Property="BorderBrush" Value="#E7E7EA"/><Setter Property="Foreground" Value="#111115"/></Trigger>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="#95CBFF"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="#EEEEF1"/><Setter Property="FontSize" Value="15"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="8,2"/>
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,4"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Border x:Name="Box" Width="16" Height="16" BorderThickness="1" CornerRadius="4"
+          <Border x:Name="Box" Width="18" Height="18" BorderThickness="1" CornerRadius="4"
                   BorderBrush="#797980" Background="#161618" VerticalAlignment="Center">
-            <Path x:Name="Tick" Data="M 3,7 L 6,10 L 12,4" Stroke="#121214" StrokeThickness="1.8"
-                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+            <Path x:Name="Tick" Width="12" Height="9" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Data="M 1,5 L 4.5,8.5 L 12,1" Stroke="#12261C" StrokeThickness="2.2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
           </Border>
           <ContentPresenter Margin="9,2,0,2" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         </StackPanel>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#F0F0F2"/>
-            <Setter TargetName="Box" Property="BorderBrush" Value="#F0F0F2"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-          <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Tick" Property="Data" Value="M 3,7 L 11,7"/>
-            <Setter TargetName="Tick" Property="Stroke" Value="#E8E8EA"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#A5E5BE"/>
+            <Setter TargetName="Box" Property="BorderBrush" Value="#A5E5BE"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="White"/></Trigger>
           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#95CBFF"/></Trigger>
         </ControlTemplate.Triggers>
@@ -89,27 +128,137 @@
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="SetupMenuItem" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="#F3F3F5"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+        <Border Name="Row" CornerRadius="5" Padding="9,6" Background="Transparent">
+          <Grid MinWidth="110">
+            <ContentPresenter ContentSource="Header" Margin="0,0,22,0"/>
+            <Path Name="Selected" Data="M 1,6 L 4,9 L 11,2" Stroke="#A5E5BE" StrokeThickness="1.7"
+                  Width="13" Height="11" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden"/>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#35353B"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Selected" Property="Visibility" Value="Visible"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="SetupMenu" TargetType="ContextMenu">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Placement" Value="Bottom"/>
+      <Setter Property="VerticalOffset" Value="3"/>
+      <Setter Property="Background" Value="#1B1B1F"/>
+      <Setter Property="Foreground" Value="#F3F3F5"/>
+      <Setter Property="BorderBrush" Value="#404047"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="4"/>
+      <Setter Property="UseLayoutRounding" Value="True"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource SetupMenuItem}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="7">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="CloseControl" TargetType="Button" BasedOn="{StaticResource CaptionControl}">
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#A13540"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#842B34"/></Trigger>
       </Style.Triggers>
     </Style>
+    <DataTemplate x:Key="DiagnosticsConfirmation">
+      <Border Background="#1B1B1F" BorderBrush="#44444B" BorderThickness="1" CornerRadius="14" Padding="24"
+              TextElement.Foreground="#F4F4F6" KeyboardNavigation.TabNavigation="Cycle">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <Button DockPanel.Dock="Right" Style="{StaticResource CloseControl}" IsCancel="True"
+                    AutomationProperties.Name="{Binding CloseLabel}" ToolTip="{Binding CloseLabel}">
+              <Path Data="M 1,1 L 11,11 M 11,1 L 1,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"/>
+            </Button>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#D3D3D8" Margin="0,12,0,0"/>
+          <TextBlock TextWrapping="Wrap" Foreground="#D3D3D8" Margin="0,10,0,0">
+            <Run Text="{Binding Mission, Mode=OneWay}"/>
+            <InlineUIContainer BaselineAlignment="Center">
+              <Viewbox Width="20" Height="20" AutomationProperties.Name="🥺">
+                <Canvas Width="32" Height="32">
+                  <Ellipse Width="31" Height="31" Canvas.Left=".5" Canvas.Top=".5" Stroke="#E99B22" StrokeThickness=".8">
+                    <Ellipse.Fill>
+                      <RadialGradientBrush GradientOrigin=".38,.25" RadiusX=".72" RadiusY=".75">
+                        <GradientStop Color="#FFE988" Offset="0"/><GradientStop Color="#FFD04D" Offset=".64"/><GradientStop Color="#F6A52C" Offset="1"/>
+                      </RadialGradientBrush>
+                    </Ellipse.Fill>
+                  </Ellipse>
+                  <Path Data="M 5,10 Q 9,9.5 12,5.8 M 20,5.8 Q 23,9.5 27,10" Stroke="#955423" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                  <Path Data="M 4,17 A 5.5,6.2 0 1 0 15,17 A 5.5,6.2 0 1 0 4,17 Z M 17,17 A 5.5,6.2 0 1 0 28,17 A 5.5,6.2 0 1 0 17,17 Z" Fill="#FFF8EB"/>
+                  <Ellipse Canvas.Left="5.5" Canvas.Top="11" Width="9.5" Height="11" Fill="#382822"/>
+                  <Ellipse Canvas.Left="17" Canvas.Top="11" Width="9.5" Height="11" Fill="#382822"/>
+                  <Ellipse Canvas.Left="7" Canvas.Top="12.1" Width="4.2" Height="4.2" Fill="White"/>
+                  <Ellipse Canvas.Left="18.5" Canvas.Top="12.1" Width="4.2" Height="4.2" Fill="White"/>
+                  <Ellipse Canvas.Left="11.4" Canvas.Top="17.8" Width="2.2" Height="2.2" Fill="#FFF2D9"/>
+                  <Ellipse Canvas.Left="22.9" Canvas.Top="17.8" Width="2.2" Height="2.2" Fill="#FFF2D9"/>
+                  <Path Data="M 13.2,26 Q 16,23.8 18.8,26" Stroke="#844522" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Canvas>
+              </Viewbox>
+            </InlineUIContainer>
+          </TextBlock>
+          <Button Name="Confirm" Content="{Binding ConfirmLabel}" Style="{StaticResource {x:Type Button}}" Margin="0,22,0,0"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
   <Grid ClipToBounds="True">
-    <Path x:Name="Watermark" Width="370" Height="370" Stretch="Uniform" Fill="#303033"
-          HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-38,-26,0" IsHitTestVisible="False"/>
-    <Rectangle IsHitTestVisible="False"><Rectangle.Fill>
-      <LinearGradientBrush StartPoint="0,1" EndPoint="0,0"><GradientStop Color="#FF09090A" Offset="0"/>
-        <GradientStop Color="#CC09090A" Offset=".38"/><GradientStop Color="#0009090A" Offset="1"/></LinearGradientBrush>
-    </Rectangle.Fill></Rectangle>
+    <Grid x:Name="Wallpaper" Background="#09090A" ClipToBounds="True" IsHitTestVisible="False">
+      <Path x:Name="Watermark" Width="370" Height="370" Stretch="Uniform" Fill="#303033"
+            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-38,-26,0"/>
+      <Rectangle><Rectangle.Fill>
+        <LinearGradientBrush StartPoint="0,1" EndPoint="0,0"><GradientStop Color="#FF09090A" Offset="0"/>
+          <GradientStop Color="#CC09090A" Offset=".38"/><GradientStop Color="#0009090A" Offset="1"/></LinearGradientBrush>
+      </Rectangle.Fill></Rectangle>
+    </Grid>
+    <Grid x:Name="BackdropGlass" IsHitTestVisible="False">
+      <Rectangle>
+        <Rectangle.Fill><VisualBrush Visual="{Binding ElementName=Wallpaper}" Stretch="Fill"/></Rectangle.Fill>
+        <Rectangle.Effect><BlurEffect Radius="16" KernelType="Gaussian"/></Rectangle.Effect>
+      </Rectangle>
+    </Grid>
     <Grid Margin="0,0,0,24">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Height="54" Margin="34,0,12,0">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"><Path x:Name="Mark" Width="22" Height="22" Stretch="Uniform" Fill="White"/>
           <TextBlock Text="Nextbrowser" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/></StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0"/>
+          <Button Name="Help" Style="{StaticResource CaptionControl}" Margin="0,0,2,0">
+            <Button.ContextMenu>
+              <ContextMenu Style="{StaticResource SetupMenu}">
+                <MenuItem Name="EmailSupport" Tag="mailto:support@nextbrowser.com">
+                  <MenuItem.Header><StackPanel>
+                    <TextBlock Name="EmailSupportLabel" FontWeight="SemiBold"/>
+                    <TextBlock Name="EmailAddress" Foreground="#BDBDC4" Margin="0,2,0,0"/>
+                  </StackPanel></MenuItem.Header>
+                </MenuItem>
+                <MenuItem Name="DiscordSupport" Tag="https://discord.com/invite/gHXEvkGXnz">
+                  <MenuItem.Header><StackPanel>
+                    <TextBlock Text="Discord" FontWeight="SemiBold"/>
+                    <TextBlock Name="DiscordAddress" Foreground="#BDBDC4" Margin="0,2,0,0"/>
+                  </StackPanel></MenuItem.Header>
+                </MenuItem>
+              </ContextMenu>
+            </Button.ContextMenu>
+          </Button>
+          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0">
+            <Button.ContextMenu><ContextMenu Style="{StaticResource SetupMenu}"/></Button.ContextMenu>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Name="LanguageLabel" VerticalAlignment="Center"/>
+              <Path Data="M 1,2 L 5,6 L 9,2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                    StrokeThickness="1.4" Width="10" Height="8" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </StackPanel>
+          </Button>
           <Button Name="MinimizeButton" Style="{StaticResource CaptionControl}">
             <Path Data="M 1,6 H 13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                   Width="14" Height="14" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -124,19 +273,80 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <TextBlock Name="Heading" FontSize="34" FontWeight="SemiBold" Margin="0,0,0,9"/>
         <StackPanel Name="Options" Grid.Row="1" VerticalAlignment="Top">
-          <TextBlock Name="ChooseLabel" Foreground="#B5B5BB" Margin="0,0,0,6"/>
-          <CheckBox Name="clawbrowser" Content="Clawbrowser" IsChecked="True" HorizontalAlignment="Left"/>
-          <CheckBox Name="camoufox" Content="Camoufox" HorizontalAlignment="Left"/>
-          <CheckBox Name="dasbrowser" Content="DasBrowser" HorizontalAlignment="Left"/>
-          <Border Height="1" Background="#303034" Margin="0,10,0,7" Width="340" HorizontalAlignment="Left"/>
-          <CheckBox Name="Consent" HorizontalAlignment="Left"/>
-          <Button Name="Location" HorizontalAlignment="Left" FontWeight="Normal" FontSize="12" Background="Transparent"
-                  Foreground="#C2C2CA" Padding="0,5,8,5" MaxWidth="575"/>
-          <CheckBox Name="AllUsers" FontSize="12" Margin="0,0" Foreground="#C2C2CA" HorizontalAlignment="Left"/>
+          <Border x:Name="DriveCard" CornerRadius="10" BorderThickness="1" Padding="14,11" Margin="0,0,0,12">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#63444750" Offset="0"/><GradientStop Color="#52272930" Offset=".5"/>
+                <GradientStop Color="#501B1C21" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#48777C88" Offset="0"/><GradientStop Color="#314E535D" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.BorderBrush>
+            <StackPanel>
+              <DockPanel LastChildFill="True">
+                <TextBlock Name="DriveLabel" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBlock Name="DriveSpace" DockPanel.Dock="Right" Foreground="#A9A9B3" VerticalAlignment="Center" FontSize="12" Margin="8,0,0,0"/>
+                <ListBox Name="Drives" SelectedValuePath="Tag" ItemContainerStyle="{StaticResource DriveTab}" Background="Transparent"
+                         BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                  <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                </ListBox>
+              </DockPanel>
+              <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border CornerRadius="6" Background="#101012" BorderThickness="1">
+                  <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#44444B"/>
+                    <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#95CBFF"/></Trigger></Style.Triggers>
+                  </Style></Border.Style>
+                  <TextBox Name="LocationPath" Background="Transparent" BorderThickness="0" Foreground="#F2F2F4" CaretBrush="White"
+                           FontFamily="Segoe UI" FontSize="13" Padding="9,6" VerticalContentAlignment="Center"/>
+                </Border>
+                <Button Name="Location" Grid.Column="1" Background="#303035" Foreground="White" FontSize="13" Padding="14,6" Margin="8,0,0,0"/>
+              </Grid>
+              <CheckBox Name="AllUsers" FontSize="12" Margin="0,7,0,0" Foreground="#C2C2CA" HorizontalAlignment="Left"/>
+            </StackPanel>
+          </Border>
+          <TextBlock Name="ChooseLabel" FontSize="13" FontWeight="SemiBold" Foreground="#D3D3D8"/>
+          <StackPanel Orientation="Horizontal" Margin="0,1,0,5">
+            <CheckBox Name="camoufox" Content="Camoufox" Margin="0,4,20,4"/>
+            <CheckBox Name="dasbrowser" Content="DasBrowser"/>
+          </StackPanel>
+          <CheckBox Name="Consent" IsChecked="True" HorizontalAlignment="Left"/>
         </StackPanel>
         <StackPanel Name="Results" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0">
           <TextBlock Name="Description" Foreground="#C1C1C7" Margin="0,0,0,12"/>
           <ScrollViewer MaxHeight="175" VerticalScrollBarVisibility="Auto"><StackPanel Name="Checks"/></ScrollViewer>
+        </StackPanel>
+        <StackPanel Name="Survey" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0" VerticalAlignment="Top">
+          <StackPanel Name="SurveyChoices" AutomationProperties.LabeledBy="{Binding ElementName=Heading}">
+            <RadioButton Tag="From a friend" GroupName="Source" Style="{StaticResource SurveyChoice}"/>
+            <RadioButton Tag="I work on this product" GroupName="Source" Style="{StaticResource SurveyChoice}"/>
+            <RadioButton Tag="X (Twitter)" GroupName="Source" Style="{StaticResource SurveyChoice}"/>
+            <RadioButton Tag="Discord" GroupName="Source" Style="{StaticResource SurveyChoice}"/>
+            <RadioButton Tag="Other" GroupName="Source" Style="{StaticResource SurveyChoice}"/>
+          </StackPanel>
+          <Border Name="OtherField" Visibility="Collapsed" Width="288" HorizontalAlignment="Left" Margin="37,4,0,0" CornerRadius="10">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#8852515C" Offset="0"/><GradientStop Color="#7026242F" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+            <Grid>
+              <TextBox Name="SurveyAnswer" MaxLength="153" Padding="12,9" BorderThickness="0" Background="Transparent"
+                       Foreground="#F4F4F6" CaretBrush="White">
+                <TextBox.Template><ControlTemplate TargetType="TextBox">
+                  <Border Background="Transparent"><ScrollViewer x:Name="PART_ContentHost"/></Border>
+                </ControlTemplate></TextBox.Template>
+              </TextBox>
+              <TextBlock Name="OtherHint" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="#ADADB8">
+                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SurveyAnswer}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                </Style></TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </Border>
         </StackPanel>
       </Grid>
       <StackPanel Grid.Row="2" Margin="34,0,34,0">
