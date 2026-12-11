@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-setup.xaml')))
 $ui = @{}
-foreach ($name in 'Watermark','Mark','Language','LanguageLabel','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','camoufox','dasbrowser','Consent','DriveLabel','DriveSpace','Drives','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
+foreach ($name in 'Watermark','Mark','Help','EmailSupport','EmailSupportLabel','EmailAddress','DiscordSupport','DiscordAddress','Language','LanguageLabel','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','camoufox','dasbrowser','Consent','DriveLabel','DriveSpace','Drives','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
@@ -129,6 +129,10 @@ function Set-SetupHint($owner, [string]$text, [switch]$Below) {
 }
 function Set-WindowLabels {
     $window.Title = L 'Nextbrowser Setup'
+    $ui.Help.Content = L 'Need help?'
+    $ui.EmailSupportLabel.Text = L 'Email support'
+    [Windows.Automation.AutomationProperties]::SetName($ui.EmailSupport, "$($ui.EmailSupportLabel.Text) · $($ui.EmailAddress.Text)")
+    [Windows.Automation.AutomationProperties]::SetName($ui.DiscordSupport, 'Discord · Nextbrowser')
     $ui.LanguageLabel.Text = $languageNames.$setupLanguage
     $languageHint = L 'Interface language'
     Set-SetupHint $ui.Language $languageHint -Below
@@ -345,7 +349,26 @@ foreach ($language in $languageNames.PSObject.Properties) {
     })
     [void]$ui.Language.ContextMenu.Items.Add($item)
 }
-$ui.Language.Add_Click({ $ui.Language.ContextMenu.PlacementTarget = $ui.Language; $ui.Language.ContextMenu.IsOpen = $true })
+foreach ($button in $ui.Help, $ui.Language) {
+    $button.Add_Click({
+        param($sender, $event)
+        $sender.ContextMenu.PlacementTarget = $sender
+        $sender.ContextMenu.IsOpen = $true
+    })
+}
+$ui.EmailAddress.Text = $ui.EmailSupport.Tag -replace '^mailto:', ''
+$ui.DiscordAddress.Text = $ui.DiscordSupport.Tag -replace '^https://', ''
+foreach ($contact in $ui.EmailSupport, $ui.DiscordSupport) {
+    $contact.Add_Click({
+        param($sender, $event)
+        try { Start-Process -FilePath $sender.Tag }
+        catch {
+            $address = $sender.Tag -replace '^mailto:', ''
+            $notice = (L 'Open this address manually.') + [Environment]::NewLine + $address
+            [void][Windows.MessageBox]::Show($window, $notice, $ui.Help.Content, 'OK', 'Information')
+        }
+    })
+}
 $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.CloseButton.Add_Click({ $window.Close() })
 foreach ($drive in [IO.DriveInfo]::GetDrives()) {

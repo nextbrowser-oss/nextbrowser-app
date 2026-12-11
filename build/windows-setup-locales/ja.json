@@ -1,4 +1,7 @@
 {
+  "Need help?": "お困りですか？",
+  "Email support": "メールで問い合わせる",
+  "Open this address manually.": "このアドレスを手動で開いてください。",
   "{0:N0} GB free": "空き容量 {0:N0} GB",
   "Minimize": "最小化",
   "Close": "閉じる",

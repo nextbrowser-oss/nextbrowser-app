@@ -108,6 +108,42 @@
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="SetupMenuItem" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="#F3F3F5"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+        <Border Name="Row" CornerRadius="5" Padding="9,6" Background="Transparent">
+          <Grid MinWidth="110">
+            <ContentPresenter ContentSource="Header" Margin="0,0,22,0"/>
+            <Path Name="Selected" Data="M 1,6 L 4,9 L 11,2" Stroke="#A5E5BE" StrokeThickness="1.7"
+                  Width="13" Height="11" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden"/>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#35353B"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Selected" Property="Visibility" Value="Visible"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="SetupMenu" TargetType="ContextMenu">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Placement" Value="Bottom"/>
+      <Setter Property="VerticalOffset" Value="3"/>
+      <Setter Property="Background" Value="#1B1B1F"/>
+      <Setter Property="Foreground" Value="#F3F3F5"/>
+      <Setter Property="BorderBrush" Value="#404047"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="4"/>
+      <Setter Property="UseLayoutRounding" Value="True"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource SetupMenuItem}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="7">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="CloseControl" TargetType="Button" BasedOn="{StaticResource CaptionControl}">
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#A13540"/></Trigger>
@@ -136,27 +172,26 @@
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"><Path x:Name="Mark" Width="22" Height="22" Stretch="Uniform" Fill="White"/>
           <TextBlock Text="Nextbrowser" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/></StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0">
+          <Button Name="Help" Style="{StaticResource CaptionControl}" Margin="0,0,2,0">
             <Button.ContextMenu>
-              <ContextMenu Placement="Bottom" Background="#1B1B1F" Foreground="#F3F3F5" BorderBrush="#404047" Padding="4">
-                <ContextMenu.ItemContainerStyle><Style TargetType="MenuItem">
-                  <Setter Property="Foreground" Value="#F3F3F5"/>
-                  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-                    <Border Name="Row" CornerRadius="4" Padding="8,5" Background="Transparent">
-                      <Grid MinWidth="110">
-                        <ContentPresenter ContentSource="Header" Margin="0,0,20,0"/>
-                        <Path Name="Selected" Data="M 1,6 L 4,9 L 11,2" Stroke="#A5E5BE" StrokeThickness="1.7"
-                              Width="13" Height="11" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden"/>
-                      </Grid>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#35353B"/></Trigger>
-                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Selected" Property="Visibility" Value="Visible"/></Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate></Setter.Value></Setter>
-                </Style></ContextMenu.ItemContainerStyle>
+              <ContextMenu Style="{StaticResource SetupMenu}">
+                <MenuItem Name="EmailSupport" Tag="mailto:support@nextbrowser.com">
+                  <MenuItem.Header><StackPanel>
+                    <TextBlock Name="EmailSupportLabel" FontWeight="SemiBold"/>
+                    <TextBlock Name="EmailAddress" Foreground="#BDBDC4" Margin="0,2,0,0"/>
+                  </StackPanel></MenuItem.Header>
+                </MenuItem>
+                <MenuItem Name="DiscordSupport" Tag="https://discord.com/invite/gHXEvkGXnz">
+                  <MenuItem.Header><StackPanel>
+                    <TextBlock Text="Discord" FontWeight="SemiBold"/>
+                    <TextBlock Name="DiscordAddress" Foreground="#BDBDC4" Margin="0,2,0,0"/>
+                  </StackPanel></MenuItem.Header>
+                </MenuItem>
               </ContextMenu>
             </Button.ContextMenu>
+          </Button>
+          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0">
+            <Button.ContextMenu><ContextMenu Style="{StaticResource SetupMenu}"/></Button.ContextMenu>
             <StackPanel Orientation="Horizontal">
               <TextBlock Name="LanguageLabel" VerticalAlignment="Center"/>
               <Path Data="M 1,2 L 5,6 L 9,2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
