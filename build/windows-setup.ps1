@@ -88,7 +88,7 @@ function Show-DiagnosticsConfirmation {
     $content = $window.FindResource('DiagnosticsConfirmation').LoadContent()
     $content.DataContext = [pscustomobject]@{
         Title = L 'Are you sure?'
-        Description = L 'We use error reports to find and fix bugs. We do not sell your data to third parties.'
+        Description = L 'We use error reports to find and fix bugs. We do not send these reports from the app to third parties.'
         Mission = L 'Our mission is to make Nextbrowser better for you.'
         ConfirmLabel = L 'Yes, stop sending data'
         CloseLabel = L 'Close'
