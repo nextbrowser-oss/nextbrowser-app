@@ -37,13 +37,47 @@
           SetOutPath "$PLUGINSDIR"
           File "${BUILD_RESOURCES_DIR}\windows-setup.ps1"
           File "${BUILD_RESOURCES_DIR}\windows-setup-account.ps1"
+          File "${BUILD_RESOURCES_DIR}\..\src\shared\lib\i18n\language-names.json"
+          SetOutPath "$PLUGINSDIR\windows-setup-locales"
+          File "${BUILD_RESOURCES_DIR}\windows-setup-locales\*.json"
+          SetOutPath "$PLUGINSDIR"
           File "${BUILD_RESOURCES_DIR}\SetupFolderPicker.cs"
           File "${BUILD_RESOURCES_DIR}\windows-setup.xaml"
           File "${BUILD_RESOURCES_DIR}\nextbrowser-logo.svg"
           File "${BUILD_RESOURCES_DIR}\windows-runtime\clawbrowser-win-amd64.zip"
           ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\windows-setup.ps1" -Installer "$EXEPATH" -AppFile "${APP_EXECUTABLE_FILENAME}" -AppFolder "${APP_FILENAME}" -RegistryKey "${INSTALL_REGISTRY_KEY}" -InstallScope "$3" -ExistingDirectory "$4"' $0
-          IfErrors 0 +2
-            MessageBox MB_ICONSTOP "Could not start Nextbrowser Setup."
+          ${If} ${Errors}
+            ; The localized WPF wizard could not start. Use the Windows UI language.
+            System::Call 'kernel32::GetUserDefaultUILanguage() i .r1'
+            IntOp $1 $1 & 0x3ff
+            ${Switch} $1
+              ${Case} 0x19
+                StrCpy $2 "Не удалось запустить установщик Nextbrowser."
+                ${Break}
+              ${Case} 0x07
+                StrCpy $2 "Die Installation von Nextbrowser konnte nicht gestartet werden."
+                ${Break}
+              ${Case} 0x11
+                StrCpy $2 "Nextbrowser のセットアップを起動できませんでした。"
+                ${Break}
+              ${Case} 0x04
+                StrCpy $2 "无法启动 Nextbrowser 安装程序。"
+                ${Break}
+              ${Case} 0x22
+                StrCpy $2 "Не вдалося запустити програму встановлення Nextbrowser."
+                ${Break}
+              ${Case} 0x2a
+                StrCpy $2 "Không thể khởi động trình cài đặt Nextbrowser."
+                ${Break}
+              ${Case} 0x1f
+                StrCpy $2 "Nextbrowser kurulumu başlatılamadı."
+                ${Break}
+              ${Default}
+                StrCpy $2 "Could not start Nextbrowser Setup."
+            ${EndSwitch}
+            MessageBox MB_ICONSTOP "$2"
+            StrCpy $0 1
+          ${EndIf}
           SetErrorLevel $0
           Quit
       ${EndIf}

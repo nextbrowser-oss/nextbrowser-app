@@ -5,6 +5,27 @@ const path = require("node:path");
 const os = require("node:os");
 const { runSetup, preferencesFile, sessionDirectory, verifyArchive } = require("./windows-setup.cjs");
 
+test("the installer translates every wizard label and preserves formatting slots in every desktop language", async () => {
+  const build = path.join(__dirname, "../build");
+  const locales = path.join(build, "windows-setup-locales");
+  const names = require("../src/shared/lib/i18n/language-names.json");
+  const languages = Object.keys(names).filter(code => code !== "en");
+  assert.deepEqual((await fs.readdir(locales)).sort(), languages.map(code => code + ".json").sort());
+  const scripts = await Promise.all(["windows-setup.ps1", "windows-setup-account.ps1"].map(file => fs.readFile(path.join(build, file), "utf8")));
+  const used = [...scripts.join("\n").matchAll(/\b(?:L|Set-OptionStatus|Show-AccountError) '([^']+)'/g)].map(match => match[1]);
+  const slots = text => (text.match(/\{\d+(?::[^}]+)?\}/g) || []).sort();
+  const reference = Object.keys(JSON.parse(await fs.readFile(path.join(locales, "ru.json"), "utf8"))).sort();
+  for (const code of languages) {
+    const catalog = JSON.parse(await fs.readFile(path.join(locales, code + ".json"), "utf8"));
+    assert.deepEqual(Object.keys(catalog).sort(), reference, code);
+    for (const key of used) assert.ok(catalog[key], code + ": " + key);
+    for (const [key, value] of Object.entries(catalog)) {
+      assert.ok(value.trim(), code + ": " + key);
+      assert.deepEqual(slots(value), slots(key), code + ": " + key);
+    }
+  }
+});
+
 async function fixture(t, runtimes) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "nb-setup-test-"));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));

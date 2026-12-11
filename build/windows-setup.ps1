@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-setup.xaml')))
 $ui = @{}
-foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','camoufox','dasbrowser','Consent','DriveLabel','DriveSpace','Drives','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
+foreach ($name in 'Watermark','Mark','Language','LanguageLabel','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','camoufox','dasbrowser','Consent','DriveLabel','DriveSpace','Drives','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
@@ -21,7 +21,9 @@ $driveCard.Add_LayoutUpdated({
     $bounds = [Windows.Rect]::new($origin, $driveCard.RenderSize)
     if ($driveGlass.Clip.Rect -ne $bounds) { $driveGlass.Clip.Rect = $bounds }
 })
-$ru = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE -eq 'ru' } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'ru' }
+$namesFile = Join-Path $PSScriptRoot 'language-names.json'
+if (![IO.File]::Exists($namesFile)) { $namesFile = Join-Path $PSScriptRoot '../src/shared/lib/i18n/language-names.json' }
+$languageNames = [IO.File]::ReadAllText($namesFile) | ConvertFrom-Json
 $phase = 'account'
 $installed = $false
 $exitCode = 1
@@ -59,7 +61,29 @@ $id = [guid]::NewGuid().ToString('N')
 $session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
 $env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
 $utf8 = New-Object Text.UTF8Encoding($false)
-function L([string]$english, [string]$russian) { if ($script:ru) { $russian } else { $english } }
+function Set-SetupLanguage([string]$locale) {
+    $code = ($locale.Trim().ToLowerInvariant() -split '[-_]')[0]
+    if (!$code -or !$languageNames.PSObject.Properties[$code]) { $code = 'en' }
+    $script:setupLanguage = $code
+    $script:messages = if ($code -ne 'en') {
+        [IO.File]::ReadAllText((Join-Path $PSScriptRoot "windows-setup-locales/$code.json")) | ConvertFrom-Json
+    }
+    $tag = if ($code -eq 'zh') { 'zh-CN' } else { $code }
+    $script:setupCulture = [Globalization.CultureInfo]::GetCultureInfo($tag)
+    $window.Language = [Windows.Markup.XmlLanguage]::GetLanguage($tag)
+    foreach ($item in $ui.Language.ContextMenu.Items) { $item.IsChecked = $item.Tag -eq $code }
+}
+function L([string]$source) {
+    if ($source -and $messages) {
+        $entry = $messages.PSObject.Properties[$source]
+        if ($entry) { return $entry.Value }
+    }
+    return $source
+}
+function Set-OptionStatus([string]$source) {
+    $ui.Status.Tag = $source
+    $ui.Status.Text = L $source
+}
 $driveFolders = @{user=@{}; machine=@{}}
 $freeSpace = @{}
 $syncingDrive = $false
@@ -90,7 +114,7 @@ function Sync-Drive([string]$path) {
         try { $ui.Drives.SelectedValue = $root } finally { $script:syncingDrive = $false }
     }
     $ui.DriveSpace.Text = if ($root -and $freeSpace.ContainsKey($root)) {
-        (L '{0:N0} GB free' 'Свободно {0:N0} ГБ') -f $freeSpace[$root]
+        [string]::Format($setupCulture, (L '{0:N0} GB free'), $freeSpace[$root])
     } else { '' }
 }
 function Set-SetupHint($owner, [string]$text, [switch]$Below) {
@@ -104,9 +128,13 @@ function Set-SetupHint($owner, [string]$text, [switch]$Below) {
     $owner.ToolTip = $hint
 }
 function Set-WindowLabels {
-    $ui.Language.Content = L 'Русский' 'English'
-    Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
-    Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
+    $window.Title = L 'Nextbrowser Setup'
+    $ui.LanguageLabel.Text = $languageNames.$setupLanguage
+    $languageHint = L 'Interface language'
+    Set-SetupHint $ui.Language $languageHint -Below
+    [Windows.Automation.AutomationProperties]::SetName($ui.Language, "$languageHint · $($ui.LanguageLabel.Text)")
+    Set-SetupHint $ui.MinimizeButton (L 'Minimize') -Below
+    Set-SetupHint $ui.CloseButton (L 'Close') -Below
     [Windows.Automation.AutomationProperties]::SetName($ui.MinimizeButton, $ui.MinimizeButton.ToolTip.Content)
     [Windows.Automation.AutomationProperties]::SetName($ui.CloseButton, $ui.CloseButton.ToolTip.Content)
 }
@@ -114,21 +142,21 @@ function Set-WindowLabels {
 function Show-Options {
     if (!$script:setupAccountKey) { return }
     $script:phase = 'options'
-    $ui.Heading.Text = L 'Install Nextbrowser' 'Установка Nextbrowser'
-    $ui.ChooseLabel.Text = L 'Additional browsers' 'Дополнительные браузеры'
-    Set-SetupHint $ui.camoufox (L 'A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately.' 'Браузер на базе Firefox для профилей, которым нужен движок Gecko. Скачивается отдельно.')
-    Set-SetupHint $ui.dasbrowser (L 'An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.' 'Альтернативный браузер на базе Chromium для профилей Nextbrowser. Скачивается отдельно.')
-    $ui.Consent.Content = L 'Send diagnostic reports' 'Отправлять отчёты об ошибках'
-    Set-SetupHint $ui.Consent (L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.')
-    $ui.AllUsers.Content = L 'Install for all Windows users' 'Установить для всех пользователей Windows'
-    $ui.DriveLabel.Text = L 'Install drive' 'Диск установки'
+    $ui.Heading.Text = L 'Install Nextbrowser'
+    $ui.ChooseLabel.Text = L 'Additional browsers'
+    Set-SetupHint $ui.camoufox (L 'A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately.')
+    Set-SetupHint $ui.dasbrowser (L 'An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.')
+    $ui.Consent.Content = L 'Send diagnostic reports'
+    Set-SetupHint $ui.Consent (L 'Send technical error reports to Nextbrowser. You can change this in Settings.')
+    $ui.AllUsers.Content = L 'Install for all Windows users'
+    $ui.DriveLabel.Text = L 'Install drive'
     [Windows.Automation.AutomationProperties]::SetName($ui.Drives, $ui.DriveLabel.Text)
-    $ui.Location.Content = L 'Browse…' 'Обзор…'
-    [Windows.Automation.AutomationProperties]::SetName($ui.LocationPath, (L 'Installation folder' 'Папка установки'))
+    $ui.Location.Content = L 'Browse…'
+    [Windows.Automation.AutomationProperties]::SetName($ui.LocationPath, (L 'Installation folder'))
     $ui.LocationPath.Text = $folders[$scope]
     Sync-Drive $folders[$scope]
     Set-WindowLabels
-    $ui.Primary.Content = L 'Install' 'Установить'
+    $ui.Primary.Content = L 'Install'
     $ui.Primary.IsEnabled = $true
     $ui.Language.Visibility = 'Visible'
     $ui.Secondary.Visibility = $ui.Results.Visibility = 'Collapsed'
@@ -137,7 +165,7 @@ function Show-Options {
     $ui.Progress.Visibility = 'Visible'
     $ui.Progress.IsIndeterminate = $false
     $ui.Progress.Value = 0
-    $ui.Status.Text = ''
+    Set-OptionStatus ''
 }
 function Show-Work([string]$heading, [string]$detail) {
     $ui.Options.Visibility = $ui.Language.Visibility = $ui.Secondary.Visibility = 'Collapsed'
@@ -153,12 +181,12 @@ function Show-Checks($checks) {
         $line.TextWrapping = 'Wrap'
         $line.Margin = '0,4,0,4'
         if ($check.ok) {
-            $line.Text = $names[$check.id] + '   ·   ' + (L 'Test page opened' 'Тестовая страница открылась')
+            $line.Text = $names[$check.id] + '   ·   ' + (L 'Test page opened')
             $line.Foreground = '#A5E5BE'
         } else {
-            $reason = if ($check.phase -eq 'test') { L 'Could not open the test page' 'Не удалось открыть тестовую страницу' } else { L 'Installation failed' 'Не удалось установить' }
+            $reason = if ($check.phase -eq 'test') { L 'Could not open the test page' } else { L 'Installation failed' }
             $line.Text = $names[$check.id] + '   ·   ' + $reason
-            Set-SetupHint $line $check.message
+            Set-SetupHint $line (L $check.message)
             $line.Foreground = '#FFADA7'
         }
         [void]$ui.Checks.Children.Add($line)
@@ -168,11 +196,11 @@ function Show-Failure([string]$message) {
     $timer.Stop()
     $script:phase = 'failed'
     $ui.CloseButton.IsEnabled = $true
-    Show-Work (L 'Setup needs attention' 'Не удалось завершить установку') $message
+    Show-Work (L 'Setup needs attention') $message
     $ui.Progress.IsIndeterminate = $false
-    $ui.Primary.Content = L 'Retry' 'Повторить'
+    $ui.Primary.Content = L 'Retry'
     $ui.Primary.IsEnabled = $true
-    $ui.Secondary.Content = L 'Components' 'Компоненты'
+    $ui.Secondary.Content = L 'Components'
     $ui.Secondary.Visibility = 'Visible'
     $ui.Status.Text = ''
 }
@@ -198,18 +226,18 @@ function Start-Setup {
         $location = Get-SetupPath $folders[$scope]
         if (!$script:installed) {
             if (!$location) {
-                $ui.Status.Text = L 'Enter a full folder path on an available drive.' 'Укажите полный путь к папке на доступном диске.'
+                Set-OptionStatus 'Enter a full folder path on an available drive.'
                 return
             }
             if (!(Test-SetupFolder $location)) {
-                $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.'
+                Set-OptionStatus 'Choose an empty installation folder.'
                 return
             }
             $folders[$scope] = $location
         }
         $ui.CloseButton.IsEnabled = $false
         [void][IO.Directory]::CreateDirectory($session)
-        Show-Work (L 'Installing Nextbrowser' 'Установка Nextbrowser') (L 'Unpacking the application…' 'Распаковываем приложение…')
+        Show-Work (L 'Installing Nextbrowser') (L 'Unpacking the application…')
         $ui.Checks.Children.Clear()
         $ui.Progress.IsIndeterminate = $true
         $ui.Status.Text = ''
@@ -217,7 +245,7 @@ function Start-Setup {
         else {
             $targetExe = Join-Path $location $AppFile
             if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($AppFile)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }) {
-                throw (L 'Close Nextbrowser and retry.' 'Закройте Nextbrowser и повторите установку.')
+                throw (L 'Close Nextbrowser and retry.')
             }
             if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
             Set-ItemProperty -LiteralPath $registry -Name SetupPending -Value 1
@@ -240,7 +268,7 @@ $timer.Add_Tick({
         if ($script:phase -eq 'copy') {
             if (!$script:child.HasExited) { return }
             if ($script:child.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $folders[$scope] $AppFile))) {
-                throw (L 'Application installation failed.' 'Не удалось установить приложение.')
+                throw (L 'Application installation failed.')
             }
             $script:installed = $true
             Start-Worker
@@ -252,12 +280,12 @@ $timer.Add_Tick({
             try { $s = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { if (!$ended) { return } }
         }
         if ($s.stage -eq 'install') {
-            $ui.Description.Text = (L 'Preparing ' 'Подготавливаем ') + $names[$s.id] + '…'
+            $ui.Description.Text = (L 'Preparing {0}…') -f $names[$s.id]
             $ui.Status.Text = "$($s.index + 1) / $($s.count)"
             $ui.Progress.IsIndeterminate = $null -eq $s.percent
             if ($null -ne $s.percent) { $ui.Progress.Value = ($s.index * 100 + $s.percent) / $s.count }
         } elseif ($s.stage -eq 'test') {
-            Show-Work (L 'Browser check' 'Проверка браузеров') ((L 'Opening a test page in ' 'Открываем тестовую страницу в ') + $names[$s.id] + '…')
+            Show-Work (L 'Browser check') ((L 'Opening a test page in {0}…') -f $names[$s.id])
             Show-Checks $s.checks
             $ui.Status.Text = ''
             $ui.Progress.IsIndeterminate = $true
@@ -267,7 +295,7 @@ $timer.Add_Tick({
         Show-Checks $s.checks
         if ($s.stage -ne 'done' -or $script:child.ExitCode -ne 0) {
             $script:retryIds = @($s.checks | Where-Object { $_ -and !$_.ok } | ForEach-Object { $_.id })
-            $message = if ($s.message) { $s.message } elseif (!$s) { L 'Close Nextbrowser and retry.' 'Закройте Nextbrowser и повторите установку.' } else { L 'Review the results below.' 'Проверьте результат ниже.' }
+            $message = if ($s.message) { L $s.message } elseif (!$s) { L 'Close Nextbrowser and retry.' } else { L 'Review the results below.' }
             Show-Failure $message
             return
         }
@@ -278,13 +306,13 @@ $timer.Add_Tick({
         $ui.CloseButton.IsEnabled = $true
         $script:exitCode = 0
         $script:setupAccountKey = $null
-        Show-Work (L 'Nextbrowser is ready' 'Nextbrowser готов') (L 'Installation and browser checks are complete.' 'Установка и проверка браузеров завершены.')
+        Show-Work (L 'Nextbrowser is ready') (L 'Installation and browser checks are complete.')
         $ui.Progress.IsIndeterminate = $false
         $ui.Progress.Value = 100
         $ui.Status.Text = ''
-        $ui.Primary.Content = L 'Open Nextbrowser' 'Открыть Nextbrowser'
+        $ui.Primary.Content = L 'Open Nextbrowser'
         $ui.Primary.IsEnabled = $true
-        $ui.Secondary.Content = L 'Later' 'Позже'
+        $ui.Secondary.Content = L 'Later'
         $ui.Secondary.Visibility = 'Visible'
     } catch { Show-Failure $_.Exception.Message }
 })
@@ -300,7 +328,24 @@ $ui.Secondary.Add_Click({
     if ($script:phase -eq 'done') { $window.Close() }
     elseif ($script:phase -eq 'failed') { Show-Options }
 })
-$ui.Language.Add_Click({ $script:ru = !$script:ru; if ($script:phase -eq 'account') { Show-Account } else { Show-Options } })
+foreach ($language in $languageNames.PSObject.Properties) {
+    $item = [Windows.Controls.MenuItem]::new()
+    $item.Tag = $language.Name
+    $item.Header = $language.Value
+    $item.IsCheckable = $true
+    $item.Add_Click({
+        param($sender, $event)
+        Set-SetupLanguage $sender.Tag
+        if ($script:phase -eq 'account') { Show-Account }
+        elseif ($script:phase -eq 'options') {
+            $status = $ui.Status.Tag
+            Show-Options
+            Set-OptionStatus $status
+        }
+    })
+    [void]$ui.Language.ContextMenu.Items.Add($item)
+}
+$ui.Language.Add_Click({ $ui.Language.ContextMenu.PlacementTarget = $ui.Language; $ui.Language.ContextMenu.IsOpen = $true })
 $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.CloseButton.Add_Click({ $window.Close() })
 foreach ($drive in [IO.DriveInfo]::GetDrives()) {
@@ -320,7 +365,7 @@ $ui.LocationPath.Add_TextChanged({
     $path = $ui.LocationPath.Text
     $folders[$scope] = $path
     Sync-Drive $path
-    $ui.Status.Text = ''
+    Set-OptionStatus ''
 })
 $ui.Drives.Add_SelectionChanged({
     $root = $ui.Drives.SelectedItem.Tag
@@ -346,17 +391,19 @@ $ui.Location.Add_Click({
         $start = Get-SetupPath $folders[$scope]
         while ($start -and ![IO.Directory]::Exists($start)) { $start = [IO.Path]::GetDirectoryName($start) }
         $owner = ([Windows.Interop.WindowInteropHelper]::new($window)).Handle
-        $selected = [SetupFolderPicker]::Choose($owner, $start, (L 'Choose an installation folder' 'Выберите папку установки'))
+        $selected = [SetupFolderPicker]::Choose($owner, $start, (L 'Choose an installation folder'))
         if ($selected) {
             $ui.LocationPath.Text = $selected
             $ui.LocationPath.Focus() | Out-Null
         }
-    } catch { $ui.Status.Text = $_.Exception.Message }
+    } catch { Set-OptionStatus 'Could not open the folder picker. Enter the folder path instead.' }
 })
 $ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
 $ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })
 $window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker') { $e.Cancel = $true } })
 $window.Add_Closed({ Stop-AccountSignIn; $accountHttp.Dispose(); $script:setupAccountKey = $null })
+$initialLocale = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE } else { (Get-UICulture).Name }
+Set-SetupLanguage $initialLocale
 Show-Account
 [void]$window.ShowDialog()
 if ([IO.Directory]::Exists($session)) { [IO.Directory]::Delete($session, $true) }

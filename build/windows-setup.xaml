@@ -136,7 +136,33 @@
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"><Path x:Name="Mark" Width="22" Height="22" Stretch="Uniform" Fill="White"/>
           <TextBlock Text="Nextbrowser" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/></StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0"/>
+          <Button Name="Language" Style="{StaticResource CaptionControl}" Margin="0,0,6,0">
+            <Button.ContextMenu>
+              <ContextMenu Placement="Bottom" Background="#1B1B1F" Foreground="#F3F3F5" BorderBrush="#404047" Padding="4">
+                <ContextMenu.ItemContainerStyle><Style TargetType="MenuItem">
+                  <Setter Property="Foreground" Value="#F3F3F5"/>
+                  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+                    <Border Name="Row" CornerRadius="4" Padding="8,5" Background="Transparent">
+                      <Grid MinWidth="110">
+                        <ContentPresenter ContentSource="Header" Margin="0,0,20,0"/>
+                        <Path Name="Selected" Data="M 1,6 L 4,9 L 11,2" Stroke="#A5E5BE" StrokeThickness="1.7"
+                              Width="13" Height="11" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#35353B"/></Trigger>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Selected" Property="Visibility" Value="Visible"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate></Setter.Value></Setter>
+                </Style></ContextMenu.ItemContainerStyle>
+              </ContextMenu>
+            </Button.ContextMenu>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Name="LanguageLabel" VerticalAlignment="Center"/>
+              <Path Data="M 1,2 L 5,6 L 9,2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                    StrokeThickness="1.4" Width="10" Height="8" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </StackPanel>
+          </Button>
           <Button Name="MinimizeButton" Style="{StaticResource CaptionControl}">
             <Path Data="M 1,6 H 13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                   Width="14" Height="14" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
