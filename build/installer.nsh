@@ -36,6 +36,7 @@
           InitPluginsDir
           SetOutPath "$PLUGINSDIR"
           File "${BUILD_RESOURCES_DIR}\windows-setup.ps1"
+          File "${BUILD_RESOURCES_DIR}\windows-setup-account.ps1"
           File "${BUILD_RESOURCES_DIR}\SetupFolderPicker.cs"
           File "${BUILD_RESOURCES_DIR}\windows-setup.xaml"
           File "${BUILD_RESOURCES_DIR}\nextbrowser-logo.svg"

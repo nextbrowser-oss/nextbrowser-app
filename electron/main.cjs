@@ -4278,6 +4278,10 @@ if (windowsSetupFolder) {
   else app.whenReady().then(() => windowsSetup.runSetup({
     folder: windowsSetupFolder, userData: dataDir(),
     setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    connectAccount: async key => {
+      const result = await executeNextctl(["config", "set", "--api-key", key]);
+      if (result.code !== 0) throw Error("Account sign-in failed");
+    },
     resolve: setupBrowserExecutable,
     install: installSetupBrowser,
     progress: id => runtimeInstaller().snapshot().items.find(item => item.runtime === id)?.percent,

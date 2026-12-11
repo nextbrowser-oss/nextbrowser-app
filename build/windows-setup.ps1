@@ -38,7 +38,6 @@ $pending = Get-ItemProperty -LiteralPath $registry -ErrorAction SilentlyContinue
 if ($InstallScope -ne 'new') {
     $folders[$scope] = $ExistingDirectory
     $ui.AllUsers.IsChecked = $InstallScope -eq 'machine'
-    $ui.Consent.IsChecked = $null
     if ($null -ne $pending.SetupRuntimes) {
         foreach ($job in $optionalBrowsers) { $ui[$job].IsChecked = $job -in ($pending.SetupRuntimes -split ',') }
     }
@@ -46,6 +45,16 @@ if ($InstallScope -ne 'new') {
     if ($pending.SetupScope -eq 'machine') { $scope = 'machine'; $ui.AllUsers.IsChecked = $true }
     $folders[$scope] = $pending.SetupDirectory
 }
+$profileDirectory = if ($env:NEXTBROWSER_DEV_DATA_ROOT) { Join-Path $env:NEXTBROWSER_DEV_DATA_ROOT 'app' } else { Join-Path $env:APPDATA $AppFolder }
+$consentState = Join-Path $profileDirectory 'client-errors/state.json'
+$ui.Consent.IsChecked = $InstallScope -eq 'new'
+if ([IO.File]::Exists($consentState)) {
+    try {
+        $saved = [IO.File]::ReadAllText($consentState) | ConvertFrom-Json
+        if ($saved.enabled -is [bool]) { $ui.Consent.IsChecked = $saved.enabled }
+    } catch { } # A corrupt preferences file has no usable choice.
+}
+$initialConsent = $ui.Consent.IsChecked
 $id = [guid]::NewGuid().ToString('N')
 $session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
 $env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
@@ -94,16 +103,22 @@ function Set-SetupHint($owner, [string]$text, [switch]$Below) {
     [Windows.Automation.AutomationProperties]::SetHelpText($owner, $text)
     $owner.ToolTip = $hint
 }
+function Set-WindowLabels {
+    $ui.Language.Content = L 'Русский' 'English'
+    Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
+    Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
+    [Windows.Automation.AutomationProperties]::SetName($ui.MinimizeButton, $ui.MinimizeButton.ToolTip.Content)
+    [Windows.Automation.AutomationProperties]::SetName($ui.CloseButton, $ui.CloseButton.ToolTip.Content)
+}
+. (Join-Path $PSScriptRoot 'windows-setup-account.ps1')
 function Show-Options {
     $script:phase = 'options'
     $ui.Heading.Text = L 'Install Nextbrowser' 'Установка Nextbrowser'
     $ui.ChooseLabel.Text = L 'Additional browsers' 'Дополнительные браузеры'
     Set-SetupHint $ui.camoufox (L 'A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately.' 'Браузер на базе Firefox для профилей, которым нужен движок Gecko. Скачивается отдельно.')
     Set-SetupHint $ui.dasbrowser (L 'An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.' 'Альтернативный браузер на базе Chromium для профилей Nextbrowser. Скачивается отдельно.')
-    $ui.Consent.Content = L 'Allow diagnostic reports' 'Разрешить передачу отладочной информации?'
-    $consentHint = if ($null -eq $ui.Consent.IsChecked) { L 'Keep your current diagnostics setting or choose a new one.' 'Сохранить текущую настройку отчётов. Нажмите, чтобы изменить выбор.' }
-        else { L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.' }
-    Set-SetupHint $ui.Consent $consentHint
+    $ui.Consent.Content = L 'Send diagnostic reports' 'Отправлять отчёты об ошибках'
+    Set-SetupHint $ui.Consent (L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.')
     $ui.AllUsers.Content = L 'Install for all Windows users' 'Установить для всех пользователей Windows'
     $ui.DriveLabel.Text = L 'Install drive' 'Диск установки'
     [Windows.Automation.AutomationProperties]::SetName($ui.Drives, $ui.DriveLabel.Text)
@@ -111,17 +126,14 @@ function Show-Options {
     [Windows.Automation.AutomationProperties]::SetName($ui.LocationPath, (L 'Installation folder' 'Папка установки'))
     $ui.LocationPath.Text = $folders[$scope]
     Sync-Drive $folders[$scope]
-    $ui.Language.Content = L 'Русский' 'English'
-    Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
-    Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
-    [Windows.Automation.AutomationProperties]::SetName($ui.MinimizeButton, $ui.MinimizeButton.ToolTip.Content)
-    [Windows.Automation.AutomationProperties]::SetName($ui.CloseButton, $ui.CloseButton.ToolTip.Content)
+    Set-WindowLabels
     $ui.Primary.Content = L 'Install' 'Установить'
     $ui.Primary.IsEnabled = $true
     $ui.Language.Visibility = 'Visible'
     $ui.Secondary.Visibility = $ui.Results.Visibility = 'Collapsed'
     $ui.Options.Visibility = 'Visible'
     $ui.Location.IsEnabled = $ui.LocationPath.IsEnabled = $ui.Drives.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed
+    $ui.Progress.Visibility = 'Visible'
     $ui.Progress.IsIndeterminate = $false
     $ui.Progress.Value = 0
     $ui.Status.Text = ''
@@ -165,12 +177,19 @@ function Show-Failure([string]$message) {
 }
 function Start-Worker {
     $chosen = @(Get-SelectedBrowsers)
-    $opts = @{runtimes=$chosen; diagnostics=$ui.Consent.IsChecked; retry=$script:retryIds}
+    $consent = $ui.Consent.IsChecked
+    if ($InstallScope -ne 'new' -and $consent -eq $initialConsent) { $consent = $null }
+    $opts = @{runtimes=$chosen; diagnostics=$consent; retry=$script:retryIds; connectAccount=[bool]$script:setupAccountKey}
     [IO.File]::WriteAllText((Join-Path $session 'options.json'), ($opts | ConvertTo-Json -Compress), $utf8)
     $statusFile = Join-Path $session 'status.json'
     if ([IO.File]::Exists($statusFile)) { [IO.File]::Delete($statusFile) }
     $script:phase = 'worker'
     $location = $folders[$scope]
+    if ($opts.connectAccount) {
+        Add-Type -AssemblyName System.Security
+        $sealed = [Security.Cryptography.ProtectedData]::Protect($utf8.GetBytes($script:setupAccountKey), $null, 'CurrentUser')
+        [IO.File]::WriteAllBytes((Join-Path $session 'account.bin'), $sealed)
+    }
     $script:child = Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location -ArgumentList ("--windows-setup=" + $id) -WindowStyle Hidden -PassThru
 }
 function Start-Setup {
@@ -257,25 +276,31 @@ $timer.Add_Tick({
         $script:phase = 'done'
         $ui.CloseButton.IsEnabled = $true
         $script:exitCode = 0
-        Show-Work (L 'Nextbrowser is ready' 'Nextbrowser готов') (L 'Sign in or create an account to get started.' 'Войдите или создайте аккаунт, чтобы начать работу.')
+        $script:setupAccountKey = $null
+        Show-Work (L 'Nextbrowser is ready' 'Nextbrowser готов') (L 'Installation and browser checks are complete.' 'Установка и проверка браузеров завершены.')
         $ui.Progress.IsIndeterminate = $false
         $ui.Progress.Value = 100
         $ui.Status.Text = ''
-        $ui.Primary.Content = L 'Sign in or register' 'Войти или зарегистрироваться'
+        $ui.Primary.Content = L 'Open Nextbrowser' 'Открыть Nextbrowser'
         $ui.Primary.IsEnabled = $true
         $ui.Secondary.Content = L 'Later' 'Позже'
         $ui.Secondary.Visibility = 'Visible'
     } catch { Show-Failure $_.Exception.Message }
 })
 $ui.Primary.Add_Click({
-    if ($script:phase -eq 'done') {
+    if ($script:phase -eq 'account') { Start-AccountSignIn }
+    elseif ($script:phase -eq 'done') {
         $location = $folders[$scope]
-        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location -ArgumentList '--setup-account'
+        Start-Process -FilePath (Join-Path $location $AppFile) -WorkingDirectory $location
         $window.Close()
     } else { Start-Setup }
 })
-$ui.Secondary.Add_Click({ if ($script:phase -eq 'done') { $window.Close() } else { Show-Options } })
-$ui.Language.Add_Click({ $script:ru = !$script:ru; Show-Options })
+$ui.Secondary.Add_Click({
+    if ($script:phase -eq 'done') { $window.Close(); return }
+    if ($script:phase -eq 'account') { Stop-AccountSignIn }
+    Show-Options
+})
+$ui.Language.Add_Click({ $script:ru = !$script:ru; if ($script:phase -eq 'account') { Show-Account } else { Show-Options } })
 $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.CloseButton.Add_Click({ $window.Close() })
 foreach ($drive in [IO.DriveInfo]::GetDrives()) {
@@ -331,7 +356,8 @@ $ui.Location.Add_Click({
 $ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
 $ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })
 $window.Add_Closing({ param($sender,$e) if ($script:phase -in 'copy','worker') { $e.Cancel = $true } })
-Show-Options
+$window.Add_Closed({ Stop-AccountSignIn; $accountHttp.Dispose(); $script:setupAccountKey = $null })
+Show-Account
 [void]$window.ShowDialog()
 if ([IO.Directory]::Exists($session)) { [IO.Directory]::Delete($session, $true) }
 exit $script:exitCode

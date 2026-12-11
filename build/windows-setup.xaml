@@ -32,18 +32,17 @@
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,4"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Border x:Name="Box" Width="16" Height="16" BorderThickness="1" CornerRadius="4"
+          <Border x:Name="Box" Width="18" Height="18" BorderThickness="1" CornerRadius="4"
                   BorderBrush="#797980" Background="#161618" VerticalAlignment="Center">
-            <Path x:Name="Tick" Data="M 3,7 L 6,10 L 12,4" Stroke="#121214" StrokeThickness="1.8"
-                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+            <Path x:Name="Tick" Width="12" Height="9" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Data="M 1,5 L 4.5,8.5 L 12,1" Stroke="#12261C" StrokeThickness="2.2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
           </Border>
           <ContentPresenter Margin="9,2,0,2" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         </StackPanel>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#F0F0F2"/>
-            <Setter TargetName="Box" Property="BorderBrush" Value="#F0F0F2"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-          <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="Tick" Property="Data" Value="M 3,7 L 11,7"/>
-            <Setter TargetName="Tick" Property="Stroke" Value="#E8E8EA"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="#A5E5BE"/>
+            <Setter TargetName="Box" Property="BorderBrush" Value="#A5E5BE"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="White"/></Trigger>
           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#95CBFF"/></Trigger>
         </ControlTemplate.Triggers>

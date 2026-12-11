@@ -33,6 +33,28 @@ test("a manual reinstall can preserve the existing diagnostics choice", async t 
   assert.equal(await runSetup(f.options), true);
   assert.deepEqual(f.calls, ["clawbrowser", "tested clawbrowser"]);
 });
+
+test("Windows setup imports a current-user DPAPI credential before installing browsers", { skip: process.platform !== "win32" }, async t => {
+  const f = await fixture(t, []);
+  await fs.writeFile(path.join(f.folder, "options.json"), JSON.stringify({ runtimes: [], diagnostics: false, connectAccount: true }));
+  const key = "nb_live_test_fixture";
+  const file = path.join(f.folder, "account.bin");
+  const seal = "Add-Type -AssemblyName System.Security; $key=[Text.Encoding]::UTF8.GetBytes('nb_live_test_fixture'); " +
+    "[IO.File]::WriteAllBytes($env:FIXTURE_FILE,[Security.Cryptography.ProtectedData]::Protect($key,$null,'CurrentUser'))";
+  require("node:child_process").execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", seal],
+    { env: { ...process.env, FIXTURE_FILE: file }, windowsHide: true });
+  assert.equal((await fs.readFile(file)).includes(key), false);
+  let saved;
+  const connectAccount = async value => { saved = value; f.calls.push("account"); };
+  assert.equal(await runSetup({ ...f.options, connectAccount }), true);
+  assert.equal(saved, key);
+  assert.equal(f.calls.indexOf("account"), 1);
+  for (const file of ["options.json", "status.json", preferencesFile]) {
+    assert.equal((await fs.readFile(path.join(f.folder, file), "utf8")).includes(key), false);
+  }
+  await assert.rejects(fs.access(file), { code: "ENOENT" });
+  await assert.rejects(runSetup({ ...f.options, connectAccount }), /Could not save/);
+});
 test("setup applies the checked diagnostics option and verifies a selected DasBrowser", async t => {
   const f = await fixture(t, ["dasbrowser"]);
   await fs.writeFile(path.join(f.folder, "options.json"), JSON.stringify({ runtimes: ["dasbrowser"], diagnostics: true }));

@@ -39,12 +39,37 @@ async function writeJson(file, value) {
   await fs.rename(file + ".new", file);
 }
 
-async function runSetup({ folder, userData, setConsent, install, resolve, test = testBrowser, progress }) {
+async function readSetupAccountKey(folder) {
+  const file = path.join(folder, "account.bin");
+  // The WPF wizard protects the handoff with Windows DPAPI for the current user.
+  // The GUI Electron process can discard redirected stdin during Chromium startup.
+  const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+  const decrypt = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; " +
+    "$sealed=[IO.File]::ReadAllBytes($env:NEXTBROWSER_SETUP_ACCOUNT_FILE); " +
+    "$bytes=[Security.Cryptography.ProtectedData]::Unprotect($sealed,$null,'CurrentUser'); " +
+    "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($bytes))";
+  try {
+    const { stdout } = await require("node:util").promisify(require("node:child_process").execFile)(
+      powershell, ["-NoProfile", "-NonInteractive", "-Command", decrypt],
+      { env: { ...process.env, NEXTBROWSER_SETUP_ACCOUNT_FILE: file }, windowsHide: true, timeout: 10000, maxBuffer: 8192 },
+    );
+    if (!stdout || /\s/.test(stdout)) throw Error("Invalid sign-in response");
+    return stdout;
+  } finally {
+    await fs.rm(file, { force: true });
+  }
+}
+
+async function runSetup({ folder, userData, setConsent, connectAccount, install, resolve, test = testBrowser, progress }) {
   const options = JSON.parse((await fs.readFile(path.join(folder, "options.json"), "utf8")).replace(/^\uFEFF/, ""));
   if (!Array.isArray(options.runtimes) || !options.runtimes.every(id => runtimes.includes(id)) ||
       (typeof options.diagnostics !== "boolean" && options.diagnostics !== null)) throw Error("Invalid setup options");
   const selected = [...new Set(["clawbrowser", ...options.runtimes])];
   if (options.diagnostics !== null) setConsent(options.diagnostics);
+  if (options.connectAccount === true) {
+    try { await connectAccount(await readSetupAccountKey(folder)); }
+    catch { throw Error("Could not save your Nextbrowser sign-in. Check your connection and retry."); }
+  }
   await fs.mkdir(userData, { recursive: true });
   // Save the required browser and the optional choices before installation starts.
   await writeJson(path.join(userData, preferencesFile), { runtimes: selected });
