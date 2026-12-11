@@ -31,19 +31,20 @@ test("a manual reinstall can preserve the existing diagnostics choice", async t 
   const f = await fixture(t, []);
   await fs.writeFile(path.join(f.folder, "options.json"), JSON.stringify({ runtimes: [], diagnostics: null }));
   assert.equal(await runSetup(f.options), true);
-  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.calls, ["clawbrowser", "tested clawbrowser"]);
 });
 test("setup applies the checked diagnostics option and verifies a selected DasBrowser", async t => {
   const f = await fixture(t, ["dasbrowser"]);
   await fs.writeFile(path.join(f.folder, "options.json"), JSON.stringify({ runtimes: ["dasbrowser"], diagnostics: true }));
   assert.equal(await runSetup(f.options), true);
-  assert.deepEqual(f.calls, [true, "dasbrowser", "tested dasbrowser"]);
+  assert.deepEqual(f.calls, [true, "clawbrowser", "dasbrowser", "tested clawbrowser", "tested dasbrowser"]);
 });
-test("deselecting all browsers skips downloads and checks", async t => {
+test("no optional browsers still installs, tests and records Clawbrowser", async t => {
   const f = await fixture(t, []);
   assert.equal(await runSetup(f.options), true);
-  assert.deepEqual(f.calls, [false]);
-  assert.deepEqual((await f.read("status.json")).checks, []);
+  assert.deepEqual(f.calls, [false, "clawbrowser", "tested clawbrowser"]);
+  assert.deepEqual(await f.read(preferencesFile), { runtimes: ["clawbrowser"] });
+  assert.deepEqual((await f.read("status.json")).checks, [{ id: "clawbrowser", ok: true }]);
 });
 test("setup rejects unknown components, directory arguments and corrupt archives", async t => {
   const f = await fixture(t, ["unknown"]);

@@ -2,10 +2,10 @@
       [Parameter(Mandatory)][string]$AppFolder, [Parameter(Mandatory)][string]$RegistryKey,
       [ValidateSet('new','user','machine')][string]$InstallScope='new', [string]$ExistingDirectory)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName PresentationFramework, PresentationCore, System.Windows.Forms
+Add-Type -AssemblyName PresentationFramework, PresentationCore
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-setup.xaml')))
 $ui = @{}
-foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','clawbrowser','camoufox','dasbrowser','Consent','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
+foreach ($name in 'Watermark','Mark','Language','MinimizeButton','CloseButton','Heading','Options','ChooseLabel','camoufox','dasbrowser','Consent','DriveLabel','DriveSpace','Drives','Location','LocationPath','AllUsers','Results','Description','Checks','Progress','Primary','Secondary','Status') {
     $ui[$name] = $window.FindName($name)
 }
 $logo = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'nextbrowser-logo.svg'))
@@ -15,7 +15,7 @@ $ru = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE -eq
 $phase = 'options'
 $installed = $false
 $exitCode = 1
-$jobs = @('clawbrowser','camoufox','dasbrowser')
+$optionalBrowsers = @('camoufox','dasbrowser')
 $names = @{clawbrowser='Clawbrowser'; camoufox='Camoufox'; dasbrowser='DasBrowser'}
 $retryIds = @()
 $registry = 'HKCU:\' + $RegistryKey
@@ -30,7 +30,7 @@ if ($InstallScope -ne 'new') {
     $ui.AllUsers.IsChecked = $InstallScope -eq 'machine'
     $ui.Consent.IsChecked = $null
     if ($null -ne $pending.SetupRuntimes) {
-        foreach ($job in $jobs) { $ui[$job].IsChecked = $job -in ($pending.SetupRuntimes -split ',') }
+        foreach ($job in $optionalBrowsers) { $ui[$job].IsChecked = $job -in ($pending.SetupRuntimes -split ',') }
     }
 } elseif ($pending.SetupPending -and $pending.SetupDirectory) {
     if ($pending.SetupScope -eq 'machine') { $scope = 'machine'; $ui.AllUsers.IsChecked = $true }
@@ -41,12 +41,38 @@ $session = Join-Path ([IO.Path]::GetTempPath()) ('nextbrowser-setup-' + $id)
 $env:NEXTBROWSER_SETUP_ARCHIVE = Join-Path $PSScriptRoot 'clawbrowser-win-amd64.zip'
 $utf8 = New-Object Text.UTF8Encoding($false)
 function L([string]$english, [string]$russian) { if ($script:ru) { $russian } else { $english } }
+$driveFolders = @{user=@{}; machine=@{}}
+$freeSpace = @{}
+$syncingDrive = $false
+function Get-SelectedBrowsers {
+    'clawbrowser'
+    $optionalBrowsers | Where-Object { $ui[$_].IsChecked }
+}
+function Get-SetupPath([string]$text) {
+    $path = $text.Trim().Replace('/', '\')
+    if ($path -notmatch '^(?:[A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+)' -or $path -match '[<>"|?*\x00-\x1f]' -or
+        $path.Substring(2).Contains(':') -or $path -match '(?:^|\\)[^\\]*[. ](?:\\|$)') { return }
+    try {
+        $full = [IO.Path]::GetFullPath($path)
+        $root = [IO.Path]::GetPathRoot($full)
+        if ($full.TrimEnd('\') -ne $root.TrimEnd('\') -and [IO.Directory]::Exists($root)) { return $full.TrimEnd('\') }
+    } catch { return }
+}
 function Test-SetupFolder([string]$folder) {
-    if ([IO.Path]::GetPathRoot($folder) -eq $folder) { return $false }
     if (!(Test-Path -LiteralPath $folder)) { return $true }
     if (!(Test-Path -LiteralPath $folder -PathType Container)) { return $false }
     if ($scope -eq $InstallScope -and $folder -eq $ExistingDirectory) { return $true }
     return $null -eq (Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop | Select-Object -First 1)
+}
+function Sync-Drive([string]$path) {
+    $root = if ($path -match '^([A-Za-z]):[\\/]') { $Matches[1].ToUpperInvariant() + ':\' }
+    if ($ui.Drives.SelectedItem.Tag -ne $root) {
+        $script:syncingDrive = $true
+        try { $ui.Drives.SelectedValue = $root } finally { $script:syncingDrive = $false }
+    }
+    $ui.DriveSpace.Text = if ($root -and $freeSpace.ContainsKey($root)) {
+        (L '{0:N0} GB free' 'Свободно {0:N0} ГБ') -f $freeSpace[$root]
+    } else { '' }
 }
 function Set-SetupHint($owner, [string]$text, [switch]$Below) {
     $hint = New-Object Windows.Controls.ToolTip
@@ -61,8 +87,7 @@ function Set-SetupHint($owner, [string]$text, [switch]$Below) {
 function Show-Options {
     $script:phase = 'options'
     $ui.Heading.Text = L 'Install Nextbrowser' 'Установка Nextbrowser'
-    $ui.ChooseLabel.Text = L 'Choose your browsers' 'Какие браузеры установить?'
-    Set-SetupHint $ui.clawbrowser (L 'The default Chromium browser for Nextbrowser profiles. Included in this installer.' 'Основной браузер для профилей Nextbrowser. Уже включён в установщик.')
+    $ui.ChooseLabel.Text = L 'Additional browsers' 'Дополнительные браузеры'
     Set-SetupHint $ui.camoufox (L 'A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately.' 'Браузер на базе Firefox для профилей, которым нужен движок Gecko. Скачивается отдельно.')
     Set-SetupHint $ui.dasbrowser (L 'An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.' 'Альтернативный браузер на базе Chromium для профилей Nextbrowser. Скачивается отдельно.')
     $ui.Consent.Content = L 'Allow diagnostic reports' 'Разрешить передачу отладочной информации?'
@@ -70,9 +95,12 @@ function Show-Options {
         else { L 'Send technical error reports to Nextbrowser. You can change this in Settings.' 'Отправлять в Nextbrowser отчёты об ошибках. Выбор можно изменить в настройках.' }
     Set-SetupHint $ui.Consent $consentHint
     $ui.AllUsers.Content = L 'Install for all Windows users' 'Установить для всех пользователей Windows'
-    $ui.Location.Content = L 'Change folder…' 'Изменить папку…'
+    $ui.DriveLabel.Text = L 'Install drive' 'Диск установки'
+    [Windows.Automation.AutomationProperties]::SetName($ui.Drives, $ui.DriveLabel.Text)
+    $ui.Location.Content = L 'Browse…' 'Обзор…'
+    [Windows.Automation.AutomationProperties]::SetName($ui.LocationPath, (L 'Installation folder' 'Папка установки'))
     $ui.LocationPath.Text = $folders[$scope]
-    Set-SetupHint $ui.LocationPath $folders[$scope]
+    Sync-Drive $folders[$scope]
     $ui.Language.Content = L 'Русский' 'English'
     Set-SetupHint $ui.MinimizeButton (L 'Minimize' 'Свернуть') -Below
     Set-SetupHint $ui.CloseButton (L 'Close' 'Закрыть') -Below
@@ -83,7 +111,7 @@ function Show-Options {
     $ui.Language.Visibility = 'Visible'
     $ui.Secondary.Visibility = $ui.Results.Visibility = 'Collapsed'
     $ui.Options.Visibility = 'Visible'
-    $ui.Location.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed
+    $ui.Location.IsEnabled = $ui.LocationPath.IsEnabled = $ui.Drives.IsEnabled = $ui.AllUsers.IsEnabled = !$script:installed
     $ui.Progress.IsIndeterminate = $false
     $ui.Progress.Value = 0
     $ui.Status.Text = ''
@@ -126,7 +154,7 @@ function Show-Failure([string]$message) {
     $ui.Status.Text = ''
 }
 function Start-Worker {
-    $chosen = @($jobs | Where-Object { $ui[$_].IsChecked })
+    $chosen = @(Get-SelectedBrowsers)
     $opts = @{runtimes=$chosen; diagnostics=$ui.Consent.IsChecked; retry=$script:retryIds}
     [IO.File]::WriteAllText((Join-Path $session 'options.json'), ($opts | ConvertTo-Json -Compress), $utf8)
     $statusFile = Join-Path $session 'status.json'
@@ -137,10 +165,17 @@ function Start-Worker {
 }
 function Start-Setup {
     try {
-        $location = $folders[$scope]
-        if (!$script:installed -and !(Test-SetupFolder $location)) {
-            $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.'
-            return
+        $location = Get-SetupPath $folders[$scope]
+        if (!$script:installed) {
+            if (!$location) {
+                $ui.Status.Text = L 'Enter a full folder path on an available drive.' 'Укажите полный путь к папке на доступном диске.'
+                return
+            }
+            if (!(Test-SetupFolder $location)) {
+                $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.'
+                return
+            }
+            $folders[$scope] = $location
         }
         $ui.CloseButton.IsEnabled = $false
         [void][IO.Directory]::CreateDirectory($session)
@@ -208,7 +243,7 @@ $timer.Add_Tick({
         }
         if (!(Test-Path -LiteralPath $registry)) { [void](New-Item -Path $registry) }
         Remove-ItemProperty -LiteralPath $registry -Name SetupPending,SetupDirectory,SetupScope -ErrorAction SilentlyContinue
-        Set-ItemProperty -LiteralPath $registry -Name SetupRuntimes -Value (($jobs | Where-Object { $ui[$_].IsChecked }) -join ',')
+        Set-ItemProperty -LiteralPath $registry -Name SetupRuntimes -Value ((Get-SelectedBrowsers) -join ',')
         $script:phase = 'done'
         $ui.CloseButton.IsEnabled = $true
         $script:exitCode = 0
@@ -233,20 +268,55 @@ $ui.Secondary.Add_Click({ if ($script:phase -eq 'done') { $window.Close() } else
 $ui.Language.Add_Click({ $script:ru = !$script:ru; Show-Options })
 $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
 $ui.CloseButton.Add_Click({ $window.Close() })
+foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+    if ($drive.DriveType -in 'Fixed','Removable','Network','Ram' -and $drive.IsReady) {
+        $item = New-Object Windows.Controls.ListBoxItem
+        $item.Tag = $drive.Name
+        $item.Content = $drive.Name.TrimEnd('\')
+        try { $freeSpace[$drive.Name] = $drive.AvailableFreeSpace / 1GB } catch { } # The volume may have been ejected.
+        [void]$ui.Drives.Items.Add($item)
+    }
+}
+foreach ($mode in 'user','machine') {
+    $path = Get-SetupPath $folders[$mode]
+    if ($path) { $driveFolders[$mode][[IO.Path]::GetPathRoot($path)] = $path }
+}
+$ui.LocationPath.Add_TextChanged({
+    $path = $ui.LocationPath.Text
+    $folders[$scope] = $path
+    Sync-Drive $path
+    $ui.Status.Text = ''
+})
+$ui.Drives.Add_SelectionChanged({
+    $root = $ui.Drives.SelectedItem.Tag
+    if ($script:syncingDrive -or !$root) { return }
+    $previous = Get-SetupPath $folders[$scope]
+    if ($previous) { $driveFolders[$scope][[IO.Path]::GetPathRoot($previous)] = $previous }
+    $target = $driveFolders[$scope][$root]
+    if (!$target) { $target = Join-Path $root $AppFolder }
+    $ui.LocationPath.Text = $target
+})
 $ui.Location.Add_Click({
-    $picker = New-Object Windows.Forms.FolderBrowserDialog
-    $owner = New-Object Windows.Forms.NativeWindow
     try {
-        $owner.AssignHandle(([Windows.Interop.WindowInteropHelper]::new($window)).Handle)
-        $picker.Description = L 'Select or create an empty installation folder.' 'Выберите или создайте пустую папку для установки.'
-        $current = $folders[$scope]
-        $picker.SelectedPath = if (Test-Path -LiteralPath $current) { $current } else { Split-Path -Parent $current }
-        if ($picker.ShowDialog($owner) -eq 'OK') {
-            if (Test-SetupFolder $picker.SelectedPath) { $folders[$scope] = $picker.SelectedPath; Show-Options }
-            else { $ui.Status.Text = L 'Choose an empty installation folder.' 'Выберите пустую папку для установки.' }
+        if (!('SetupFolderPicker' -as [type])) {
+            # NSIS also contains a native System.dll; compile from the CLR directory.
+            $framework = [Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+            $previousDirectory = [Environment]::CurrentDirectory
+            Push-Location -LiteralPath $framework
+            try {
+                [Environment]::CurrentDirectory = $framework
+                Add-Type -Path (Join-Path $PSScriptRoot 'SetupFolderPicker.cs')
+            } finally { Pop-Location; [Environment]::CurrentDirectory = $previousDirectory }
+        }
+        $start = Get-SetupPath $folders[$scope]
+        while ($start -and ![IO.Directory]::Exists($start)) { $start = [IO.Path]::GetDirectoryName($start) }
+        $owner = ([Windows.Interop.WindowInteropHelper]::new($window)).Handle
+        $selected = [SetupFolderPicker]::Choose($owner, $start, (L 'Choose an installation folder' 'Выберите папку установки'))
+        if ($selected) {
+            $ui.LocationPath.Text = $selected
+            $ui.LocationPath.Focus() | Out-Null
         }
     } catch { $ui.Status.Text = $_.Exception.Message }
-    finally { $owner.ReleaseHandle(); $picker.Dispose() }
 })
 $ui.AllUsers.Add_Checked({ $script:scope = 'machine'; Show-Options })
 $ui.AllUsers.Add_Unchecked({ $script:scope = 'user'; Show-Options })

@@ -43,10 +43,10 @@ async function runSetup({ folder, userData, setConsent, install, resolve, test =
   const options = JSON.parse((await fs.readFile(path.join(folder, "options.json"), "utf8")).replace(/^\uFEFF/, ""));
   if (!Array.isArray(options.runtimes) || !options.runtimes.every(id => runtimes.includes(id)) ||
       (typeof options.diagnostics !== "boolean" && options.diagnostics !== null)) throw Error("Invalid setup options");
-  const selected = [...new Set(options.runtimes)];
+  const selected = [...new Set(["clawbrowser", ...options.runtimes])];
   if (options.diagnostics !== null) setConsent(options.diagnostics);
   await fs.mkdir(userData, { recursive: true });
-  // Record the choice before any download, including interrupted installations.
+  // Save the required browser and the optional choices before installation starts.
   await writeJson(path.join(userData, preferencesFile), { runtimes: selected });
   const status = path.join(folder, "status.json");
   const checks = [];
