@@ -14,9 +14,8 @@ function Show-Account {
     $script:phase = 'account'
     Set-WindowLabels
     $ui.Heading.Text = L 'Welcome to Nextbrowser' 'Добро пожаловать в Nextbrowser'
-    $ui.Options.Visibility = $ui.Progress.Visibility = 'Collapsed'
-    $ui.Results.Visibility = $ui.Language.Visibility = $ui.Secondary.Visibility = 'Visible'
-    $ui.Secondary.Content = L 'Skip for now' 'Пропустить пока'
+    $ui.Options.Visibility = $ui.Progress.Visibility = $ui.Secondary.Visibility = 'Collapsed'
+    $ui.Results.Visibility = $ui.Language.Visibility = 'Visible'
     $ui.Primary.IsEnabled = $null -ne $script:accountPair -or $null -eq $script:accountRequest
     $ui.Primary.Content = if ($script:accountPair) { L 'Reopen browser' 'Снова открыть браузер' } else { L 'Sign in or create an account' 'Войти или создать аккаунт' }
     $ui.Description.Text = L 'Connect your Nextbrowser account before choosing where to install.' 'Войдите в аккаунт или создайте новый. Затем выберите место установки.'

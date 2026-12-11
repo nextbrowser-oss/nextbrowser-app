@@ -22,7 +22,7 @@ $driveCard.Add_LayoutUpdated({
     if ($driveGlass.Clip.Rect -ne $bounds) { $driveGlass.Clip.Rect = $bounds }
 })
 $ru = if ($env:NEXTBROWSER_SETUP_LANGUAGE) { $env:NEXTBROWSER_SETUP_LANGUAGE -eq 'ru' } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'ru' }
-$phase = 'options'
+$phase = 'account'
 $installed = $false
 $exitCode = 1
 $optionalBrowsers = @('camoufox','dasbrowser')
@@ -112,6 +112,7 @@ function Set-WindowLabels {
 }
 . (Join-Path $PSScriptRoot 'windows-setup-account.ps1')
 function Show-Options {
+    if (!$script:setupAccountKey) { return }
     $script:phase = 'options'
     $ui.Heading.Text = L 'Install Nextbrowser' 'Установка Nextbrowser'
     $ui.ChooseLabel.Text = L 'Additional browsers' 'Дополнительные браузеры'
@@ -296,9 +297,8 @@ $ui.Primary.Add_Click({
     } else { Start-Setup }
 })
 $ui.Secondary.Add_Click({
-    if ($script:phase -eq 'done') { $window.Close(); return }
-    if ($script:phase -eq 'account') { Stop-AccountSignIn }
-    Show-Options
+    if ($script:phase -eq 'done') { $window.Close() }
+    elseif ($script:phase -eq 'failed') { Show-Options }
 })
 $ui.Language.Add_Click({ $script:ru = !$script:ru; if ($script:phase -eq 'account') { Show-Account } else { Show-Options } })
 $ui.MinimizeButton.Add_Click({ $window.WindowState = 'Minimized' })
