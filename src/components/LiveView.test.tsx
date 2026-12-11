@@ -66,3 +66,29 @@ it("offers a restart when the running profile has no window to attach", async ()
   expect(showLiveStartPage).not.toHaveBeenCalled();
   expect(state.startRemoteStream).not.toHaveBeenCalled();
 });
+
+it("offers to attach the macOS browser again when it stays out of the panel", async () => {
+  const handlers: Record<string, (value: unknown) => void> = {};
+  vi.stubGlobal("nextbrowser", { platform: "darwin", on: (channel: string, handler: (value: unknown) => void) => {
+    handlers[channel] = handler;
+    return () => {};
+  } });
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  let starts = 0;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "live_window_available") return true;
+    if (command === "live_window_permission") return { trusted: true };
+    if (command === "live_window" && args?.operation === "start") return { ...session, id: `native-${++starts}` };
+    if (command === "live_window") return args?.operation === "release" ? null : { id: args?.id, attached: true };
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  mount();
+  const reattach = await screen.findByRole("button", { name: "Return to Nextbrowser" }, { timeout: 5000 });
+  reattach.click();
+  await vi.waitFor(() => expect(starts).toBe(2));
+  expect(invoke).toHaveBeenCalledWith("live_window", { operation: "release", id: "native-1" });
+
+  // Once the helper places the browser, the panel is the browser again.
+  handlers["live-window:visible"]?.(true);
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Return to Nextbrowser" })).toBeNull());
+}, 15_000);

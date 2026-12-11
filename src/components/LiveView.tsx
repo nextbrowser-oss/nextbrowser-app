@@ -54,6 +54,9 @@ function shouldSendKeyEvent(event: KeyboardEvent) {
 // Hover moves are sent at most this often while no button is pressed.
 const LIVE_HOVER_INTERVAL_MS = 50;
 
+// How long the panel may stay empty before offering to attach the browser again.
+const BROWSER_LOST_GRACE_MS = 3000;
+
 export function LiveView({ active, requestedKey, profileOptions, controlsOpen, onControlsChange, controlsAccessory, onOverview }: {
   active: boolean;
   requestedKey: string;
@@ -70,6 +73,9 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   const liveWindowRef = useRef<LiveWindowSession | null>(null);
   // macOS: whether the helper placed the browser, and its real frame.
   const browserPlacement = useRef<{ visible: boolean; frame: LiveWindowFrame | null }>({ visible: false, frame: null });
+  // macOS: the helper kept the window attached but could not show it in the
+  // panel for a while (another Space, a replaced or closed browser window).
+  const [browserLost, setBrowserLost] = useState(false);
   const nativeStage = useRef<HTMLDivElement>(null);
   const nativeLayoutActive = useRef(active);
   nativeLayoutActive.current = active;
@@ -559,6 +565,14 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsChange]);
 
+  // A new helper looks the browser window up again from scratch; if it cannot
+  // find one, the start reports needs-native-restart as usual.
+  const reattachLiveWindow = () => {
+    setBrowserLost(false);
+    stop();
+    void launchAndStream(launchTarget);
+  };
+
   const changeLiveWindow = async (operation: "detach" | "embed") => {
     const session = liveWindowRef.current;
     if (!session) return;
@@ -584,6 +598,20 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     let pending = false;
     let dirty = false;
     let lastLayout = "";
+    // Without a placed browser the panel stays opaque and empty. After a
+    // grace period offer to attach the window again with a fresh helper.
+    let lostTimer = 0;
+    const watchPlacement = () => {
+      const lost = window.nextbrowser?.platform === "darwin" && active && liveWindow.attached &&
+        !browserPlacement.current.visible;
+      if (!lost) {
+        if (lostTimer) window.clearTimeout(lostTimer);
+        lostTimer = 0;
+        setBrowserLost(false);
+      } else if (!lostTimer) {
+        lostTimer = window.setTimeout(() => { if (!disposed) setBrowserLost(true); }, BROWSER_LOST_GRACE_MS);
+      }
+    };
     const sync = async (checkStatus = false) => {
       if (disposed) return;
       if (pending) { dirty = true; return; }
@@ -625,6 +653,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     });
     const stopVisible = window.nextbrowser?.on?.("live-window:visible", visible => {
       browserPlacement.current.visible = visible === true;
+      watchPlacement();
       void sync(true);
     });
     const resize = new ResizeObserver(schedule);
@@ -632,10 +661,13 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     const mutation = new MutationObserver(schedule);
     mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-modal"] });
     window.addEventListener("resize", schedule);
+    watchPlacement();
     void sync(true);
     const timer = window.setInterval(() => void sync(true), 1000);
     return () => {
       disposed = true;
+      if (lostTimer) window.clearTimeout(lostTimer);
+      setBrowserLost(false);
       stopFrame?.();
       stopVisible?.();
       setLiveWindowHole(null);
@@ -846,6 +878,10 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         {liveWindow && !liveWindow.attached && <div className="live-empty-panel">
           <strong>{translate("The browser is in a separate window")}</strong>
           <button className="btn-bordered-prominent" onClick={() => void changeLiveWindow("embed")}>{translate("Return to Nextbrowser")}</button>
+        </div>}
+        {liveWindow?.attached && browserLost && <div className="live-empty-panel" role="status">
+          <strong>{translate("The browser is in a separate window")}</strong>
+          <button className="btn-bordered-prominent" onClick={reattachLiveWindow}>{translate("Return to Nextbrowser")}</button>
         </div>}
         {state === "needs-download" && chosenTarget && chosenTarget.runtime !== "multilogin" && (
           <div className="live-empty-panel">
