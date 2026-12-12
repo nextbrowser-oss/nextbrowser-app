@@ -103,8 +103,8 @@ interface ErrorReportingStatus {
   available: boolean;
 }
 
-const UI_SCALE_MIN = 0.8;
-const UI_SCALE_MAX = 1.3;
+const UI_SCALE_MIN = 0.5;
+const UI_SCALE_MAX = 2;
 const UI_SCALE_STEP = 0.1;
 
 function clampUiScale(value: number): number {
