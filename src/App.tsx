@@ -204,53 +204,55 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
   const canRetry = failed && errors.length === 0 && retryRuntimes.length > 0;
   const card = (
     <div className={"runtime-update-progress-card" + (needsAttention ? " needs-attention" : "") + (installing ? " is-running" : "")} role="status" aria-live="polite">
-      {installing ? <InstallationSpinner /> : (
-        <div className={"runtime-update-progress-mark" + (needsAttention ? " is-error" : " is-ready")}>
-          <Icon name={needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"} size={needsAttention ? 15 : 18} />
+      <header className="runtime-update-header">
+        {installing ? <InstallationSpinner /> : (
+          <div className={"runtime-update-progress-mark" + (needsAttention ? " is-error" : " is-ready")}>
+            <Icon name={needsAttention ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"} size={needsAttention ? 15 : 18} />
+          </div>
+        )}
+        <div className="runtime-update-progress-copy">
+          <strong>{installing ? translate("Setting up %1", status.currentName ?? "browsers") : status.status === "cancelled" ? translate("Browser setup stopped") : failed ? translate("Browser setup failed") : partial ? translate("Some browsers need attention") : translate("Browsers ready")}</strong>
+          <span className="muted small">{status.message && translate(status.message)}</span>
+          {installing && <>
+            {status.percent !== undefined && <span className="small">{status.percent}{translate("% downloaded")}</span>}
+            <button className="mini" disabled={status.cancelRequested} onClick={() => onCancel()}>{status.cancelRequested ? translate("Stopping…") : status.items?.length ? translate("Stop all installations") : status.canCancel ? translate("Cancel update") : translate("Stop after this component")}</button>
+          </>}
+        </div>
+        {/* Hiding never cancels: the update keeps running behind a top-bar chip. */}
+        <Tooltip content={installing ? translate("Hide update progress") : translate("Dismiss")}><button
+          className="plain-icon-btn plain-icon-btn-compact"
+          onClick={onClose}
+          aria-label={installing ? translate("Hide update progress") : translate("Dismiss update status")}
+        >
+          <Icon name="xmark" size={12} />
+        </button></Tooltip>
+      </header>
+      {!!errors.length && (
+        <div className="runtime-update-errors">
+          {errors.map((error) => (
+            <section className="runtime-update-error" key={error.runtime}>
+              <div className="runtime-update-error-heading">
+                <span>{translate("Could not update %1", error.name)}</span>
+                {error.code && <Tooltip content={error.code}><span className="runtime-update-error-code">{translate(error.category ?? "Update could not finish")}</span></Tooltip>}
+              </div>
+              {/* The next step is what the user needs first; the raw message is
+                  supporting detail, not the headline. */}
+              <p className="runtime-update-recovery">{translate(error.recovery ?? "Keep Nextbrowser open, then try again.")}</p>
+              <p className="muted small runtime-update-detail">{error.message}</p>
+              <div className="row runtime-update-error-actions">
+                {error.retryable !== false && <button className="secondary small" onClick={() => onRetry([error.runtime])}>{translate("Retry")} {error.name}</button>}
+                <button className="secondary small" onClick={() => onOpenManualGuide(error.releasePage)}>{translate("Update manually")}</button>
+              </div>
+            </section>
+          ))}
         </div>
       )}
-      <div className="runtime-update-progress-copy">
-        <strong>{installing ? translate("Setting up %1", status.currentName ?? "browsers") : status.status === "cancelled" ? translate("Browser setup stopped") : failed ? translate("Browser setup failed") : partial ? translate("Some browsers need attention") : translate("Browsers ready")}</strong>
-        <span className="muted small">{status.message && translate(status.message)}</span>
-        {installing && <>
-          {status.percent !== undefined && <span className="small">{status.percent}{translate("% downloaded")}</span>}
-          <button className="mini" disabled={status.cancelRequested} onClick={() => onCancel()}>{status.cancelRequested ? translate("Stopping…") : status.items?.length ? translate("Stop all installations") : status.canCancel ? translate("Cancel update") : translate("Stop after this component")}</button>
-        </>}
-        {!!errors.length && (
-          <div className="runtime-update-errors">
-            {errors.map((error) => (
-              <section className="runtime-update-error" key={error.runtime}>
-                <div className="runtime-update-error-heading">
-                  <span>{translate("Could not update %1", error.name)}</span>
-                  {error.code && <Tooltip content={error.code}><span className="runtime-update-error-code">{translate(error.category ?? "Update could not finish")}</span></Tooltip>}
-                </div>
-                {/* The next step is what the user needs first; the raw message is
-                    supporting detail, not the headline. */}
-                <p className="runtime-update-recovery">{translate(error.recovery ?? "Keep Nextbrowser open, then try again.")}</p>
-                <p className="muted small runtime-update-detail">{error.message}</p>
-                <div className="row runtime-update-error-actions">
-                  {error.retryable !== false && <button className="secondary small" onClick={() => onRetry([error.runtime])}>{translate("Retry")} {error.name}</button>}
-                  <button className="secondary small" onClick={() => onOpenManualGuide(error.releasePage)}>{translate("Update manually")}</button>
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
-        {canRetry && (
-          <div className="row runtime-update-error-actions">
-            <button className="secondary small" onClick={() => onRetry(retryRuntimes)}>{translate("Retry")}</button>
-          </div>
-        )}
-        {needsAttention && !errors.some(error => error.recovery) && <p className="runtime-update-requirements">{translate("Before retrying: keep Nextbrowser open, use a stable connection, make sure there is free disk space, and close any running browser toolset.")}</p>}
-      </div>
-      {/* Hiding never cancels: the update keeps running behind a top-bar chip. */}
-      <Tooltip content={installing ? translate("Hide — the update keeps running") : translate("Dismiss")}><button
-        className="plain-icon-btn plain-icon-btn-compact"
-        onClick={onClose}
-        aria-label={installing ? translate("Hide update progress") : translate("Dismiss update status")}
-      >
-        <Icon name="xmark" size={12} />
-      </button></Tooltip>
+      {canRetry && (
+        <div className="row runtime-update-error-actions">
+          <button className="secondary small" onClick={() => onRetry(retryRuntimes)}>{translate("Retry")}</button>
+        </div>
+      )}
+      {needsAttention && !errors.some(error => error.recovery) && <p className="runtime-update-requirements">{translate("Before retrying: keep Nextbrowser open, use a stable connection, make sure there is free disk space, and close any running browser toolset.")}</p>}
       {!!progressItems?.length && <div className="runtime-install-items">{progressItems.map(item =>
         <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} />)}</div>}
       {installing && !status.items?.length && <InstallationProgress label={translate("Updating %1", status.currentName ?? "browser toolsets")} percent={status.percent} />}

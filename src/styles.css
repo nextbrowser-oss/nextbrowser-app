@@ -3801,7 +3801,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   right: 18px;
   z-index: 1001;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 11px;
   width: min(480px, calc(100vw - 36px));
@@ -3828,13 +3828,32 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   padding: 16px;
   background: var(--overlay);
 }
+.runtime-update-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 11px;
+}
 .runtime-update-overlay .runtime-update-progress-card {
   position: static;
-  width: min(420px, 100%);
-  max-height: 85vh;
+  --dialog-scale: clamp(1, min(100vw / 1440px, 100vh / 900px), 1.65);
+  zoom: var(--dialog-scale);
+  width: min(480px, 100%);
+  max-height: calc(85vh / var(--dialog-scale));
+  padding: 16px;
+  gap: 14px;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   animation: browser-install-enter 160ms ease-out both;
 }
+.needs-attention .runtime-update-header {
+  align-items: center;
+  margin-inline: -16px;
+  padding: 0 16px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.needs-attention .runtime-update-progress-copy strong { font-size: 16px; }
+.needs-attention .runtime-update-progress-copy .small { font-size: 13px; }
 .runtime-update-progress-mark {
   display: grid;
   width: 34px;
@@ -3847,30 +3866,30 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .runtime-update-progress-mark.is-ready { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
 /* Deliberately calmer than a hard error color: this state is "needs a
    decision," not "something is broken/unsafe." */
-.runtime-update-progress-mark.is-error { width: 28px; height: 28px; color: var(--warn); background: var(--warn-soft); }
+.runtime-update-progress-mark.is-error { color: var(--warn); background: var(--warn-soft); }
 .runtime-update-progress-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .runtime-update-progress-copy strong { font-size: 14px; }
 .runtime-update-errors {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  margin-top: 4px;
 }
 .runtime-update-error {
-  padding: 9px;
+  padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-2);
 }
 .runtime-update-error-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 3px 8px;
   font-size: 12px;
   color: var(--muted);
 }
 .runtime-update-error-code {
-  flex: none;
   color: var(--muted);
   font-size: 11px;
 }
@@ -3879,7 +3898,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
    weight the rest of the card otherwise steals with size and red. */
 .runtime-update-recovery { color: var(--text); font-weight: 600; font-size: 13px; margin-top: 2px !important; }
 .runtime-update-detail { margin-top: 4px; }
-.runtime-update-error-actions { gap: 6px; margin-top: 8px; }
+.runtime-update-error-actions { flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.runtime-update-error-actions button { flex: 1 1 160px; }
 .runtime-update-requirements { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .runtime-update-progress-track {
   height: 4px;
