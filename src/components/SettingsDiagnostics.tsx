@@ -12,7 +12,7 @@ export function SettingsDiagnostics() {
     try { const result = await invoke<{ cliStatus?: string }>('support_diagnostics_copy'); setCliStatus(result?.cliStatus || 'unavailable'); setStatus('copied'); }
     catch { setStatus('error'); }
   };
-  return <div className="settings-row">
+  return <div className="settings-row settings-diagnostics">
     <div><strong>{translate("Support diagnostics")}</strong><p className="muted small">{translate("Versions, configuration, authorization and recent error references.")}</p>
       {status === 'error' && <p className="small" role="alert">{translate("Couldn't copy diagnostics. Try again.")}</p>}
       {status === 'copied' && <p className="small" role="status">{cliStatus === 'available' ? translate("Diagnostics copied.") : cliStatus === 'upgrade_required' ? translate("Diagnostics copied. Update nextctl for a complete report.") : translate("Diagnostics copied. CLI details are currently unavailable.")}</p>}
