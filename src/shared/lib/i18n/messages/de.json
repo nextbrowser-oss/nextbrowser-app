@@ -1,4 +1,12 @@
 {
+  "1 GB": "1 GB",
+  "Get %1": "%1 sichern",
+  "Check and get %1": "Prüfen und %1 sichern",
+  "GitHub connected": "GitHub verbunden",
+  "Restore traffic": "Datenvolumen wiederherstellen",
+  "Star Nextbrowser on GitHub to get %1 free": "Gib Nextbrowser auf GitHub einen Stern und erhalte %1 kostenlos",
+  "You removed your GitHub star": "Du hast deinen GitHub-Stern entfernt",
+  "No traffic was granted. Please check your GitHub star and try again.": "Es wurde kein Datenvolumen gutgeschrieben. Prüfe deinen Stern auf GitHub und versuche es erneut.",
   "Version %1 is ready to install when you quit Nextbrowser.": "Version %1 kann beim Beenden von Nextbrowser installiert werden.",
   "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Die Synchronisierung der Arbeitsbereiche ist vorübergehend nicht verfügbar. Versuche es in ein paar Minuten erneut.",
   "%1 s": "%1 s",

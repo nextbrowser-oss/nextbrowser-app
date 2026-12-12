@@ -1,4 +1,12 @@
 {
+  "1 GB": "1 ГБ",
+  "Get %1": "Отримати %1",
+  "Check and get %1": "Перевірити й отримати %1",
+  "GitHub connected": "GitHub підключено",
+  "Restore traffic": "Відновити трафік",
+  "Star Nextbrowser on GitHub to get %1 free": "Поставте зірку Nextbrowser на GitHub і отримайте %1 безкоштовно",
+  "You removed your GitHub star": "Ви прибрали зірку на GitHub",
+  "No traffic was granted. Please check your GitHub star and try again.": "Трафік не нараховано. Перевірте зірку на GitHub і повторіть спробу.",
   "Version %1 is ready to install when you quit Nextbrowser.": "Версія %1 готова до встановлення після виходу з Nextbrowser.",
   "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Сервіс синхронізації робочих просторів тимчасово недоступний. Спробуйте ще раз за кілька хвилин.",
   "%1 s": "%1 с",

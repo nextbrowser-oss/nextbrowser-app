@@ -1,9 +1,10 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useState } from "react";
-import { IconButton } from "../shared/ui";
+import { Button, IconButton, Popover } from "../shared/ui";
 import { useStore } from "../store";
 import { invoke } from "../electronBridge";
-import { GITHUB_STARS_REFRESH_EVENT } from "../lib/githubStarReward";
+import { GITHUB_STARS_REFRESH_EVENT, githubStarRewardLabel, shouldAskForGitHubStar } from "../lib/githubStarReward";
+import { GitHubStarCard } from "./GitHubStarReward";
 import { discordUrl, repoUrl } from "../constants";
 import { Icon } from "./Icon";
 
@@ -48,6 +49,20 @@ function GithubStarButton({ stars }: { stars?: number | null }) {
         {formatStars(stars)}
       </span>
     </IconButton>
+  );
+}
+
+function StarRewardButton() {
+  const status = useStore(state => state.githubStar);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [status]);
+  if (!shouldAskForGitHubStar(status)) return null;
+  const label = status?.revoked ? translate("Restore traffic") : translate("Get %1", githubStarRewardLabel(status));
+  return (
+    <Popover label={label} open={open} onOpenChange={setOpen} align="end" className="github-star-popover"
+      trigger={props => <Button {...props} className="community-reward">{label}</Button>}>
+      <GitHubStarCard surface="header" />
+    </Popover>
   );
 }
 
@@ -105,6 +120,7 @@ export function CommunityControls() {
   return (
     <div className="community-controls">
       <GithubStarButton stars={stars} />
+      <StarRewardButton />
       <DiscordButton />
     </div>
   );

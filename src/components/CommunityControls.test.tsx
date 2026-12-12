@@ -10,12 +10,44 @@ import { CommunityControls } from "./CommunityControls";
 const fixture = vi.hoisted(() => ({
   githubStar: undefined as GitHubStarStatus | null | undefined,
   invoke: vi.fn(async () => 67),
+  verifyGitHubStar: vi.fn(async () => undefined),
 }));
 vi.mock("../store", () => ({ useStore: (select: (state: typeof fixture) => unknown) => select(fixture) }));
 vi.mock("../electronBridge", () => ({ invoke: fixture.invoke }));
+vi.mock("../lib/analytics", () => ({ trackEvent: vi.fn() }));
 const status: GitHubStarStatus = { required: true, claimed: false, revoked: false, repoUrl, rewardBytes: 1_000_000_000 };
 const view = () => <TooltipProvider><CommunityControls /></TooltipProvider>;
-afterEach(() => { cleanup(); vi.restoreAllMocks(); fixture.invoke.mockClear(); fixture.githubStar = undefined; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); fixture.invoke.mockClear(); fixture.verifyGitHubStar.mockReset(); fixture.githubStar = undefined; });
+
+it("offers a decimal GB and checks once on return from GitHub", async () => {
+  fixture.githubStar = status;
+  const { rerender } = render(view());
+  fireEvent.click(screen.getByRole("button", { name: "Get 1 GB" }));
+  expect(screen.getByRole("dialog", { name: "Get 1 GB" }).textContent).toContain("GitHub connected");
+  fireEvent(window, new Event("focus"));
+  expect(fixture.verifyGitHubStar).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Open GitHub" }));
+  expect(fixture.invoke).toHaveBeenCalledWith("open_external", { url: repoUrl });
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  expect(fixture.verifyGitHubStar).toHaveBeenCalledTimes(1);
+  fixture.githubStar = { ...status, required: false, claimed: true };
+  rerender(view());
+  expect(screen.queryByText("Get 1 GB")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("allows manual verification and does not retry on focus afterwards", async () => {
+  fixture.githubStar = status;
+  fixture.verifyGitHubStar.mockRejectedValueOnce(new Error("Star missing"));
+  render(view());
+  fireEvent.click(screen.getByRole("button", { name: "Get 1 GB" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open GitHub" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and get 1 GB" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Star missing");
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  expect(fixture.verifyGitHubStar).toHaveBeenCalledTimes(1);
+});
 
 it("distinguishes an unverified star, a verified star, and a revoked star", async () => {
   fixture.githubStar = status;

@@ -1,4 +1,12 @@
 {
+  "1 GB": "1 GB",
+  "Get %1": "%1 al",
+  "Check and get %1": "Kontrol et ve %1 al",
+  "GitHub connected": "GitHub bağlı",
+  "Restore traffic": "Trafiği geri yükle",
+  "Star Nextbrowser on GitHub to get %1 free": "GitHub’da Nextbrowser’a yıldız ver ve ücretsiz %1 kazan",
+  "You removed your GitHub star": "GitHub yıldızını kaldırdın",
+  "No traffic was granted. Please check your GitHub star and try again.": "Trafik eklenmedi. GitHub yıldızını kontrol edip tekrar dene.",
   "Version %1 is ready to install when you quit Nextbrowser.": "Nextbrowser’dan çıktığınızda %1 sürümü kurulmaya hazır.",
   "Workspace sync is temporarily unavailable. Try again in a few minutes.": "Çalışma alanı eşitlemesi geçici olarak kullanılamıyor. Birkaç dakika sonra yeniden deneyin.",
   "%1 s": "%1 sn",

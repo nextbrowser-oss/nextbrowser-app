@@ -1,4 +1,5 @@
 import { humanBytes } from "../types";
+import { translate } from "../shared/lib/i18n";
 
 /**
  * The GitHub star reward, as the main process reads it from the backend.
@@ -26,7 +27,8 @@ export const GITHUB_STARS_REFRESH_EVENT = "nextbrowser:github-stars-refresh";
 
 /** "1 GB", or a neutral fallback when the backend did not say. */
 export function githubStarRewardLabel(status?: GitHubStarStatus | null): string {
-  return status && status.rewardBytes > 0 ? humanBytes(status.rewardBytes) : "1 GB";
+  if (!status || status.rewardBytes <= 0 || status.rewardBytes === 1_000_000_000) return translate("1 GB");
+  return humanBytes(status.rewardBytes);
 }
 
 /** The repository as "owner/name" for the link text. */
