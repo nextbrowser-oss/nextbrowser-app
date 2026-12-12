@@ -6497,19 +6497,17 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 /* Guide */
 .guide-page {
   line-height: 1.6;
+  padding-top: 12px;
   padding-bottom: 64px;
 }
-.guide-header {
+.guide-toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-  padding: 2px 0 18px;
-  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 16px;
 }
-.guide-header h2 { margin: 0; font-size: 28px; font-weight: 700; }
-.guide-header p { margin: 2px 0 0; max-width: 660px; }
-.guide-header .btn-bordered { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .guide-start-section { margin-bottom: 24px; container-type: inline-size; }
 .guide-section-heading {
   display: flex;

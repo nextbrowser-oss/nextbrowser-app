@@ -7,7 +7,6 @@
 .guide-mode-switch {
   display: inline-flex;
   gap: 4px;
-  margin: 0 0 24px;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 999px;

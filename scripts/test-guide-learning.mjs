@@ -227,6 +227,7 @@ try {
   assert.ok(await page.locator(".article-figure img").count() >= 2);
   for (const image of await page.locator(".article-figure img").all()) {
     await image.scrollIntoViewIfNeeded();
+    await page.waitForFunction((element) => element.complete, await image.elementHandle(), { timeout: 5000 });
     assert.ok(await image.evaluate((element) => element.complete && element.naturalWidth > 0), "screenshot loads");
   }
   await page.locator(".article-header").scrollIntoViewIfNeeded();

@@ -1,7 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useState } from "react";
 import { agentById } from "../agents";
-import { brandName } from "../constants";
 import { trackEvent } from "../lib/analytics";
 import {
   GUIDE_FEATURE_GROUPS,
@@ -19,7 +18,6 @@ import { guideBrowserSession, guideFirstTaskSent, guideSessionEverStarted, guide
 import { sequentialProgress } from "../lib/sequentialProgress";
 import { useStore } from "../store";
 import { clawbrowserTargetKey } from "../lib/liveProfileSwitch";
-import { BrandLogo } from "./BrandLogo";
 import {
   GuideActionModal,
   type GuideActionConfirmation,
@@ -340,31 +338,22 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
 
   return (
     <div className="page guide-page">
-      <div className="guide-header">
-        <BrandLogo size={52} />
-        <div>
-          <h2>{brandName}</h2>
-          <p className="muted">{translate("Connect what you need, then start a task.")}</p>
+      <div className="guide-toolbar">
+        <div className="guide-mode-switch" role="tablist" aria-label={translate("Guide mode")}>
+          {([
+            ["learn", "star.fill", translate("Learning")],
+            ["docs", "book.fill", translate("Documentation")],
+          ] as const).map(([id, icon, label]) => (
+            <button key={id} type="button" role="tab" id={`guide-mode-${id}`} aria-selected={mode === id}
+              aria-controls="guide-mode-panel" className={mode === id ? "is-active" : undefined}
+              onClick={() => { setMode(id); if (id === "learn") openArticle(undefined); }}>
+              <Icon name={icon} size={14} />{label}
+            </button>
+          ))}
         </div>
-        <span className="spacer" />
-        <button
-          className="btn-bordered"
-          onClick={showTour}
-        >
-          <Icon name="play.circle" size={14} />{translate("Replay tour")}</button>
-      </div>
-
-      <div className="guide-mode-switch" role="tablist" aria-label={translate("Guide mode")}>
-        {([
-          ["learn", "star.fill", translate("Learning")],
-          ["docs", "book.fill", translate("Documentation")],
-        ] as const).map(([id, icon, label]) => (
-          <button key={id} type="button" role="tab" id={`guide-mode-${id}`} aria-selected={mode === id}
-            aria-controls="guide-mode-panel" className={mode === id ? "is-active" : undefined}
-            onClick={() => { setMode(id); if (id === "learn") openArticle(undefined); }}>
-            <Icon name={icon} size={14} />{label}
-          </button>
-        ))}
+        <button type="button" className="btn-bordered" onClick={showTour}>
+          <Icon name="play.circle" size={14} />{translate("Replay tour")}
+        </button>
       </div>
 
       <div id="guide-mode-panel" role="tabpanel" aria-labelledby={`guide-mode-${mode}`}>
