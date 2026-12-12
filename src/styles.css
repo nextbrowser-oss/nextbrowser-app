@@ -6293,7 +6293,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   padding: 28px;
   text-align: center;
 }
-.scheduled-empty-state .muted { max-width: 360px; }
+.scheduled-empty-state strong { font-size: 16px; }
+.scheduled-empty-state .muted { max-width: 460px; font-size: 14px; line-height: 1.5; }
 .scheduled-empty-icon {
   width: 44px;
   height: 44px;
