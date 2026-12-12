@@ -39,3 +39,17 @@ it("leaves Escape to a nested editor instead of closing its parent", () => {
   fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
   expect(close).not.toHaveBeenCalled();
 });
+
+it("keeps a header action separate from the dialog name and dismissal", () => {
+  const create = vi.fn();
+  const close = vi.fn();
+  render(<Dialog title="Schedule" onClose={close} headerActions={<button onClick={create}>New schedule</button>}>
+    No scheduled runs yet
+  </Dialog>);
+  const dialog = within(screen.getByRole("dialog", { name: "Schedule" }));
+  fireEvent.click(dialog.getByRole("button", { name: "New schedule" }));
+  expect(create).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+});

@@ -10,8 +10,8 @@
 .utility-dialog .modal-card :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 .utility-dialog select option { color: var(--text); background: var(--bg); }
 .utility-dialog .connectors-page { padding: 0; }
-.utility-dialog .scheduled-page-card { width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
-.utility-dialog .scheduled-page-head { justify-content: flex-end; margin-bottom: 12px; }
+.utility-dialog .scheduled-page-card { width: auto; min-height: 0; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+
 .mcp-server-head { display: flex; align-items: center; gap: 12px; }
 .mcp-server-head p { margin: 4px 0 0; }
 .mcp-server-head > span { margin-inline-start: auto; }
