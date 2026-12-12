@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { projectSortOptions } from "../lib/projectTree";
+import { applyLanguage, isLanguage, languageNames, translate } from "../shared/lib/i18n";
 import { RecentProjects } from "./RecentProjects";
 
 const fixture = vi.hoisted(() => ({
@@ -15,6 +17,25 @@ const fixture = vi.hoisted(() => ({
 vi.mock("../store", () => ({ useStore: (select: (state: typeof fixture) => unknown) => select(fixture) }));
 beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
+
+it("localizes every project sort option in each translated interface", async () => {
+  try {
+    for (const language of Object.keys(languageNames)) {
+      if (!isLanguage(language) || language === "en") continue;
+      await applyLanguage(language);
+      const view = render(<RecentProjects />);
+      fireEvent.click(screen.getByRole("button", { name: translate("Open Projects") }));
+      fireEvent.click(screen.getByRole("combobox", { name: translate("Sort projects") }));
+      for (const { label } of projectSortOptions) {
+        expect(translate(label), language).not.toBe(label);
+        expect(screen.getByRole("option", { name: translate(label) })).toBeTruthy();
+      }
+      view.unmount();
+    }
+  } finally {
+    await applyLanguage("en");
+  }
+});
 
 it("opens Projects on hover without taking draft focus and remains open across the pointer gap", () => {
   vi.useFakeTimers();
@@ -82,7 +103,7 @@ it("keeps the dock open across selection, restores pin and sort, and returns to 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect((within(panel).getByRole("searchbox") as HTMLInputElement).value).toBe("Research");
     fireEvent.change(within(panel).getByRole("searchbox"), { target: { value: "" } });
-    fireEvent.click(within(panel).getByRole("combobox"));
+    fireEvent.click(within(panel).getByRole("combobox", { name: "Sort projects" }));
     fireEvent.click(screen.getByRole("option", { name: "Name · A to Z" }));
     const folders = () => within(dock).getAllByRole("treeitem").filter(item => item.getAttribute("aria-level") === "1");
     expect(folders()[0].textContent).toContain("Marketing");
