@@ -47,7 +47,9 @@ it("keeps a header action separate from the dialog name and dismissal", () => {
     No scheduled runs yet
   </Dialog>);
   const dialog = within(screen.getByRole("dialog", { name: "Schedule" }));
-  fireEvent.click(dialog.getByRole("button", { name: "New schedule" }));
+  const action = dialog.getByRole("button", { name: "New schedule" });
+  expect(document.activeElement).toBe(action);
+  fireEvent.click(action);
   expect(create).toHaveBeenCalledOnce();
   expect(close).not.toHaveBeenCalled();
   fireEvent.keyDown(document, { key: "Escape" });
