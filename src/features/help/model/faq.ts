@@ -122,15 +122,29 @@ export const faqGroups = (): FaqGroup[] => [
   },
 ];
 
+const searchTerms = (query: string) => query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+
 const matchesTerms = (item: FaqItem, terms: string[]) => {
   const text = `${item.question} ${item.answer}`.toLocaleLowerCase();
   return terms.every((term) => text.includes(term));
 };
 
 export function filterFaq(groups: FaqGroup[], query: string): FaqGroup[] {
-  const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const terms = searchTerms(query);
   if (terms.length === 0) return groups;
   return groups
     .map((group) => ({ ...group, items: group.items.filter((item) => matchesTerms(item, terms)) }))
     .filter((group) => group.items.length > 0);
+}
+
+/** Keep answer matches discoverable, but put the most relevant question first for Enter. */
+export function suggestedQuestions(groups: FaqGroup[], query: string): FaqItem[] {
+  const terms = searchTerms(query);
+  const items = groups.flatMap((group) => group.items);
+  if (!terms.length) return items;
+  const score = (item: FaqItem) => {
+    const title = item.question.toLocaleLowerCase();
+    return terms.filter((term) => title.includes(term)).length;
+  };
+  return items.filter((item) => matchesTerms(item, terms)).sort((a, b) => score(b) - score(a));
 }

@@ -4,6 +4,7 @@ import { useExitAnimation } from "../../../shared/lib/motion";
 import { Button, Glyph, IconButton } from "../../../shared/ui";
 import { faqGroups, filterFaq } from "../model/faq";
 import { FaqList } from "./FaqList";
+import { FaqSearch } from "./FaqSearch";
 import "./help.css";
 
 interface FaqPanelProps {
@@ -44,17 +45,7 @@ export function FaqPanel({ onClose, onOpenGuide, onFeedback }: FaqPanelProps) {
         </IconButton>
       </header>
 
-      <label className="faq-panel-search">
-        <Glyph name="search" size={14} />
-        <input
-          type="search"
-          autoFocus
-          value={query}
-          placeholder={translate("Search questions")}
-          aria-label={translate("Search questions")}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
+      <FaqSearch query={query} onChange={setQuery} />
 
       <div className="faq-panel-body">
         {groups.length > 0
