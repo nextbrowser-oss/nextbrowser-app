@@ -3836,7 +3836,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 }
 .runtime-update-overlay .runtime-update-progress-card {
   position: static;
-  --dialog-scale: clamp(1, min(100vw / 1440px, 100vh / 900px), 1.65);
+  /* A viewport-only ratio would cancel native zoom between the limits. */
+  --dialog-scale: clamp(1, .4 + .6 * min(100vw / 1440px, 100vh / 900px), 1.65);
   zoom: var(--dialog-scale);
   width: min(480px, 100%);
   max-height: calc(85vh / var(--dialog-scale));
