@@ -19,6 +19,14 @@
 .desktop-shell[data-custom-caption] .app-titlebar { padding-right: 8px; }
 .app-titlebar-logo .brand-logo { width: 24px; height: 24px; }
 .shared-popover.rail-navigation-popover { width: 240px; }
+.shared-popover.sidebar-extensions { width: 236px; }
+.shared-popover.personal-proxy-popover { width: 320px; }
+.shared-popover.recent-projects { width: 316px; }
+.personal-proxy-popover .live-session-search input::placeholder { color: var(--glass-inverse-muted); opacity: 1; }
+.rail-navigation-popover .personal-proxy-empty strong { font-size: 15px; }
+.rail-navigation-popover .personal-proxy-empty span { font-size: 13px; line-height: 1.45; }
+.personal-proxy-popover .proxy-sign-in { width: 100%; margin-bottom: 10px; padding: 9px; font-size: 14px; color: inherit; background: var(--glass-inverse-control); }
+.personal-proxy-popover .proxy-sign-in:hover { background: var(--glass-inverse-control-hover); }
 .workspace-app-folder section + section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--glass-inverse-control-hover); }
 .workspace-app-folder strong, .workspace-app-folder button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
 .workspace-app-folder strong { font-size: 12px; }
@@ -184,13 +192,13 @@
 .sidebar-settings-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-text); margin-inline-start: auto; }
 .is-compact .sidebar-settings-dot { position: absolute; top: 6px; right: 8px; }
 :is(.sidebar-extensions, .sidebar-help) { padding: 6px; border-radius: 14px; }
-.rail-popover-heading { padding: 4px 8px 6px; color: var(--glass-inverse-muted); font-size: 10px; font-weight: 600; }
+.rail-popover-heading { padding: 6px 8px 9px; color: var(--glass-inverse-text); font-size: 15px; font-weight: 650; }
 /* Same 9px inset and gap as a proxy row below (1px border + 8px padding), so the
    search field, row icons and action buttons sit in one column each. */
 .personal-proxy-popover > .live-session-tools { gap: 9px; margin-bottom: 8px; padding-inline: 9px; }
-:is(.sidebar-extensions, .sidebar-help) .sidebar-destination { width: 100%; height: 36px; padding: 6px 8px; color: var(--glass-inverse-text); box-shadow: none; }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination { width: 100%; height: 42px; padding: 8px 10px; color: var(--glass-inverse-text); box-shadow: none; }
 :is(.sidebar-extensions, .sidebar-help) .sidebar-destination:hover,
 :is(.sidebar-extensions, .sidebar-help) .sidebar-destination.active { background: var(--glass-inverse-control-hover); color: var(--glass-inverse-text); }
-:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-label { font-size: 12px; font-weight: 500; }
-:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-count { color: var(--glass-inverse-muted); }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-label { flex: 1; letter-spacing: .012em; font-size: 15px; font-weight: 500; }
+:is(.sidebar-extensions, .sidebar-help) .sidebar-destination-count { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--glass-inverse-muted); }
 :is(.sidebar-extensions, .sidebar-help) .sidebar-destination:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
