@@ -365,6 +365,40 @@ async function readJSON(file) {
   }
 }
 
+// The Windows Clawbrowser installer (a Chromium mini_installer) reinstalls into
+// the same folder without rewriting the release metadata, and different
+// Clawbrowser releases can share one Chromium version. Its setup.exe copy is
+// written on every install, so one newer than the metadata means the recorded
+// version may be stale.
+const WINDOWS_REINSTALL_SLACK_MS = 60_000;
+
+async function windowsReinstalledAfterMetadata(installRoot, metadataRoot, metadata) {
+  let recordedAt = Date.parse(metadata?.updated_at || "");
+  if (!Number.isFinite(recordedAt)) {
+    try {
+      recordedAt = (await fs.stat(path.join(metadataRoot, ".clawbrowser-browser-release.json"))).mtimeMs;
+    } catch {
+      return false;
+    }
+  }
+  let entries;
+  try {
+    entries = await fs.readdir(installRoot, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^\d+(?:\.\d+){3}$/.test(entry.name)) continue;
+    try {
+      const { mtimeMs } = await fs.stat(path.join(installRoot, entry.name, "Installer", "setup.exe"));
+      if (mtimeMs > recordedAt + WINDOWS_REINSTALL_SLACK_MS) return true;
+    } catch {
+      // This Chromium version folder has no installer copy.
+    }
+  }
+  return false;
+}
+
 async function installedClawbrowserVersion(runtimeRoot, executablePath = "", platform = process.platform) {
   const managedRoot = path.join(runtimeRoot, "data");
   const managedMetadata = await readJSON(path.join(managedRoot, ".clawbrowser-browser-release.json"));
@@ -382,6 +416,7 @@ async function installedClawbrowserVersion(runtimeRoot, executablePath = "", pla
     const recordedPath = metadata?.browser_path ? path.resolve(metadata.browser_path) : "";
     const legacyManaged = !recordedPath && root === managedRoot && (installRoot === managedRoot || path.dirname(installRoot) === managedRoot);
     if (metadata?.version && (recordedPath === executable || (macBundle && recordedPath === macBundle) || legacyManaged)) {
+      if (platform === "win32" && await windowsReinstalledAfterMetadata(installRoot, root, metadata)) return "";
       return normalizeVersion(metadata.version);
     }
   }
