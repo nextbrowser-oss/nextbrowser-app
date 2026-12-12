@@ -5039,7 +5039,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   display: flex;
   flex-direction: column;
   gap: 18px;
-  width: min(400px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   padding: 20px;
 }
 .guide-action-modal-heading {
@@ -6496,6 +6496,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 
 /* Guide */
 .guide-page {
+  /* Leave room for the lesson footer on short displays and preserve native zoom steps. */
+  zoom: clamp(1, .4 + .6 * min(100vw / 1380px, 100vh / 780px), 1.8);
   line-height: 1.6;
   padding-top: 12px;
   padding-bottom: 64px;
@@ -6631,8 +6633,10 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   gap: 10px;
   min-height: 130px;
 }
-.demo-card, .usage-card {
-  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+/* Keep the lift alongside the shared .claw-card theme transitions. */
+.guide-page :is(.demo-card, .feature-card, .usage-card) {
+  letter-spacing: .015em;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 220ms ease, transform 280ms ease;
 }
 .demo-card:hover, .usage-card:hover {
   border-color: var(--line-strong);
@@ -6651,9 +6655,9 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
 }
 .feature-card.claw-card:hover {
+  transform: translateY(-2px);
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--text) 5%, var(--card));
 }
@@ -6684,7 +6688,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   gap: 8px;
   min-width: 0;
 }
-.feature-title { font-size: 15px; line-height: 20px; }
+.feature-title { font-size: 15px; line-height: 20px; letter-spacing: .015em; }
 .feature-caption { margin: 0; font-size: 13px; line-height: 18px; }
 .feature-new-badge {
   flex: none;
@@ -6699,7 +6703,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .feature-card-chevron {
   flex: none;
   color: var(--muted);
-  transition: color 150ms ease, transform 150ms ease;
+  transition: color 150ms ease, transform 280ms ease;
 }
 .feature-card:hover .feature-card-chevron {
   color: var(--text);
@@ -6709,14 +6713,24 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 4px;
+  gap: 1px;
+  letter-spacing: .02em;
   margin-top: auto;
   color: var(--tint, var(--accent-text));
   font-size: 12px;
   font-weight: 700;
 }
-.usage-card-action svg { transition: transform 150ms ease; }
-.usage-card:hover .usage-card-action svg { transform: translateX(3px); }
+.usage-card-action svg {
+  transition: transform 280ms ease;
+}
+.usage-card:hover .usage-card-action svg {
+  transform: translateX(2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-page :is(.feature-card, .usage-card):hover,
+  .guide-page .feature-card:hover .feature-card-chevron,
+  .guide-page .usage-card:hover .usage-card-action svg { transform: none; }
+}
 
 /* Guide: Explore */
 .guide-features {
