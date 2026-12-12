@@ -829,7 +829,7 @@ interface State {
   closeUtilityDialog: () => void;
   setAppActive: (v: boolean) => void;
   setProfileSearch: (q: string) => void;
-  toggleProfileNameSort: () => void;
+  setProfileNameSort: (direction: "asc" | "desc" | undefined) => void;
   setSidebarWidth: (w: number) => void;
   setSidebarCollapsed: (v: boolean) => void;
   setChatListCollapsed: (v: boolean) => void;
@@ -5377,9 +5377,9 @@ export const useStore = create<State>((set, get) => {
     }
   },
   setProfileSearch: (q) => set({ profileSearch: q }),
-  toggleProfileNameSort: () => {
-    const direction = get().profileNameSort === "asc" ? "desc" : "asc";
-    settingsStorage.setItem("nextbrowser.profileNameSort", direction);
+  setProfileNameSort: (direction) => {
+    if (direction) settingsStorage.setItem("nextbrowser.profileNameSort", direction);
+    else settingsStorage.removeItem("nextbrowser.profileNameSort");
     set({ profileNameSort: direction });
   },
   setSidebarWidth: (w) => {
