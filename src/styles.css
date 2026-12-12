@@ -3696,7 +3696,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   inset: 0;
   box-sizing: border-box;
   padding: 16px;
-  background: var(--overlay);
+  background: var(--modal-scrim);
   display: grid;
   place-items: center;
   z-index: 100;
@@ -5034,9 +5034,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
-}
-.guide-action-overlay {
-  backdrop-filter: blur(5px);
 }
 .guide-action-modal {
   display: flex;
@@ -7984,7 +7981,7 @@ pre,
 }
 
 .modal-overlay {
-  backdrop-filter: blur(16px) saturate(115%);
+  backdrop-filter: blur(4px) saturate(110%);
 }
 
 .modal-card {
@@ -8028,6 +8025,9 @@ pre,
   --motion-response: 240ms;
   --motion-feedback: 90ms;
   --motion-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Page changes: an even ease, so the fade is seen rather than flashed. */
+  --motion-page: 320ms;
+  --motion-page-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   font-optical-sizing: auto;
 }
 
@@ -8060,6 +8060,7 @@ pre,
 }
 
 .modal-overlay.settings-overlay {
+  background: var(--overlay);
   backdrop-filter: blur(48px) saturate(115%);
 }
 
@@ -8079,6 +8080,38 @@ pre,
 @keyframes modal-materialize {
   from { opacity: 0; transform: translateY(8px) scale(0.985); filter: blur(3px); }
   to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+/* Page change: the page that opens fades in and rises slightly (fade-through).
+   Pages mount when their section opens, so this runs on every switch.
+   "backwards" leaves no transform behind: a lasting one would make the page
+   the containing block of its fixed dialogs. */
+.tab-content > :not(.chat-live-workspace, .main-view-anchor),
+.live-sessions-overview {
+  animation: page-enter var(--motion-page) var(--motion-page-ease) backwards;
+}
+
+/* Chat and Processes stay mounted and are shown again with display. On macOS
+   the Processes panel holds the native browser window, placed from this
+   layout, so these only fade: a shift would misplace the window for a moment. */
+.chat-live-workspace:not([hidden]),
+.persistent-tab-panel:not(.is-hidden) {
+  animation: page-fade var(--motion-page) var(--motion-page-ease) backwards;
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(4px); filter: blur(2px); }
+}
+
+@keyframes page-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-content > :not(.chat-live-workspace, .main-view-anchor),
+  .live-sessions-overview,
+  .chat-live-workspace:not([hidden]),
+  .persistent-tab-panel:not(.is-hidden) { animation: none; }
 }
 
 .sidebar-page-link,
