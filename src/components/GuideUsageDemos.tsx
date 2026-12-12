@@ -238,7 +238,7 @@ export const GUIDE_USAGE_DEMOS: Array<{
   },
   {
     title: "Change proxy country",
-    caption: "Prepare a Chat task that changes country and verifies the result.",
+    caption: "For a profile on the Nextbrowser proxy: prepare a Chat task that changes country and verifies the result.",
     tint: "var(--warn)",
     action: {
       kind: "chat",
@@ -303,7 +303,8 @@ export function GuideUsageSection() {
                 className="usage-card claw-card"
                 data-guide-demo={demo.title}
                 aria-label={`${actionLabel}: ${demo.title}`}
-                onClick={() => setPendingDemo(demo)}
+                // A Chat example replaces the current Chat draft, so it asks first.
+                onClick={() => demo.action.kind === "chat" ? setPendingDemo(demo) : openDemo(demo)}
               >
                 <div className="demo-player-wrap">
                   <DemoPlayer>

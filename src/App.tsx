@@ -25,6 +25,7 @@ import { useLiveSessions } from "./lib/useLiveSessions";
 import { UsageView } from "./components/UsageView";
 import { GuideView } from "./components/GuideView";
 import { FaqPanel } from "./features/help";
+import { PracticeCoach } from "./features/learning";
 import { UtilityDialogs } from "./components/UtilityDialogs";
 import { OnboardingView } from "./components/OnboardingView";
 import { DashboardKeyModal } from "./components/DashboardKeyModal";
@@ -1879,6 +1880,7 @@ export function App() {
           onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
         />
       )}
+      <PracticeCoach />
       {feedbackModal}
     </div></SessionMiniApps.Provider>
   );

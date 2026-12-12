@@ -587,6 +587,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                   onChoose={acceptCommand} />}
                 <textarea
                   ref={composerRef}
+                  data-learn="composer"
                   aria-label={translate("Message %1", agentName)}
                   rows={2}
                   role={activeCommand ? "combobox" : undefined}
@@ -755,7 +756,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
               <div className="empty-actions">
                 {!ready && builtinAgent && (
                   <Tooltip content={translate("Choose a model provider and add its key")}><button
-                    className="btn-bordered-prominent"
+                    className="btn-bordered-prominent" data-learn="agent-connect"
                     onClick={openAgentSettings}
                   >
                     <Icon name="bolt.fill" size={14} />{translate("Set up")} {agentName}
@@ -763,7 +764,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                 )}
                 {!ready && !builtinAgent && (
                   <Tooltip content={agentNeedsLogin ? translate("Log in to %1", agentName) : translate("Connect the selected agent CLI")}><button
-                    className="btn-bordered-prominent"
+                    className="btn-bordered-prominent" data-learn="agent-connect"
                     disabled={s.runtime[agentId]?.authorizing}
                     onClick={() => agentNeedsLogin ? s.loginAgent() : s.authorizeAgent()}
                   >
