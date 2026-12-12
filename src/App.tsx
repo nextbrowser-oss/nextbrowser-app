@@ -24,6 +24,8 @@ import { LiveSessionsGrid, LiveSessionsPopover } from "./components/LiveSessions
 import { useLiveSessions } from "./lib/useLiveSessions";
 import { UsageView } from "./components/UsageView";
 import { GuideView } from "./components/GuideView";
+import { FaqPanel } from "./features/help";
+import { PracticeCoach } from "./features/learning";
 import { UtilityDialogs } from "./components/UtilityDialogs";
 import { OnboardingView } from "./components/OnboardingView";
 import { DashboardKeyModal } from "./components/DashboardKeyModal";
@@ -327,21 +329,6 @@ function SettingsButton({ onClick, hasUpdate }: { onClick: () => void; hasUpdate
     >
       <Icon name="gearshape" size={18} />
       {hasUpdate && <span className="settings-update-dot" aria-hidden="true" />}
-    </button></Tooltip>
-  );
-}
-
-function FeedbackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Tooltip side="bottom" content={translate("Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)")}><button
-      className="titlebar-feedback"
-      type="button"
-      aria-haspopup="dialog"
-      onClick={onClick}
-      aria-label={translate("Send feedback. Shortcut: Command or Control, Shift, F")}
-    >
-      <Icon name="bubble.left.and.bubble.right.fill" size={17} />
-      <span>{translate("Feedback")}</span>
     </button></Tooltip>
   );
 }
@@ -886,6 +873,7 @@ export function App() {
   const [browserInstallHiddenKey, setBrowserInstallHiddenKey] = useState<string>();
   const [agentGateDismissed, setAgentGateDismissed] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [faqOpen, setFaqOpen] = useState(false);
   const [feedbackPromptPending, setFeedbackPromptPending] = useState(false);
   const feedbackPromptEvaluated = useRef(false);
   const trafficGatePromptOpen = useStore((s) => s.trafficGatePromptOpen && trafficGateState(s.proxy) === "blocked");
@@ -1679,7 +1667,6 @@ export function App() {
   const titlebarActions = <>
     {permission && (tab !== 'chat' || selectedConversation !== permission.conversationId || settingsOpen || utilityDialog || feedbackOpen) &&
       <TitlebarActions placement="workspace"><Button onClick={() => openPermissionChat(permission.conversationId)}>{translate("Review agent request")}</Button></TitlebarActions>}
-    {feedbackAvailable && <TitlebarActions placement="workspace"><FeedbackButton onClick={() => setFeedbackOpen(true)} /></TitlebarActions>}
     <TitlebarActions>
       <CommunityControls />
       <ThemeToggle theme={theme} onToggle={() => setThemePreference(theme === "dark" ? "light" : "dark")} />
@@ -1776,6 +1763,8 @@ export function App() {
           projectsDock={projectsDock}
           liveProjects={liveWorkspace ? { slot: liveProjectsSlot, showChat: () => focusLivePanel("chat") } : undefined}
           onOpenSettings={openSettingsFromButton}
+          onOpenFaq={() => setFaqOpen(true)}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
           liveDestination={<LiveSessionsPopover key={activeWorkspaceId} sessions={liveSessions} selected={tab === "live"}
             onOverview={showLiveOverview} onOpen={openLiveSession} />}
           settingsAttention={updateAvailable(appUpdate) || browserRuntimeUpdateAvailable(browserRuntimeUpdates)}
@@ -1884,6 +1873,14 @@ export function App() {
         <BrowserRuntimeUpdateProgress status={runtimeUpdateInstall} onCancel={cancelRuntimeUpdates} onClose={() => setRuntimeUpdateProgressHidden(true)} onRetry={installBrowserRuntimeUpdates} onOpenManualGuide={openBrowserRuntimeManualGuide} />
       )}
       {unexpectedError && <GlobalErrorNotice error={unexpectedError} onClose={() => setUnexpectedError(undefined)} />}
+      {faqOpen && (
+        <FaqPanel
+          onClose={() => setFaqOpen(false)}
+          onOpenGuide={() => setTab("guide")}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
+        />
+      )}
+      <PracticeCoach />
       {feedbackModal}
     </div></SessionMiniApps.Provider>
   );

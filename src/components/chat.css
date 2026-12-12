@@ -9,6 +9,16 @@
 .content-chat > .tabbar { border: 0; background: transparent; box-shadow: none; }
 .content-chat > .divider { display: none; }
 .chat { position: relative; }
+.chat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top right, transparent, var(--chat-toolbar-text));
+  opacity: .08;
+  /* Crop the original logo to its white arrow and scale it with both chat dimensions. */
+  mask: url("/nextbrowser-logo.svg#svgView(viewBox(6.5,6.5,19.5,19.5);preserveAspectRatio(none))") center / 100% 100% no-repeat luminance;
+}
 .chat .chat-header { position: absolute; z-index: 3; top: 10px; left: 16px; right: 16px; min-height: 0; height: auto; padding: 0; border: 0; background: transparent; backdrop-filter: none; pointer-events: none; }
 .chat .chat-header > * { pointer-events: auto; }
 .chat .chat-header > .spacer { pointer-events: none; }

@@ -14,7 +14,8 @@
 .widget-face, .widget-tile, .widget-thumbnail, .widget-thumbnail webview { width:100%; height:100%; min-width:0; min-height:0; }
 .panel-widget.is-control .widget-face { display:flex; align-items:center; width:max-content; }
 .panel-widget.is-control[data-sized] .widget-face { width:100%; }
-.panel-widget.is-control .widget-face .shared-icon-button { box-sizing:border-box; width:max-content; min-width:0; height:100%; }
+.panel-widget.is-control .widget-face .shared-icon-button { box-sizing:border-box; min-width:0; height:100%; }
+.panel-widget.is-control .widget-face .shared-icon-button--labelled { width:max-content; }
 .panel-widget.is-control .script-wrap { height:100%; }
 .panel-widget.is-control[data-sized] .widget-face :is(.shared-icon-button,.script-wrap) { width:100%; }
 .panel-widget.is-control[data-icon-only] .shared-icon-button span { display:none; }

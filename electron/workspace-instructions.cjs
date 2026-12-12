@@ -2,6 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { TAB_INSTRUCTIONS } = require("./tab-mcp.cjs");
 const harness2 = require("./harness2.cjs");
+const { HELP_SKILL_WORKSPACE_PATH, installHelpSkill } = require("./help-skill.cjs");
 
 const START = "<!-- NEXTBROWSER MANAGED INSTRUCTIONS START -->";
 const END = "<!-- NEXTBROWSER MANAGED INSTRUCTIONS END -->";
@@ -34,6 +35,7 @@ function managedInstructions(browserContext = "") {
 - Authentication is managed by the Nextbrowser app. Never search for, read, print, copy, or ask the user to paste API keys, tokens, environment variables, or browser configuration files.
 - If a Nextbrowser command reports an authentication error, retry that command once. If it still fails, ask the user to reconnect their account in Nextbrowser; do not troubleshoot by inspecting secrets.
 - Keep filesystem work inside this workspace unless the user explicitly supplies another exact path.
+- When the user asks how Nextbrowser itself works or what an error in the app means, answer by following \`${HELP_SKILL_WORKSPACE_PATH}\` instead of running browser or terminal commands.
 ${browserContext.trim() ? `\n${browserContext.trim()}\n` : ""}
 ${END}`;
 }
@@ -53,6 +55,7 @@ function mergeManagedInstructions(existing = "", browserContext = "") {
 }
 
 async function ensureWorkspaceInstructions(workspaceDir, browserContext = "") {
+  await installHelpSkill(workspaceDir);
   for (const name of ["AGENTS.md", "CLAUDE.md"]) {
     const file = path.join(workspaceDir, name);
     let existing = "";
