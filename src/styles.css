@@ -4178,6 +4178,9 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 }
 /* Settings: a section rail on the left, one scrolling panel on the right. */
 .modal-card.settings-modal {
+  /* A viewport-only ratio would cancel native zoom between the limits. */
+  --dialog-scale: clamp(1, .4 + .6 * min(100vw / 1440px, 100vh / 900px), 1.65);
+  zoom: var(--dialog-scale);
   width: min(760px, calc(100vw - 32px));
   height: min(600px, calc(100vh - 48px));
   padding: 0;
@@ -4197,7 +4200,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-modal-header strong { font-size: 14px; font-weight: 650; }
 .settings-layout { display: flex; flex: 1; min-height: 0; }
 .settings-rail {
-  width: 176px;
+  width: 212px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -4225,7 +4228,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-rail-item:hover { background: var(--surface-2); color: var(--text); }
 .settings-rail-item.is-active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .settings-rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; }
+.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .settings-rail-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .settings-panel {
   flex: 1;
@@ -4277,7 +4280,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-proxy-usage .proxy-usage-date-range { flex-wrap: wrap; }
 .settings-proxy-usage .proxy-usage-presets { flex-wrap: wrap; }
 @media (max-width: 600px) {
-  .settings-rail { width: 120px; padding: 8px 4px; }
+  .settings-diagnostics { flex-direction: column; align-items: stretch; gap: 8px; overflow-wrap: anywhere; }
+  .settings-rail { width: min(190px, 40vw); padding: 8px 4px; }
   .settings-rail-item { padding: 8px 6px; gap: 6px; }
   .settings-panel { padding: 14px 12px; }
   .settings-runtime-row { flex-wrap: wrap; }
