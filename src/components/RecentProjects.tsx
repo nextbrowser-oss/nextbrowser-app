@@ -58,8 +58,8 @@ export function RecentProjects({ activeId, open: controlledOpen, onOpenChange, b
     <div className="profile-list-tools project-list-tools">
       <label className="project-search"><input ref={docked ? search : undefined} type="search" data-autofocus aria-label={translate("Search projects")}
         placeholder={translate("Search projects")} value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <Select label={translate("Sort projects")} triggerContent={<><Glyph name="arrow-down" size={12} /><span>{translate("Sort")}</span></>}
-        value={sort} options={projectSortOptions} onChange={value => {
+      <Select label={translate("Sort projects")} triggerContent={<><span>{translate("Sort")}</span><Glyph name="chevron-down" size={14} /></>}
+        value={sort} options={projectSortOptions.map(option => ({ ...option, label: translate(option.label) }))} onChange={value => {
           const next = projectSortMode(value);
           setSort(next);
           settingsStorage.setItem("nextbrowser.projectSort", next);
