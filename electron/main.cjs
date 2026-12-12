@@ -2024,13 +2024,17 @@ const APP_UPDATES_UNAVAILABLE = /app-update\.yml|No published versions on GitHub
 function configureAutoUpdater() {
   if (!appUpdatesSupported()) return;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.autoInstallOnAppQuit = process.platform === "win32";
   autoUpdater.on("checking-for-update", () => setAppUpdateStatus("checking"));
-  autoUpdater.on("update-available", (info) => setAppUpdateStatus("available", { version: info.version }));
+  autoUpdater.on("update-available", (info) => {
+    setAppUpdateStatus("available", { version: info.version });
+    if (process.platform === "win32") void downloadAppUpdate();
+  });
   autoUpdater.on("update-not-available", (info) => setAppUpdateStatus("not-available", { version: info.version }));
   autoUpdater.on("download-progress", (progress) => setAppUpdateStatus("downloading", { version: appUpdateStatus.version, percent: Math.round(progress.percent ?? 0) }));
   autoUpdater.on("update-downloaded", (info) => setAppUpdateStatus("downloaded", { version: info.version }));
   autoUpdater.on("error", (error) => {
+    if (!appQuitting) quittingForUpdate = false;
     // The updater emits the error before the promise of the call that failed
     // rejects, so the status still names the phase. reportUpdaterError then
     // finds the error judged and does not report it twice.
@@ -2050,6 +2054,7 @@ function reportUpdaterError(error, phase) {
   }
 }
 function checkForAppUpdate() {
+  if (appUpdateStatus.status === "downloading") return null;
   if (!appUpdatesSupported()) {
     setAppUpdateStatus("disabled", { message: "App updates are unavailable in this build." });
     return null;
@@ -2735,12 +2740,13 @@ async function invokeCommand(command, args = {}, sender) {
     }
     case "app_download_update": return downloadAppUpdate();
     case "app_install_update": {
-      if (appUpdateStatus.status !== "downloaded" || browserRuntimeInstaller?.isActive()) return false;
+      if (appUpdateStatus.status !== "downloaded" || quittingForUpdate || browserRuntimeInstaller?.isActive()) return false;
       try {
         // The installer takes over on quit; error reports wait for next launch.
         quittingForUpdate = true;
+        await prepareScheduleQuit(BrowserWindow.getAllWindows().find(window => chromeWindows.has(window)));
         errorReporter.persistSync();
-        autoUpdater.quitAndInstall(false, true);
+        autoUpdater.quitAndInstall(process.platform === "win32", true);
         return true;
       } catch (error) {
         quittingForUpdate = false;
@@ -4548,6 +4554,12 @@ app.on("before-quit", (event) => {
   cancelAllAutomationPageRecordings();
 });
 app.on("will-quit", () => {
+  // A scheduler handoff or reset relaunches this executable immediately.
+  // Leave a downloaded update pending instead of replacing files under it.
+  if (gotLock && !scheduleWorker && process.platform === "win32" && !quittingForUpdate &&
+      (restartForSchedules || workspaceResetInProgress || browserRuntimeInstaller?.isActive())) {
+    autoUpdater.autoInstallOnAppQuit = false;
+  }
   if (!gotLock || scheduleWorker || !restartForSchedules || quittingForUpdate) return;
   const args = process.argv.slice(1).filter(arg => arg !== SCHEDULE_WORKER_ARG && !arg.startsWith(`${DEEP_LINK_PROTOCOL}:`));
   app.relaunch({ args: [...args, SCHEDULE_WORKER_ARG] });
