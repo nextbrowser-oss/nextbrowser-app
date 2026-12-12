@@ -191,8 +191,13 @@ function useFittedHeight() {
         setHeight(undefined);
         return;
       }
-      const top = Math.max(rect.top, STICKY_TOP);
-      const fitted = Math.round(Math.min(rect.bottom, window.innerHeight - BOTTOM_GAP) - top);
+      // DOM rectangles include CSS zoom. Convert back to layout pixels before
+      // setting the height, otherwise the card can enlarge its own scroll range.
+      const zoom = element.currentCSSZoom || 1;
+      const page = element.closest(".guide-page")?.getBoundingClientRect();
+      const top = Math.max(rect.top, (page?.top ?? 0) + STICKY_TOP * zoom);
+      const bottom = Math.min(rect.bottom, page?.bottom ?? window.innerHeight);
+      const fitted = Math.floor((Math.min(bottom, window.innerHeight - BOTTOM_GAP * zoom) - top) / zoom);
       setHeight(Math.max(MIN_CARD_HEIGHT, fitted));
     };
     const schedule = () => { if (!raf) raf = window.requestAnimationFrame(update); };
