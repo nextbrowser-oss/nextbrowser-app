@@ -1251,7 +1251,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
   const personalProxyList = (query: string) => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const filtered = s.personalProxies.filter(proxy => words.every(word => `${proxy.name} ${proxy.host} ${proxy.port} ${proxy.scheme}`.toLowerCase().includes(word)));
-    return <>{!s.authed && <button type="button" onClick={() => s.setDashboardKeyPromptOpen(true)}>{translate("Sign in to load your proxies")}</button>}
+    return <>{!s.authed && <Button className="proxy-sign-in" onClick={() => s.setDashboardKeyPromptOpen(true)}>{translate("Sign in to load your proxies")}</Button>}
                 {filtered.length ? (
                   <div className="personal-proxy-list">
                     {filtered.map((proxy) => {
