@@ -1,3 +1,4 @@
+import { Tooltip } from "../shared/ui";
 import { translate } from "../shared/lib/i18n";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./Icon";
@@ -36,8 +37,7 @@ export function SettingsRail({
         const selected = item.id === section;
         const note = attention[item.id];
         return (
-          <button
-            key={item.id}
+          <Tooltip key={item.id} content={note ? `${item.label}: ${note}` : null}><button
             ref={(node) => { tabs.current[item.id] = node; }}
             id={settingsTabId(item.id)}
             type="button"
@@ -52,7 +52,7 @@ export function SettingsRail({
             <Icon name={item.icon} size={15} />
             <span>{item.label}</span>
             {note && <span className="settings-rail-dot" aria-hidden="true" />}
-          </button>
+          </button></Tooltip>
         );
       })}
     </div>
