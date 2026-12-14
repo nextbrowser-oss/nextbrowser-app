@@ -18,12 +18,14 @@ type Gesture = { id: number; capture: HTMLElement; x: number; y: number } & (
 const builtInNames = { live: "Processes", chat: "Chat", projects: "Projects" };
 const rectStyle = ({ left, top, width, height }: Rect): CSSProperties => ({ left, top, width, height });
 
-export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, focus, onFocusPanel, projectsRef, chat, children, layout, setLayout, apps, owner, onCloseApp, onGuestReady }: {
+export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, focus, onFocusPanel, projectsRef, chat, children, layout, setLayout, apps, owner, onCloseApp, onGuestReady, onLiveMenu }: {
   visible: boolean; live: boolean; browserOpen: boolean; onToggle: () => void;
   focus: LivePanel[]; onFocusPanel: (panel: LivePanel) => void; projectsRef: RefCallback<HTMLDivElement>;
   chat: ReactNode; children: ReactNode; layout: Dock; setLayout: (next: Dock) => void;
   apps: readonly (AppInfo & { generation: string })[]; owner?: string; onCloseApp: (panel: LivePanel) => void;
   onGuestReady?: (id: string) => void;
+  /** Opens the process menu at the Processes tab, or closes it with null. */
+  onLiveMenu?: (anchor: HTMLElement | null) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ left: 0, top: 0, width: 0, height: 0 });
@@ -68,6 +70,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, focus,
   }
 
   function place(panel: LivePanel, dest: Drop) {
+    onLiveMenu?.(null);
     setLayout(dockPanel(layout, panel, dest.target, dest.edge));
     if (panel === "live" && !browserOpen) onToggle();
     onFocusPanel(panel);
@@ -174,11 +177,18 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, focus,
         <div className={glassSurfaceClassName + " live-workspace-pill"}>
           {!live && group.tabs.includes("chat") && <MainViewNavigation onSelectPrimary={() => onFocusPanel("chat")} primaryActive={group.selected === "chat"} />}
           <div className="live-workspace-tabs" role="tablist" aria-label={group.tabs.map(name).join(" / ") + " panels"}>
-          {group.tabs.map((tab, i) => (!live && tab === "chat") ? null : <Tooltip key={tab} content={translate("Drag %1 to move panel", name(tab))}>
+          {group.tabs.map((tab, i) => (!live && tab === "chat") ? null : <Tooltip key={tab} content={tab === "live" && onLiveMenu ? translate("Drag %1 to move panel. Right-click for options.", name(tab)) : translate("Drag %1 to move panel", name(tab))}>
             <button type="button" role="tab" id={"live-tab-" + tab} aria-controls={tab === "live" ? "live-browser-pane" : "live-side-" + tab}
               data-lifted={dragging === tab || undefined} aria-selected={group.selected === tab} tabIndex={group.selected === tab || (!live && group.selected === "chat" && tab === group.tabs.find(isMiniPanel)) ? 0 : -1} onClick={() => onFocusPanel(tab)}
-              onPointerDown={event => begin(event, tab)}
+              aria-haspopup={tab === "live" && onLiveMenu ? "dialog" : undefined}
+              onPointerDown={event => { if (event.button === 0) onLiveMenu?.(null); begin(event, tab); }}
+              onContextMenu={tab === "live" && onLiveMenu ? event => { event.preventDefault(); cancel(); onLiveMenu(event.currentTarget); } : undefined}
               onKeyDown={event => {
+                if (tab === "live" && onLiveMenu && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+                  event.preventDefault();
+                  onLiveMenu(event.currentTarget);
+                  return;
+                }
                 if (dockShortcut(event, tab) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
                 const tabs = group.tabs;

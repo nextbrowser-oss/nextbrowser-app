@@ -57,12 +57,12 @@ const LIVE_HOVER_INTERVAL_MS = 50;
 // How long the panel may stay empty before offering to attach the browser again.
 const BROWSER_LOST_GRACE_MS = 3000;
 
-export function LiveView({ active, requestedKey, profileOptions, controlsOpen, onControlsChange, controlsAccessory, onOverview }: {
+export function LiveView({ active, requestedKey, profileOptions, controlsAnchor, onControlsClose, controlsAccessory, onOverview }: {
   active: boolean;
   requestedKey: string;
   profileOptions: LiveSessionOption[];
-  controlsOpen: boolean;
-  onControlsChange: (open: boolean) => void;
+  controlsAnchor: HTMLElement | null;
+  onControlsClose: () => void;
   controlsAccessory?: ReactNode;
   onOverview: () => void;
 }) {
@@ -545,7 +545,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   useEffect(() => {
     if (!active) {
       autoStarted.current = "";
-      onControlsChange(false);
+      onControlsClose();
       return;
     }
     const previous = liveSelection.current;
@@ -563,7 +563,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     void launchAndStream(key);
     // The stream actions use the current render; rerun only when its target or readiness changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsChange]);
+  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsClose]);
 
   // A new helper looks the browser window up again from scratch; if it cannot
   // find one, the start reports needs-native-restart as usual.
@@ -936,7 +936,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
             <Icon name="video.fill" size={34} className="muted" />
             <strong>{launchTarget ? translate("Browser view is off") : translate("No browser profile selected")}</strong>
             <p className="muted">
-              {launchTarget ? translate("Resume the browser in Processes.") : translate("Open process controls to manage profiles in this workspace.")}
+              {launchTarget ? translate("Resume the browser in Processes.") : translate("Right-click the Processes tab to choose a profile.")}
             </p>
             {launchTarget && <button
               className="btn-bordered-prominent live-stream-btn"
@@ -1002,7 +1002,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         {stage}
         {inputWarning && <div className="live-input-warning" role="status">{inputWarning}</div>}
       </>}
-      {active && <LiveControls open={controlsOpen} onOpenChange={onControlsChange}>
+      {active && <LiveControls anchor={controlsAnchor} onClose={onControlsClose}>
         {controlsAccessory}
         <IconButton appearance="plain" label={translate("All Processes")} text={translate("Processes")} onClick={onOverview}><Glyph name="activity" size={14} /></IconButton>
         <div className="live-controls">

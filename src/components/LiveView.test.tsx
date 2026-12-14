@@ -23,11 +23,11 @@ vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
 vi.mock("../lib/liveStartPage", () => ({ showLiveStartPage: vi.fn(async () => {}) }));
 
 const session = { id: "native-session", attached: true };
-const onControlsChange = () => {};
+const onControlsClose = () => {};
 const localKey = clawbrowserTargetKey("local");
-const mount = () => render(<TooltipProvider><LiveView active controlsOpen requestedKey={localKey}
+const mount = () => render(<TooltipProvider><LiveView active controlsAnchor={document.body} requestedKey={localKey}
   profileOptions={[{ key: localKey, label: "Local", running: true, target: { runtime: "clawbrowser", profile: "local" } }]}
-  onControlsChange={onControlsChange} onOverview={() => {}} /></TooltipProvider>);
+  onControlsClose={onControlsClose} onOverview={() => {}} /></TooltipProvider>);
 
 beforeEach(() => {
   vi.clearAllMocks();
