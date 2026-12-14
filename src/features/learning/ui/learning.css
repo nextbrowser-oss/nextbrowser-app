@@ -1,5 +1,5 @@
 /* Per-level colors are set inline from the level data; these are the defaults. */
-.learn-node, .learn-badge, .learn-level, .learn-coach-layer { --level-tint: var(--accent); }
+.learn-node, .learn-badge, .learn-level, .learn-coach-layer, .learn-course { --level-tint: var(--accent); }
 .level-art { --art-tint: var(--accent); }
 .article-card, .article-reader { --article-tint: var(--accent); }
 
@@ -71,8 +71,6 @@
 }
 .learn-rank-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .learn-rank-copy strong { font-size: 15px; }
-.learn-rank-xp { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.learn-rank-xp strong { font-size: 18px; color: var(--text); }
 .learn-meter { height: 8px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }
 .learn-meter > span {
   display: block;
@@ -201,14 +199,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.learn-node-xp {
-  flex: none;
-  color: var(--warn);
-  font-size: 12px;
-  font-weight: 700;
-}
-.learn-node.is-complete .learn-node-xp { color: var(--success); }
-.learn-node.is-locked .learn-node-xp { color: var(--muted); }
+.learn-node-done { flex: none; color: var(--success); }
 
 /* ---------- Level card ---------- */
 /* The frame fills the column without adding to its height; the card inside
@@ -265,7 +256,7 @@
   animation: learn-cue 1.6s ease-in-out infinite;
 }
 @keyframes learn-cue { 50% { transform: translate(50%, 3px); } }
-.learn-level-art { display: block; width: 100%; height: auto; max-height: 280px; margin-bottom: 14px; }
+.learn-level-art { display: block; width: 100%; height: auto; max-height: 180px; margin-bottom: 14px; }
 .learn-level-kicker {
   display: flex;
   flex-wrap: wrap;
@@ -277,7 +268,7 @@
   letter-spacing: .05em;
   text-transform: uppercase;
 }
-.learn-xp-chip, .learn-state-chip, .learn-badge-chip {
+.learn-state-chip, .learn-badge-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -288,36 +279,17 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.learn-xp-chip { background: var(--warn-soft); color: var(--warn); }
 .learn-badge-chip { background: color-mix(in srgb, var(--level-tint) 18%, transparent); color: var(--text); }
 .learn-state-chip.is-complete { background: var(--green-soft); color: var(--success); }
 .learn-state-chip.is-locked { background: var(--surface-3); color: var(--muted); }
 .learn-level h3 { margin: 6px 0 8px; font-size: 24px; line-height: 30px; }
 .learn-level-scroll > p { margin: 0 0 10px; color: var(--text-secondary); font-size: 14px; line-height: 21px; }
-.learn-reward {
-  display: flex;
-  gap: 12px;
-  margin: 14px 0 6px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--level-tint) 35%, var(--line));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--level-tint) 8%, transparent);
-}
-.learn-reward > span:last-child { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; line-height: 19px; }
-.learn-reward-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  flex: none;
-  background: var(--level-tint);
-  color: var(--bg);
-}
+.learn-level-scroll > .learn-reward { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; font-size: 13px; line-height: 19px; }
+.learn-reward svg { flex: none; color: var(--level-tint); }
 .learn-steps-title { margin: 16px 0 8px; font-size: 14px; }
 .learn-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.learn-steps li { display: flex; gap: 10px; }
-.learn-steps li > span:last-child { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 19px; }
+.learn-steps li { display: flex; align-items: center; gap: 10px; }
+.learn-steps li > span:last-child { font-size: 13.5px; line-height: 19px; }
 .learn-step-num {
   display: grid;
   place-items: center;
@@ -401,6 +373,17 @@
 
 /* ---------- Coach (practice) ---------- */
 .learn-coach-layer { position: fixed; inset: 0; z-index: 10000; pointer-events: none; }
+/* Darkens the whole window around the lit control. */
+.learn-shade {
+  position: fixed;
+  border-radius: 12px;
+  box-shadow: 0 0 0 200vmax var(--overlay);
+  transition: top 160ms ease, left 160ms ease, width 160ms ease, height 160ms ease;
+  animation: learn-shade-in 220ms ease backwards;
+}
+/* A window already has its own backdrop. */
+.learn-shade.is-window { box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--overlay) 50%, transparent); }
+@keyframes learn-shade-in { from { opacity: 0; } }
 .learn-spotlight {
   position: fixed;
   border: 2px solid var(--level-tint);
@@ -500,6 +483,13 @@
 .learn-coach.is-finished > p.muted { margin: 0; }
 .learn-coach-actions { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 4px; }
 .learn-coach-actions .shared-button { width: 100%; justify-content: center; }
+
+/* ---------- End of the path ---------- */
+.shared-dialog.learn-course-dialog { width: min(460px, calc(100vw - 32px)); }
+.learn-course { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.learn-course p { margin: 0; }
+.learn-course-lead { font-size: 15px; line-height: 22px; }
+.learn-course .learn-badges { justify-content: center; }
 
 /* ---------- Level art ---------- */
 .level-art .art-backdrop { fill: color-mix(in srgb, var(--art-tint) 10%, var(--surface-1)); }
@@ -645,6 +635,7 @@
 @media (prefers-reduced-motion: reduce) {
   .learn-node.is-available .learn-node-orb,
   .learn-scroll-cue,
+  .learn-shade,
   .learn-spotlight,
   .learn-spotlight-tag,
   .learn-coach,
