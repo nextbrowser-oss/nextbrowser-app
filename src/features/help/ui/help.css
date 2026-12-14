@@ -87,14 +87,30 @@
 }
 
 .faq-suggestions { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 8px; }
+@property --faq-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --faq-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .faq-suggestions-list {
+  --faq-fade-start: 0px;
+  --faq-fade-end: 0px;
   display: flex;
   flex: 1;
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, var(--text) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--text) var(--faq-fade-start),
+    var(--text) calc(100% - var(--faq-fade-end)),
+    transparent
+  );
+  transition: --faq-fade-start 0.18s ease, --faq-fade-end 0.18s ease;
+}
+.faq-suggestions-list[data-fade-start] { --faq-fade-start: 24px; }
+.faq-suggestions-list[data-fade-end] { --faq-fade-end: 24px; }
+@media (prefers-reduced-motion: reduce) {
+  .faq-suggestions-list { transition: none; }
 }
 .faq-suggestions-list::-webkit-scrollbar { display: none; }
 .faq-suggestion {

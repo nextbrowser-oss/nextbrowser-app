@@ -48,7 +48,7 @@ export const faqGroups = (): FaqGroup[] => [
       {
         id: "allocation",
         question: translate("What does “%1” mean?", translate("Allocation unavailable")),
-        answer: translate("Usage could not load the proxy traffic of your account. Press %1. If the message stays, contact support or use your own proxy.", translate("Refresh")),
+        answer: translate("%1 could not load the proxy traffic of your account. Press %2. If the message stays, contact support or use your own proxy.", translate("Proxy usage"), translate("Refresh proxy usage")),
       },
       {
         id: "api-key",
