@@ -4,17 +4,18 @@ import { trackEvent } from "../../../lib/analytics";
 import { translate } from "../../../shared/lib/i18n";
 import { Button } from "../../../shared/ui";
 import { useStore } from "../../../store";
-import { LEVELS, TOTAL_XP, earnedXp, levelStates, rankFor, type Level, type LevelState } from "../model/levels";
+import { LEVELS, levelStates, rankFor, type Level, type LevelState } from "../model/levels";
 import { useLearning } from "../model/progress";
 import { LevelArt } from "./LevelArt";
 import "./learning.css";
 
-function RankCard({ xp, completed }: { xp: number; completed: ReadonlySet<string> }) {
-  const { current, next } = rankFor(xp);
-  const from = current.minXp;
-  const to = next?.minXp ?? TOTAL_XP;
-  const percent = to > from ? Math.round(((xp - from) / (to - from)) * 100) : 100;
+function RankCard({ completed }: { completed: ReadonlySet<string> }) {
   const earned = LEVELS.filter((level) => completed.has(level.id));
+  const done = earned.length;
+  const { current, next } = rankFor(done);
+  const from = next ? current.minLevels : 0;
+  const to = next?.minLevels ?? LEVELS.length;
+  const percent = Math.round(((done - from) / (to - from)) * 100);
   return (
     <div className="learn-rank claw-card">
       <div className="learn-rank-head">
@@ -23,15 +24,14 @@ function RankCard({ xp, completed }: { xp: number; completed: ReadonlySet<string
           <span className="muted small">{translate("Your rank")}</span>
           <strong>{current.title}</strong>
         </span>
-        <span className="learn-rank-xp"><strong>{xp}</strong> XP</span>
       </div>
       <div className="learn-meter" role="progressbar" aria-label={translate("Progress to the next rank")}
-        aria-valuemin={from} aria-valuemax={to} aria-valuenow={xp}>
+        aria-valuemin={from} aria-valuemax={to} aria-valuenow={done}>
         <span style={{ width: `${percent}%` }} />
       </div>
       <div className="learn-rank-foot muted small">
-        <span>{next ? translate("%1 XP to “%2”", to - xp, next.title) : translate("Every level is complete")}</span>
-        <span>{translate("%1 of %2 levels", earned.length, LEVELS.length)}</span>
+        <span>{next ? translate("Levels to “%2”: %1", to - done, next.title) : translate("Every level is complete")}</span>
+        <span>{translate("%1 of %2 levels", done, LEVELS.length)}</span>
       </div>
       {earned.length > 0 && (
         <ul className="learn-badges" aria-label={translate("Badges")}>
@@ -66,7 +66,7 @@ function LevelNode({ level, index, state, selected, onSelect }: {
           <strong>{level.title}</strong>
           <span className="learn-node-summary">{level.summary}</span>
         </span>
-        <span className="learn-node-xp">{state === "complete" ? <Icon name="checkmark.seal.fill" size={14} /> : `+${level.xp}`}</span>
+        {state === "complete" && <span className="learn-node-done" aria-hidden="true"><Icon name="checkmark.seal.fill" size={14} /></span>}
       </button>
     </li>
   );
@@ -119,7 +119,7 @@ function LevelDetail({ level, index, state, onReadTheory }: {
         <div className="learn-celebration" role="status">
           <span className="learn-confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} />)}</span>
           <Icon name="checkmark.seal.fill" size={22} />
-          <span><strong>{translate("Level complete!")}</strong> {translate("+%1 XP and the “%2” badge.", level.xp, level.badge)}</span>
+          <span><strong>{translate("Level complete!")}</strong> {translate("You earned the “%1” badge.", level.badge)}</span>
           <Button className="learn-celebration-close" aria-label={translate("Close")} onClick={clearCelebration}><Icon name="xmark" size={12} /></Button>
         </div>
       )}
@@ -128,31 +128,24 @@ function LevelDetail({ level, index, state, onReadTheory }: {
         <LevelArt illustration={level.illustration} tint={level.tint} className="learn-level-art" />
         <div className="learn-level-kicker">
           <span>{translate("Level %1", index + 1)}</span>
-          <span className="learn-xp-chip"><Icon name="star.fill" size={11} />+{level.xp} XP</span>
           {state === "complete" && <span className="learn-state-chip is-complete"><Icon name="checkmark" size={11} />{translate("Completed")}</span>}
           {state === "locked" && <span className="learn-state-chip is-locked"><Icon name="lock.fill" size={11} />{translate("Locked")}</span>}
         </div>
         <h3 id="learn-level-title">{level.title}</h3>
-        {level.description.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-
-        <div className="learn-reward">
-          <span className="learn-reward-icon" aria-hidden="true"><Icon name="checkmark.seal.fill" size={20} /></span>
-          <span>
-            <strong>{translate("What you get")}</strong>
-            <span>{level.outcome}</span>
-            <span className="muted small">{translate("Reward: +%1 XP and the “%2” badge", level.xp, level.badge)}</span>
-          </span>
-        </div>
+        <p>{level.description}</p>
 
         <h4 className="learn-steps-title">{translate("Practice: repeat it in the app")}</h4>
         <ol className="learn-steps">
           {level.steps.map((step, stepIndex) => (
             <li key={step.id}>
               <span className="learn-step-num" aria-hidden="true">{stepIndex + 1}</span>
-              <span><strong>{step.title}</strong><span className="muted small">{step.hint}</span></span>
+              <span>{step.title}</span>
             </li>
           ))}
         </ol>
+        <p className="learn-reward">
+          <Icon name="checkmark.seal.fill" size={16} />{translate("Reward: the “%1” badge", level.badge)}
+        </p>
       </div>
       {overflow.more && <span className="learn-scroll-cue" aria-hidden="true"><Icon name="chevron.down" size={14} /></span>}
       <footer className="learn-level-actions">
@@ -225,14 +218,13 @@ export function LearningView({ onReadArticle }: { onReadArticle: (articleId: str
   useEffect(() => load(accountOwnerId), [load, accountOwnerId]);
 
   const states = levelStates(completed);
-  const xp = earnedXp(completed);
   const selectedIndex = Math.max(0, LEVELS.findIndex((level) => level.id === selectedLevelId));
   const level = LEVELS[selectedIndex];
 
   return (
     <div className="learn-layout">
       <aside className="learn-tree" aria-label={translate("Levels")}>
-        <RankCard xp={xp} completed={completed} />
+        <RankCard completed={completed} />
         <ol className="learn-path">
           {LEVELS.map((item, index) => (
             <LevelNode key={item.id} level={item} index={index} state={states[index]} selected={index === selectedIndex}

@@ -39,6 +39,8 @@ export interface Practice {
   stepIndex: number;
   /** Set when the last step is done; the coach then shows the reward. */
   finished: boolean;
+  /** Set when that step also completed the last open level of the whole path. */
+  courseFinished?: boolean;
 }
 
 interface LearningState {
@@ -97,8 +99,10 @@ export const useLearning = create<LearningState>((set, get) => {
         set({ practice: { ...practice, stepIndex: practice.stepIndex + 1 } });
         return;
       }
-      set({ practice: { ...practice, finished: true } });
+      const firstTime = !get().completed.has(level.id);
       get().completeLevel(level.id);
+      const courseFinished = firstTime && LEVELS.every((item) => get().completed.has(item.id));
+      set({ practice: { ...practice, finished: true, courseFinished } });
     },
     stopPractice: () => set({ practice: undefined }),
     completeLevel: (levelId) => {
