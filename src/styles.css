@@ -2618,7 +2618,7 @@ body.is-resizing-sidebar {
 .msg-assistant-wrap { display: flex; flex-direction: column; align-items: flex-start; }
 .assistant-bubble {
   width: fit-content;
-  max-width: min(76%, 760px);
+  max-width: min(100%, clamp(18rem, 76%, 760px));
   min-width: 0;
   overflow-wrap: anywhere;
   padding: 10px;
@@ -7027,22 +7027,24 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .stop-inline {
   display: inline-flex;
   align-items: center;
+  flex: none;
+  white-space: nowrap;
   gap: 5px;
-  height: 20px;
-  padding: 0 8px;
+  min-height: 20px;
+  padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--red) 32%, var(--line));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--red) 9%, transparent);
-  color: var(--red);
+  background: color-mix(in srgb, var(--red) 9%, var(--bg));
+  color: var(--danger-text);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
 }
-.stop-inline:hover { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.stop-inline:hover { background: color-mix(in srgb, var(--red) 16%, var(--bg)); }
 .stop-inline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.msg-meta { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.msg-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 4px; }
 .status-badge {
   font-size: 10px;
   font-weight: 600;
@@ -7050,12 +7052,12 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   border-radius: 999px;
   background: var(--surface-4);
 }
-.status-streaming { background: var(--accent-soft); color: var(--accent-text); }
-.status-queued { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-.status-done { background: color-mix(in srgb, var(--success) 20%, transparent); color: var(--green); }
+.status-streaming { background: color-mix(in srgb, var(--accent) 13%, var(--bg)); color: var(--accent-text); }
+.status-queued, .status-timedOut, .status-needsAttention { background: color-mix(in srgb, var(--warn) 20%, var(--bg)); color: var(--warn-text); }
+.status-done { background: color-mix(in srgb, var(--success) 20%, var(--bg)); color: var(--success-text); }
 .status-failed, .status-stopped, .status-cancelled {
-  background: color-mix(in srgb, var(--red) 20%, transparent);
-  color: var(--red);
+  background: color-mix(in srgb, var(--red) 20%, var(--bg));
+  color: var(--danger-text);
 }
 .agent-run-report { display: grid; gap: 5px; padding: 8px 0; font-size: 13px; }
 .agent-run-report ol { margin: 0; padding-inline-start: 22px; }
