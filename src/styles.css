@@ -2089,7 +2089,6 @@ body.is-resizing-sidebar {
   gap: 4px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--muted);
   min-width: 22px;
 }
 .github-star-glyph {

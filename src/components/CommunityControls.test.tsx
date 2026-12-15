@@ -49,28 +49,36 @@ it("allows manual verification and does not retry on focus afterwards", async ()
   expect(fixture.verifyGitHubStar).toHaveBeenCalledTimes(1);
 });
 
-it("distinguishes an unverified star, a verified star, and a revoked star", async () => {
+it("keeps the star status and its tooltip on GitHub while Discord stays neutral", async () => {
   fixture.githubStar = status;
   const { rerender } = render(view());
+  const github = screen.getByRole("button", { name: "Star Nextbrowser on GitHub" });
   const discord = screen.getByRole("button", { name: "Join Nextbrowser on Discord" });
-  expect(discord.className).toContain("community-discord--missing");
-  fireEvent.pointerOver(discord);
-  expect((await screen.findByRole("tooltip")).textContent).toContain("star is not verified");
+  const discordClasses = discord.className;
+  expect(github.className).toContain("community-github--missing");
+  fireEvent.pointerOver(github);
+  expect((await screen.findByRole("tooltip")).textContent).toContain("Star Nextbrowser on GitHub to get 1 GB free");
   fixture.githubStar = { ...status, required: false, claimed: true };
   rerender(view());
-  expect(discord.className).toContain("community-discord--verified");
-  expect(screen.getByRole("tooltip").textContent).toContain("GitHub star verified");
+  expect(github.className).toContain("community-github--verified");
+  expect(github.querySelector(".github-star-count")?.textContent).toBe("67");
+  expect(screen.getByRole("tooltip").textContent).toBe("Star reward confirmed.");
+  expect(discord.className).toBe(discordClasses);
   fixture.githubStar = { ...status, claimed: true, revoked: true };
   rerender(view());
-  expect(discord.className).toContain("community-discord--missing");
-  await act(async () => {});
+  expect(github.className).toContain("community-github--missing");
+  expect(screen.getByRole("tooltip").textContent).toBe("You removed your GitHub star");
+  expect(discord.className).toBe(discordClasses);
+  fireEvent.pointerOut(github);
+  fireEvent.pointerOver(discord);
+  await screen.findByText("Join Nextbrowser on Discord");
 });
 
 it.each([undefined, null])("keeps unavailable account status neutral (%s)", async value => {
   fixture.githubStar = value;
   render(view());
-  const discord = screen.getByRole("button", { name: "Join Nextbrowser on Discord" });
-  expect(discord.className).toContain("community-discord--unknown");
+  const github = screen.getByRole("button", { name: "Star Nextbrowser on GitHub" });
+  expect(github.className).toContain("community-github--unknown");
   await act(async () => {});
 });
 

@@ -105,10 +105,10 @@
 .github-star-popover .github-star-connected { margin-top: 10px; color: var(--green); font-size: 12px; }
 .github-star-popover .github-star-card-actions button { flex: 1 1 auto; justify-content: center; }
 .community-controls .community-github { display: inline-flex; width: auto; gap: 8px; padding-inline: 8px; }
-.community-controls .community-discord--missing { color: var(--red); background: var(--red-soft); }
-.community-controls .community-discord--verified { color: var(--green); background: var(--green-soft); }
-.community-controls .community-discord--missing:hover:not(:disabled) { color: var(--red); background: color-mix(in srgb, var(--red) 22%, transparent); }
-.community-controls .community-discord--verified:hover:not(:disabled) { color: var(--green); background: color-mix(in srgb, var(--green) 24%, transparent); }
+.community-controls .community-github--missing { color: var(--red); background: var(--red-soft); }
+.community-controls .community-github--verified { color: var(--green); background: var(--green-soft); }
+.community-controls .community-github--missing:hover:not(:disabled) { color: var(--red); background: color-mix(in srgb, var(--red) 22%, transparent); }
+.community-controls .community-github--verified:hover:not(:disabled) { color: var(--green); background: color-mix(in srgb, var(--green) 24%, transparent); }
 @media (max-width: 540px) {
   .app-titlebar { gap: 8px; padding-left: 12px; }
   .app-titlebar-version { display: none; }

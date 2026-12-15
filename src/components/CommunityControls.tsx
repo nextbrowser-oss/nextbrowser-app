@@ -39,9 +39,16 @@ const GITHUB_STARS_POLL_MS = 2 * 60 * 1000;
 const GITHUB_STARS_SETTLE_MS = 20 * 1000;
 
 function GithubStarButton({ stars }: { stars?: number | null }) {
+  const status = useStore(state => state.githubStar);
+  const tone = status?.claimed && !status.revoked ? "verified" : status?.required || status?.revoked ? "missing" : "unknown";
   const label = "Star Nextbrowser on GitHub";
+  const hint = tone === "verified" ? translate("Star reward confirmed.")
+    : status?.revoked ? translate("You removed your GitHub star")
+    : status?.required ? translate("Star Nextbrowser on GitHub to get %1 free", githubStarRewardLabel(status))
+    : label;
   return (
-    <IconButton appearance="plain" size="small" label={label} className="community-github"
+    <IconButton appearance="plain" size="small" label={label} hint={hint}
+      className={`community-github community-github--${tone}`}
       onClick={() => window.open(repoUrl, "_blank", "noopener,noreferrer")}>
       <GithubMark size={17} />
       <span className="github-star-count">
@@ -67,15 +74,8 @@ function StarRewardButton() {
 }
 
 function DiscordButton() {
-  const status = useStore(state => state.githubStar);
-  const tone = status?.claimed && !status.revoked ? "verified" : status?.required || status?.revoked ? "missing" : "unknown";
-  const hint = tone === "verified"
-    ? "GitHub star verified. Thanks for supporting Nextbrowser! Join our Discord community."
-    : tone === "missing"
-      ? "Your GitHub star is not verified. Star Nextbrowser on GitHub and verify it in Usage. Join our Discord community for help."
-      : "Join our Discord community. Sign in with GitHub and verify your star in Usage to show your support status.";
-  return <IconButton appearance="plain" size="small" label={translate("Join Nextbrowser on Discord")} hint={hint}
-    className={`community-discord community-discord--${tone}`}
+  return <IconButton appearance="plain" size="small" label={translate("Join Nextbrowser on Discord")}
+    className="community-discord"
     onClick={() => window.open(discordUrl, "_blank", "noopener,noreferrer")}>
     <DiscordMark size={18} />
   </IconButton>;

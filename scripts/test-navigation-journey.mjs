@@ -64,10 +64,11 @@ try {
   });
   await page.goto(`${url}/?preview=main`);
   const chrome = page.getByRole("banner", { name: "Application toolbar" });
-  const community = chrome.getByRole("button", { name: "Join Nextbrowser on Discord" });
-  await community.waitFor();
+  const discord = chrome.getByRole("button", { name: "Join Nextbrowser on Discord" });
+  const github = chrome.getByRole("button", { name: "Star Nextbrowser on GitHub" });
+  await discord.waitFor();
   assert.equal(await page.getByRole("button", { name: "Join Nextbrowser on Discord" }).count(), 1);
-  assert.equal(await chrome.getByRole("button", { name: "Star Nextbrowser on GitHub" }).count(), 1);
+  assert.equal(await github.count(), 1);
   await mkdir("e2e-out", { recursive: true });
   for (const theme of ["light", "dark"]) {
     if (await page.locator("html").getAttribute("data-theme") !== theme) {
@@ -82,23 +83,29 @@ try {
         await new Promise(requestAnimationFrame);
         useStore.setState({ githubStarPromptOpen: false });
       }, { claimed, revoked });
-      await page.waitForFunction(tone => document.querySelector(`.community-discord--${tone}`), tone);
-      const style = await community.evaluate((node, tone) => {
+      await page.waitForFunction(tone => document.querySelector(`.community-github--${tone}`), tone);
+      const style = await github.evaluate((node, tone) => {
         const s = getComputedStyle(node);
         const probe = document.createElement("span");
         probe.style.color = `var(${tone === "verified" ? "--green" : tone === "missing" ? "--red" : "--muted"})`;
         document.body.append(probe);
-        const expected = getComputedStyle(probe).color; probe.remove();
-        return { color: s.color, expected, border: s.borderTopWidth, shadow: s.boxShadow, background: s.backgroundColor };
+        const expected = getComputedStyle(probe).color;
+        probe.style.color = "var(--muted)";
+        const neutral = getComputedStyle(probe).color;
+        probe.remove();
+        return { color: s.color, expected, neutral, border: s.borderTopWidth, shadow: s.boxShadow, background: s.backgroundColor };
       }, tone);
       assert.equal(style.color, style.expected);
+      assert.equal(await discord.evaluate(node => getComputedStyle(node).color), style.neutral);
+      assert.equal(await github.locator(".github-star-count").evaluate(node => getComputedStyle(node).color), style.expected);
+      assert.deepEqual(await github.locator("svg").evaluateAll(icons => icons.map(icon => getComputedStyle(icon).fill)), [style.expected, style.expected]);
       assert.equal(style.border, "0px");
       assert.equal(style.shadow, "none");
       if (tone !== "unknown") assert.notEqual(style.background, "rgba(0, 0, 0, 0)");
-      await community.hover();
+      await github.hover();
       const hint = page.getByRole("tooltip");
       await hint.waitFor();
-      assert.match(await hint.innerText(), tone === "verified" ? /star verified/ : tone === "missing" ? /star is not verified/ : /verify your star/);
+      assert.match(await hint.innerText(), tone === "verified" ? /Star reward confirmed/ : revoked ? /You removed your GitHub star/ : /Star Nextbrowser on GitHub/);
       const hintBox = await hint.boundingBox();
       assert.ok(hintBox.y >= 0 && hintBox.x >= 0 && hintBox.x + hintBox.width <= 1280);
       if (!revoked && tone !== "unknown") await page.screenshot({ path: `e2e-out/community-${theme}-${tone}.png` });
