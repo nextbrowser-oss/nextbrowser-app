@@ -2089,7 +2089,6 @@ body.is-resizing-sidebar {
   gap: 4px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--muted);
   min-width: 22px;
 }
 .github-star-glyph {
@@ -2619,7 +2618,7 @@ body.is-resizing-sidebar {
 .msg-assistant-wrap { display: flex; flex-direction: column; align-items: flex-start; }
 .assistant-bubble {
   width: fit-content;
-  max-width: min(76%, 760px);
+  max-width: min(100%, clamp(18rem, 76%, 760px));
   min-width: 0;
   overflow-wrap: anywhere;
   padding: 10px;
@@ -4396,56 +4395,12 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   color: var(--muted);
   font-size: 11px;
 }
-.connector-source-tabs { margin-top: 16px; }
-.connector-source-tabs + .connector-token-steps { margin-top: 12px; }
-.connector-token-steps-plain { margin-bottom: 16px; }
-.connector-token-figure {
-  margin: 4px 0 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-.connector-token-figure svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.connector-token-figure text { font-family: inherit; }
-.connector-token-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 16px 0 8px;
-}
-.connector-token-steps > div {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: start;
-  gap: 9px;
-}
-.connector-token-steps > div > span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--surface-4);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 700;
-}
-.connector-token-steps p {
-  margin: 1px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.connector-token-steps p strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.connector-token-steps button,
+.connector-download { align-self: flex-start; }
+.multilogin-password-form { display: grid; gap: 12px; margin-block: 16px; }
+.multilogin-password-form .row { flex-wrap: wrap; gap: 14px; }
+.multilogin-other-methods { margin-top: 18px; }
+.multilogin-other-methods summary { cursor: pointer; color: var(--muted); }
+.multilogin-other-methods[open] summary { margin-bottom: 14px; }
 .connector-text-link {
   display: inline-flex;
   align-items: center;
@@ -4456,18 +4411,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   color: var(--accent-text);
   font: inherit;
 }
-.connector-token-steps button:hover,
 .connector-text-link:hover { text-decoration: underline; }
-.connector-token-steps kbd,
-.connector-token-steps code {
-  padding: 1px 4px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface-3);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10px;
-}
 .connector-text-link { font-size: 12px; }
 .connector-guide-link { margin: 0 0 14px 31px; }
 .connector-token-field input {
@@ -7083,22 +7027,24 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .stop-inline {
   display: inline-flex;
   align-items: center;
+  flex: none;
+  white-space: nowrap;
   gap: 5px;
-  height: 20px;
-  padding: 0 8px;
+  min-height: 20px;
+  padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--red) 32%, var(--line));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--red) 9%, transparent);
-  color: var(--red);
+  background: color-mix(in srgb, var(--red) 9%, var(--bg));
+  color: var(--danger-text);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
 }
-.stop-inline:hover { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.stop-inline:hover { background: color-mix(in srgb, var(--red) 16%, var(--bg)); }
 .stop-inline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.msg-meta { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.msg-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 4px; }
 .status-badge {
   font-size: 10px;
   font-weight: 600;
@@ -7106,12 +7052,12 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   border-radius: 999px;
   background: var(--surface-4);
 }
-.status-streaming { background: var(--accent-soft); color: var(--accent-text); }
-.status-queued { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-.status-done { background: color-mix(in srgb, var(--success) 20%, transparent); color: var(--green); }
+.status-streaming { background: color-mix(in srgb, var(--accent) 13%, var(--bg)); color: var(--accent-text); }
+.status-queued, .status-timedOut, .status-needsAttention { background: color-mix(in srgb, var(--warn) 20%, var(--bg)); color: var(--warn-text); }
+.status-done { background: color-mix(in srgb, var(--success) 20%, var(--bg)); color: var(--success-text); }
 .status-failed, .status-stopped, .status-cancelled {
-  background: color-mix(in srgb, var(--red) 20%, transparent);
-  color: var(--red);
+  background: color-mix(in srgb, var(--red) 20%, var(--bg));
+  color: var(--danger-text);
 }
 .agent-run-report { display: grid; gap: 5px; padding: 8px 0; font-size: 13px; }
 .agent-run-report ol { margin: 0; padding-inline-start: 22px; }

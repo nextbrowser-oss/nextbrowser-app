@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { textContrast } from "../e2e/lib/ui-settings.mjs";
 
 // Actual renderer clicks; isolated preview state and IPC. No personal profile,
 // credentials, sign-in, software installation or external requests are used.
@@ -54,20 +55,25 @@ try {
         if (command === "github_star_status") return { eligible: false };
         if (command === "dashboard_auth_status") return { authed: true };
         if (command === "user_mcp_list") return [];
+        if (command === "stock_mcp_get") return {
+          preset: "manual", files: "ask", edits: "off", terminal: "ask", android: "ask", setup: "review",
+          trustedCount: 0, commandPreviews: false, folder: "", commandFolder: "", shells: [], preferredShell: "auto", adb: null,
+        };
         if (["automation_workflows_list", "automation_recordings_list", "automation_runs_list", "automation_shares_list", "artifact_list"].includes(command)) return [];
         if (command === "user_mcp_catalog") return { items: [], cursor: "" };
-        if (command === "manual_proxies_list" || command === "browser_runtime_clawbrowser_active_sessions") return [];
-        if (command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
+        if (["manual_proxies_list", "personal_profiles_list", "personal_profiles_agent_scan", "browser_runtime_clawbrowser_active_sessions"].includes(command)) return [];
+        if (command === "multilogin_login_password" || command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
         return {};
       },
     };
   });
   await page.goto(`${url}/?preview=main`);
   const chrome = page.getByRole("banner", { name: "Application toolbar" });
-  const community = chrome.getByRole("button", { name: "Join Nextbrowser on Discord" });
-  await community.waitFor();
+  const discord = chrome.getByRole("button", { name: "Join Nextbrowser on Discord" });
+  const github = chrome.getByRole("button", { name: "Star Nextbrowser on GitHub" });
+  await discord.waitFor();
   assert.equal(await page.getByRole("button", { name: "Join Nextbrowser on Discord" }).count(), 1);
-  assert.equal(await chrome.getByRole("button", { name: "Star Nextbrowser on GitHub" }).count(), 1);
+  assert.equal(await github.count(), 1);
   await mkdir("e2e-out", { recursive: true });
   for (const theme of ["light", "dark"]) {
     if (await page.locator("html").getAttribute("data-theme") !== theme) {
@@ -82,28 +88,42 @@ try {
         await new Promise(requestAnimationFrame);
         useStore.setState({ githubStarPromptOpen: false });
       }, { claimed, revoked });
-      await page.waitForFunction(tone => document.querySelector(`.community-discord--${tone}`), tone);
-      const style = await community.evaluate((node, tone) => {
+      await page.waitForFunction(tone => document.querySelector(`.community-github--${tone}`), tone);
+      const style = await github.evaluate((node, tone) => {
         const s = getComputedStyle(node);
         const probe = document.createElement("span");
-        probe.style.color = `var(${tone === "verified" ? "--green" : tone === "missing" ? "--red" : "--muted"})`;
+        probe.style.color = `var(${tone === "verified" ? "--success-text" : tone === "missing" ? "--danger-text" : "--muted"})`;
         document.body.append(probe);
-        const expected = getComputedStyle(probe).color; probe.remove();
-        return { color: s.color, expected, border: s.borderTopWidth, shadow: s.boxShadow, background: s.backgroundColor };
+        const expected = getComputedStyle(probe).color;
+        probe.style.color = "var(--muted)";
+        const neutral = getComputedStyle(probe).color;
+        probe.remove();
+        return { color: s.color, expected, neutral, border: s.borderTopWidth, shadow: s.boxShadow, background: s.backgroundColor };
       }, tone);
       assert.equal(style.color, style.expected);
+      assert.equal(await discord.evaluate(node => getComputedStyle(node).color), style.neutral);
+      assert.equal(await github.locator(".github-star-count").evaluate(node => getComputedStyle(node).color), style.expected);
+      assert.deepEqual(await github.locator("svg").evaluateAll(icons => icons.map(icon => getComputedStyle(icon).fill)), [style.expected, style.expected]);
       assert.equal(style.border, "0px");
       assert.equal(style.shadow, "none");
       if (tone !== "unknown") assert.notEqual(style.background, "rgba(0, 0, 0, 0)");
-      await community.hover();
+      await github.hover();
       const hint = page.getByRole("tooltip");
       await hint.waitFor();
-      assert.match(await hint.innerText(), tone === "verified" ? /star verified/ : tone === "missing" ? /star is not verified/ : /verify your star/);
+      assert.match(await hint.innerText(), tone === "verified" ? /Star reward confirmed/ : revoked ? /You removed your GitHub star/ : /Star Nextbrowser on GitHub/);
       const hintBox = await hint.boundingBox();
       assert.ok(hintBox.y >= 0 && hintBox.x >= 0 && hintBox.x + hintBox.width <= 1280);
       if (!revoked && tone !== "unknown") await page.screenshot({ path: `e2e-out/community-${theme}-${tone}.png` });
       await page.mouse.move(20, 100);
       await hint.waitFor({ state: "hidden" });
+      if (tone === "missing" && !revoked) {
+        await chrome.locator(".community-reward").click();
+        await page.locator(".github-star-popover").waitFor();
+        for (const reading of await textContrast(page, [".community-reward", ".github-star-connected", ".github-star-copy"])) {
+          assert.ok(reading.ratio >= 4.5, JSON.stringify(reading));
+        }
+        await page.keyboard.press("Escape");
+      }
     }
   }
   for (const width of [1280, 540, 420, 320]) {
@@ -352,6 +372,8 @@ try {
   await liveButton.click();
   const liveControls = page.getByRole('dialog', { name: 'Process controls', exact: true });
   await liveControls.waitFor();
+  const [processesLabel] = await textContrast(page, [".live-controls-panel .shared-icon-button--plain"]);
+  assert.ok(processesLabel.ratio >= 4.5, JSON.stringify(processesLabel));
   assert.equal(await sideTabs.first().isVisible(), true, 'the thread switcher remains available with process controls open');
   assert.equal(await chrome.isVisible(), true);
   assert.equal(await page.locator('#app-sidebar').isVisible(), true);
@@ -618,7 +640,7 @@ try {
   const triggerBox = await extensionsButton().boundingBox(), flyoutBox = await extensionsPopup.boundingBox();
   assert.ok(flyoutBox.x > triggerBox.x + triggerBox.width, 'flyout sits to the right of the group');
   assert.ok(Math.abs(flyoutBox.y - triggerBox.y) <= 1, 'flyout aligns with the group top');
-  assert.ok(flyoutBox.width <= 180);
+  assert.ok(flyoutBox.width <= 240 && flyoutBox.x + flyoutBox.width <= page.viewportSize().width, 'the rail popover fits its shared width and the viewport');
   const rows = await extensionsPopup.getByRole('button').all();
   assert.equal(rows.length, 4);
   const rowBoxes = await Promise.all(rows.map(row => row.boundingBox()));
@@ -673,12 +695,18 @@ try {
   const account = page.getByRole('region', { name: 'Profile', exact: true });
   await account.getByRole('heading', { name: 'My account', exact: true }).waitFor();
   await account.getByRole('heading', { name: 'Анна Волкова', exact: true }).waitFor();
+  await account.getByRole('button', { name: 'Edit display name' }).click();
+  const nickname = account.getByRole('textbox', { name: 'Nickname on this device' });
+  await nickname.fill('New display name');
+  const [inputContrast] = await textContrast(page, ['.account-field-row input']);
+  assert.ok(inputContrast.ratio >= 4.5, JSON.stringify(inputContrast));
+  await nickname.press('Escape');
   assert.equal(await accountButton.innerText(), 'АВ');
   const gradient = locator => locator.locator('.account-avatar').evaluate(el => getComputedStyle(el).backgroundImage);
   const originalGradient = await gradient(account);
   assert.match(originalGradient, /linear-gradient/);
   assert.equal(await gradient(accountButton), originalGradient);
-  await account.getByText('Traffic over time', { exact: true }).waitFor();
+  await account.getByText(/^Traffic over time · \S+$/).waitFor();
   assert.equal(await account.getByText('private-site.example').count(), 0);
   assert.equal(await page.getByRole('dialog', { name: 'Profiles and proxies', exact: true }).count(), 0);
   await page.screenshot({ path: 'e2e-out/account-profile.png' });
@@ -746,16 +774,18 @@ try {
   assert.equal(await page.evaluate(async () => (await import('/src/store.ts')).useStore.getState().tab), 'skills');
   await connectorsDialog.getByRole("button", { name: "Connect", exact: true }).click();
   const modal = page.getByRole("dialog", { name: /Multilogin/ });
-  await modal.getByText("wails", { exact: true }).waitFor();
-  await modal.getByText("Session storage", { exact: true }).waitFor();
-  await modal.getByRole("tab", { name: "Web", exact: true }).click();
-  await modal.getByText("https://app.multilogin.com", { exact: true }).first().waitFor();
-  await modal.getByRole("button", { name: "Open Multilogin sign-in", exact: true }).click();
-  await modal.getByRole("button", { name: "Connect selected workspace", exact: true }).waitFor();
+  assert.equal(await modal.getByLabel("API token", { exact: true }).isVisible(), false);
+  await modal.getByText("Other ways to connect", { exact: true }).click();
+  await modal.getByLabel("API token", { exact: true }).waitFor();
+  await modal.getByText("Other ways to connect", { exact: true }).click();
+  await modal.getByRole("button", { name: "Download Multilogin", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__navigationQA.calls.findLast(call => call.command === "open_external")?.args.url), "https://multilogin.com/download/");
+  await modal.getByLabel("Email address").fill("qa@example.com");
+  await modal.getByLabel("Password", { exact: true }).fill("synthetic-qa-input");
   await page.screenshot({ path: "e2e-out/navigation-multilogin-connect.png" });
-  await modal.getByRole("button", { name: "Connect selected workspace", exact: true }).click();
+  await modal.getByRole("button", { name: "Sign in and connect", exact: true }).click();
   await modal.getByText("qa@example.com", { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__navigationQA.calls.filter((call) => call.command.startsWith("multilogin_login_")).map((call) => call.command).slice(-2)), ["multilogin_login_open", "multilogin_login_complete"]);
+  assert.deepEqual(await page.evaluate(() => window.__navigationQA.calls.filter(call => call.command.startsWith("multilogin_login_") && call.command !== "multilogin_login_cancel").map(call => call.command)), ["multilogin_login_password"]);
   await page.keyboard.press('Escape');
   await modal.waitFor({ state: 'detached' });
   assert.equal(await connectorsDialog.isVisible(), true);

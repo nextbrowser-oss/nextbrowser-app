@@ -118,23 +118,21 @@ jobs:
       - name: Launch packaged app
         if: ${{ !inputs.intel_test_build }}
         run: node scripts/smoke-launch.mjs "$PACKAGED_APP"
-      - name: Verify and launch Intel app from the installer
-        if: inputs.intel_test_build
+      - name: Verify installer and launch a clean installed copy
         run: |
           set -euo pipefail
-          test "$(uname -m)" = x86_64
-          version=$(node -p "require('./package.json').version")
-          dmg="release/NextBrowser-${version}-x64.dmg"
+          images=(release/*.dmg)
+          test "${#images[@]}" = 1
           mount=$(mktemp -d)
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
           trap 'hdiutil detach "$mount"' EXIT
-          app="$mount/NextBrowser.app"
+          app="$mount/Install Nextbrowser.app"
           executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
-          lipo "$app/Contents/MacOS/$executable" -verify_arch x86_64
-          lipo "$app/Contents/Resources/input-language" -verify_arch x86_64
-          lipo "$app/Contents/Resources/live-window-helper" -verify_arch x86_64
+          lipo "$app/Contents/MacOS/$executable" -verify_arch "$(uname -m)"
+          lipo "$app/Contents/Resources/input-language" -verify_arch "$(uname -m)"
+          lipo "$app/Contents/Resources/live-window-helper" -verify_arch "$(uname -m)"
           codesign --verify --deep --strict "$app"
-          node scripts/smoke-launch.mjs "$app"
+          node scripts/check-mac-install.mjs "$mount"
       - name: Upload Intel test DMG
         if: inputs.intel_test_build
         uses: actions/upload-artifact@v5

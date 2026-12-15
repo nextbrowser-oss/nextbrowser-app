@@ -1,5 +1,5 @@
 import { translate } from "../shared/lib/i18n";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "../electronBridge";
 import { trackEvent } from "../lib/analytics";
 import {
@@ -13,20 +13,26 @@ import { shouldDismissModalWithEscape } from "../lib/modalKeyboard";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
-function useGitHubStarCheck(surface: "launch_modal" | "usage_card") {
+function useGitHubStarCheck(surface: "launch_modal" | "usage_card" | "header") {
   const verify = useStore((s) => s.verifyGitHubStar);
+  const current = useStore((s) => s.githubStar);
+  const pendingReturn = useRef<GitHubStarStatus>();
+  const busy = useRef(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string>();
 
   const openRepo = (status: GitHubStarStatus) => {
+    pendingReturn.current = status;
     trackEvent("github_star_repo_opened", { surface });
     void invoke("open_external", { url: status.repoUrl }).catch(() =>
       window.open(status.repoUrl, "_blank", "noopener,noreferrer"),
     );
   };
 
-  const check = async () => {
-    if (checking) return;
+  const check = useCallback(async () => {
+    pendingReturn.current = undefined;
+    if (busy.current) return;
+    busy.current = true;
     setChecking(true);
     setError(undefined);
     trackEvent("github_star_check_started", { surface });
@@ -36,9 +42,20 @@ function useGitHubStarCheck(surface: "launch_modal" | "usage_card") {
       setError(githubStarErrorMessage(cause));
       trackEvent("github_star_check_failed", { surface });
     } finally {
+      busy.current = false;
       setChecking(false);
     }
-  };
+  }, [surface, verify]);
+
+  // One check per trip to GitHub, only for the account that opened the link.
+  useEffect(() => {
+    if (pendingReturn.current !== current) pendingReturn.current = undefined;
+    const onFocus = () => {
+      if (pendingReturn.current === current && shouldAskForGitHubStar(current)) void check();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [check, current]);
 
   return { checking, error, openRepo, check };
 }
@@ -46,8 +63,13 @@ function useGitHubStarCheck(surface: "launch_modal" | "usage_card") {
 /** A removed star gets its own words: that account already had the reward. */
 function githubStarTitle(status: GitHubStarStatus): string {
   return status.revoked
-    ? "You removed your GitHub star"
-    : `Star Nextbrowser on GitHub to get ${githubStarRewardLabel(status)} free`;
+    ? translate("You removed your GitHub star")
+    : translate("Star Nextbrowser on GitHub to get %1 free", githubStarRewardLabel(status));
+}
+
+function checkLabel(status: GitHubStarStatus, checking: boolean) {
+  if (checking) return translate("Checking...");
+  return status.revoked ? translate("I starred it, check") : translate("Check and get %1", githubStarRewardLabel(status));
 }
 
 function GitHubStarCopy({ status }: { status: GitHubStarStatus }) {
@@ -117,7 +139,7 @@ export function GitHubStarModal({ suppressed = false }: { suppressed?: boolean }
           <button className="btn-bordered" type="button" onClick={() => openRepo(status)}>
             <Icon name="star" size={13} />{translate("Open GitHub")}</button>
           <button className="primary" type="button" autoFocus onClick={() => void check()} disabled={checking}>
-            {checking ? "Checking..." : translate("I starred it, check")}
+            {checkLabel(status, checking)}
           </button>
         </div>
       </section>
@@ -126,9 +148,9 @@ export function GitHubStarModal({ suppressed = false }: { suppressed?: boolean }
 }
 
 /** The same ask next to the proxy traffic, for whoever closed the prompt. */
-export function GitHubStarCard() {
+export function GitHubStarCard({ surface = "usage_card" }: { surface?: "usage_card" | "header" }) {
   const status = useStore((s) => s.githubStar);
-  const { checking, error, openRepo, check } = useGitHubStarCheck("usage_card");
+  const { checking, error, openRepo, check } = useGitHubStarCheck(surface);
   if (!shouldAskForGitHubStar(status) || !status) return null;
 
   return (
@@ -137,6 +159,7 @@ export function GitHubStarCard() {
         <Icon name="star.fill" size={16} />
         <strong>{githubStarTitle(status)}</strong>
       </div>
+      {surface === "header" && <div className="github-star-connected">{translate("GitHub connected")}</div>}
       <GitHubStarCopy status={status} />
       {error && (
         <div className="github-star-error" role="alert">
@@ -148,7 +171,7 @@ export function GitHubStarCard() {
         <button className="btn-bordered" type="button" onClick={() => openRepo(status)}>
           <Icon name="star" size={13} />{translate("Open GitHub")}</button>
         <button className="btn-bordered-prominent" type="button" onClick={() => void check()} disabled={checking}>
-          {checking ? "Checking..." : translate("I starred it, check")}
+          {checkLabel(status, checking)}
         </button>
       </div>
     </div>

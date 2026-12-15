@@ -192,6 +192,7 @@ import {
 } from "./types";
 import type { RotationCountry } from "./lib/countryFlag";
 import { GITHUB_STARS_REFRESH_EVENT, shouldAskForGitHubStar, type GitHubStarStatus } from "./lib/githubStarReward";
+import { translate } from "./shared/lib/i18n";
 import { agentVisibleProfileNames, browserProfileContext } from "./lib/browserProfileContext";
 import { CONNECTOR_PROMPT_RESUMED_EVENT, type ConnectorPrompt } from "./connectorsCatalog";
 import { activeMultiloginSelectionForWorkspace, deactivateMultiloginSelection, multiloginSelectionForWorkspace, type MultiloginProfileSelection } from "./lib/multiloginSelection";
@@ -633,6 +634,7 @@ interface State {
   trafficGatePromptOpen: boolean;
   /** Star reward for GitHub sign-ups; undefined until loaded, null when not offered. */
   githubStar?: GitHubStarStatus | null;
+  githubStarWatch?: import("./lib/githubStarWatcher").StarWatchResult;
   githubStarPromptOpen: boolean;
   profiles: Profile[];
   /** True once this computer's profile list has been read. */
@@ -5418,11 +5420,17 @@ export const useStore = create<State>((set, get) => {
     const epoch = accountEpoch;
     const restored = get().githubStar?.revoked === true;
     const status = await invoke<GitHubStarStatus>("github_star_verify");
-    // The verified star belongs in the header count right away.
-    if (typeof window !== "undefined") window.dispatchEvent(new Event(GITHUB_STARS_REFRESH_EVENT));
     if (epoch !== accountEpoch) return status;
+    // Older servers can respond with HTTP 200 without granting any traffic.
+    if (!status?.claimed || status.revoked) {
+      throw new Error(translate("No traffic was granted. Please check your GitHub star and try again."));
+    }
+    const newlyClaimed = !get().githubStar?.claimed;
     set({ githubStar: status, githubStarPromptOpen: false, trafficGatePromptOpen: false });
-    trackEvent("github_star_reward_claimed", { reward_bytes: status.rewardBytes, restored });
+    if (newlyClaimed) {
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(GITHUB_STARS_REFRESH_EVENT));
+      trackEvent("github_star_reward_claimed", { reward_bytes: status.rewardBytes, restored });
+    }
     await get().loadProxy().catch(() => undefined);
     return status;
   },

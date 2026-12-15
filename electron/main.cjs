@@ -146,6 +146,7 @@ const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const windowsSetup = require("./windows-setup.cjs");
+const macSetup = require("./macos-setup.cjs");
 const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
 const { SCHEDULE_WORKER_ARG, hasEnabledSchedules, flushScheduleWindow } = require("./schedule-background.cjs");
 const { RESET_MARKER, deleteCloudWorkspaces, finishPendingWorkspaceReset } = require("./workspace-reset.cjs");
@@ -220,7 +221,8 @@ const {
 const { applyLegacyRuntimeMigration, applyRuntimeRootMigration, clearRuntimeCredential, runtimeAPIBaseURL, accountAPIBaseURL } = require("./runtime-config.cjs");
 const { createGitHubStarsSource } = require("./github-stars.cjs");
 const { prepareProxyMeter } = require("./personal-proxy-meter.cjs");
-const { githubStarStatus, verifyGitHubStar } = require("./github-star-reward.cjs");
+const { githubStarStatus, verifyGitHubStar, linkGitHubAccount, unlinkGitHubAccount, cancelGitHubLink, approveGitHubLink } = require("./github-star-reward.cjs");
+const { githubAccounts } = require("./github-accounts.cjs");
 const { loadBackendConfig, normalizeAPIBaseURL, sendNodeMavenInvite } = require("./proxy-traffic.cjs");
 const { ensureWorkspaceInstructions } = require("./workspace-instructions.cjs");
 const { prepareClaudeTerminalConfig } = require("./claude-terminal-config.cjs");
@@ -283,7 +285,7 @@ const {
   missingDefaultBrowsers,
   installRuntimeUpdateWithVerification,
 } = require("./browser-runtime-updates.cjs");
-const { createMultiloginCredentialStore, exchangeAutomationToken } = require("./multilogin-credential.cjs");
+const { createMultiloginCredentialStore, exchangeAutomationToken, signInMultilogin } = require("./multilogin-credential.cjs");
 const { openLinuxTerminal } = require("./terminal-launch.cjs");
 const { multiloginProfileCreateArgs, parseMultiloginProfiles, parseMultiloginCreatedMobileProfile, parseMultiloginCreatedProfile, parseMultiloginFolders } = require("./multilogin-profiles.cjs");
 const { multiloginAccountFromTokens } = require("./multilogin-account.cjs");
@@ -1760,9 +1762,7 @@ function multiloginCommandError(result) {
   const output = String(result.stderr || result.stdout || "").trim().slice(0, 800);
   return nbcResultError(result, new Error(output || "Multilogin connection check failed."));
 }
-async function listMultiloginProfiles(token, args, folderId) {
-  const bin = await resolveOrInstallNextctl();
-  if (!bin) throw new Error("nextctl is required to connect Multilogin.");
+async function listMultiloginProfiles(bin, token, args, folderId) {
   const result = await run(
     bin,
     ["--runtime", "multilogin", ...args, ...(folderId ? ["--multilogin-folder-id", folderId] : []), "--json"],
@@ -1772,10 +1772,17 @@ async function listMultiloginProfiles(token, args, folderId) {
   if (result.code !== 0) throw multiloginCommandError(result);
   return parseMultiloginProfiles(result.stdout);
 }
-async function loadMultiloginProfiles(token) {
+async function loadMultiloginProfiles(token, folders) {
+  // API sign-in also works on desktops where the local CLI is unavailable.
+  let bin;
+  try { bin = await resolveOrInstallNextctl(); } catch { /* The profile lists need the CLI. */ }
+  if (!bin) {
+    const message = "Install the Nextbrowser CLI to load Multilogin profiles.";
+    return { browserProfiles: [], cloudPhones: [], browserProfilesError: message, cloudPhonesError: message };
+  }
   const [browserResult, mobileResult] = await Promise.allSettled([
-    listMultiloginProfiles(token, ["profiles", "list"], multiloginFolders?.browser),
-    listMultiloginProfiles(token, ["mobile", "profiles", "list"], multiloginFolders?.mobile),
+    listMultiloginProfiles(bin, token, ["profiles", "list"], folders?.browser),
+    listMultiloginProfiles(bin, token, ["mobile", "profiles", "list"], folders?.mobile),
   ]);
   if (browserResult.status === "rejected" && mobileResult.status === "rejected") {
     throw browserResult.reason;
@@ -1827,29 +1834,33 @@ async function multiloginStatus() {
   const status = await multiloginLocalStatus();
   if (!status.connected || status.error) return status;
   try {
-    const profiles = await loadMultiloginProfiles(multiloginAutomationToken);
+    const profiles = await loadMultiloginProfiles(multiloginAutomationToken, multiloginFolders);
     return { ...status, ...profiles, valid: true, error: undefined };
   } catch (error) {
     return { ...status, error: error?.message || String(error) };
   }
 }
-async function connectMultilogin(bearerToken) {
+async function connectMultilogin({ bearerToken, credentials }) {
   await initializeMultiloginCredential();
   if (!await multiloginCredentialStore?.available()) {
     throw userError("Secure credential storage is unavailable on this device.");
   }
-  const automationToken = await exchangeAutomationToken({ bearerToken });
-  const profiles = await loadMultiloginProfiles(automationToken);
-  const account = multiloginAccountFromTokens(bearerToken, automationToken);
-  await multiloginCredentialStore.save(automationToken, account);
+  const token = credentials ? await signInMultilogin(credentials) : bearerToken;
+  const automationToken = await exchangeAutomationToken({ bearerToken: token });
+  const account = multiloginAccountFromTokens(token, automationToken);
+  const folders = account?.workspaceId && account.workspaceId === multiloginAccount?.workspaceId ? multiloginFolders : undefined;
+  const profiles = await loadMultiloginProfiles(automationToken, folders);
+  await multiloginCredentialStore.save(automationToken, account, folders);
   multiloginAutomationToken = automationToken;
   multiloginAccount = account;
+  multiloginFolders = folders;
   multiloginCredentialLoadError = "";
   return {
     connected: true,
     valid: true,
     secureStorageAvailable: true,
     account,
+    folders,
     ...profiles,
   };
 }
@@ -2579,7 +2590,8 @@ function startBrowserRuntimeUpdateChecks() {
   setTimeout(async () => {
     try {
       const check = await checkForBrowserRuntimeUpdates();
-      const installedWithWizard = process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile));
+      const installedWithWizard = (process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile))) ||
+        (process.platform === "darwin" && fsSync.existsSync(path.join(dataDir(), macSetup.preferencesFile)));
       const missing = installedWithWizard ? [] : missingDefaultBrowsers(check);
       if (missing.length && process.env.NEXTBROWSER_SMOKE_LAUNCH !== "1") {
         await runtimeInstaller().install(missing, { missingOnly: true });
@@ -2756,9 +2768,10 @@ async function invokeCommand(command, args = {}, sender) {
       }
     }
     case "multilogin_status": return await multiloginStatus();
-    case "multilogin_connect": return await connectMultilogin(args.bearerToken);
+    case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
+    case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
     case "multilogin_login_open": return await multiloginLogin.open(sender);
-    case "multilogin_login_complete": return await multiloginLogin.complete(sender, connectMultilogin);
+    case "multilogin_login_complete": return await multiloginLogin.complete(sender, bearerToken => connectMultilogin({ bearerToken }));
     case "multilogin_login_cancel": return multiloginLogin.cancel(sender);
     case "multilogin_disconnect": return await disconnectMultilogin();
     case "multilogin_profile_create": return await createMultiloginProfile(args);
@@ -3033,21 +3046,13 @@ async function invokeCommand(command, args = {}, sender) {
       const token = encodeURIComponent(String(args.pollToken || ""));
       return apiFetchJSON(args.apiBaseUrl, `/v1/pairing-requests/${id}?poll_token=${token}`);
     }
-    case "account_github_profile": {
-      const binary = resolveBinary("gh", "");
-      if (!binary) return { status: "missing" };
-      const env = { ...childEnv(), GH_PROMPT_DISABLED: "1" };
-      // Only use the desktop user's saved GitHub CLI account, never an inherited build token.
-      for (const key of Object.keys(env)) {
-        if (/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GH_DEBUG)$/i.test(key)) delete env[key];
-      }
-      const result = await runCommand(binary, ["api", "--hostname", "github.com", "user", "--jq", ".login"],
-        { env, timeoutMs: 15000, maxBuffer: 8192 });
-      if (result.code !== 0) return { status: "unavailable" };
-      const login = result.stdout.trim();
-      if (!/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(login)) return { status: "unavailable" };
-      return { status: "connected", login };
-    }
+    case "account_github_accounts": return githubAccounts(childEnv()).list();
+    case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv(), openExternal: url => shell.openExternal(url) });
+    case "account_github_approve": return approveGitHubLink(sender, args.login);
+    case "account_github_cancel": return cancelGitHubLink(sender);
+    case "account_github_unlink":
+      cancelGitHubLink(sender);
+      return unlinkGitHubAccount(args.githubUserId, { env: childEnv() });
     case "account_manage_identity": {
       if (!["email", "password"].includes(args.action)) throw Error("Unknown account setting.");
       const origin = "https://app.nextbrowser.com";
@@ -4279,8 +4284,40 @@ app.on("child-process-gone", (_event, details) => {
   reportProcessGone(String(details.type || "child").toLowerCase(), details);
 });
 
+const macBundle = process.platform === "darwin" && app.isPackaged && macSetup.bundleFor(process.execPath);
+let resumeMacSetup = false;
+if (macBundle) {
+  try {
+    const saved = JSON.parse(fsSync.readFileSync(path.join(dataDir(), macSetup.preferencesFile), "utf8"));
+    resumeMacSetup = saved.pending === true && saved.target === macBundle;
+  } catch { /* A fresh install has no setup state. */ }
+}
 const gotLock = app.requestSingleInstanceLock();
-if (windowsSetupFolder) {
+if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeMacSetup)) {
+  app.whenReady().then(async () => {
+    if (!gotLock) {
+      await dialog.showMessageBox({ type: "info", message: "Close Nextbrowser and retry." });
+      app.quit();
+      return;
+    }
+    await macSetup.openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userData: dataDir(), bundle: macBundle,
+      api: (route, options) => apiFetchJSON(undefined, route, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) }),
+      saveKey: async key => {
+        if (process.arch === "x64") {
+          // Intel preview has no nextctl executable. Use the same private runtime config as Desktop.
+          const file = path.join(nextbrowserRuntimeRoot(), "config", "config.json");
+          await macSetup.writePrivateJSON(file, { ...await macSetup.readJSON(file), api_key: key });
+        } else {
+          const result = await executeNextctl(["config", "set", "--api-key", key]);
+          if (result.code !== 0) throw Error("Account sign-in failed");
+        }
+      },
+      installBrowser: async id => { if (!await setupBrowserExecutable(id)) await prepareMissingBrowser(id); },
+      testBrowser: async id => windowsSetup.testBrowser(id, await setupBrowserExecutable(id)),
+      setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    });
+  }).catch(() => { dialog.showErrorBox("Nextbrowser Setup", "Application installation failed."); app.exit(1); });
+} else if (windowsSetupFolder) {
   if (!gotLock) app.exit(2);
   else app.whenReady().then(() => windowsSetup.runSetup({
     folder: windowsSetupFolder, userData: dataDir(),
@@ -4349,6 +4386,12 @@ if (windowsSetupFolder) {
     }
     ipcMain.handle("nextbrowser:invoke", async (event, command, args) => {
       if (miniApps().isGuest(event.sender) || workspaceApps.isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
+      if (command === "multilogin_login_password") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
+          throw userError("Open Multilogin in the desktop window.");
+        }
+      }
       if (command === "workspace_apps_list") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -4362,7 +4405,7 @@ if (windowsSetupFolder) {
           throw Error("Interface language settings require the desktop window.");
         }
       }
-      if (command === "account_github_profile" || command === "account_manage_identity") {
+      if ((typeof command === "string" && command.startsWith("account_github_")) || command === "account_manage_identity") {
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(window) || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) {
           throw userError("Open account settings in the desktop window.");

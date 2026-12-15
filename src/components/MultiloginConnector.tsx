@@ -17,17 +17,16 @@ import {
   type MultiloginFolder,
   type MultiloginProfileSummary,
 } from "../lib/multiloginProfiles";
-import { openMultiloginApp } from "../lib/multiloginApp";
+import { MULTILOGIN_DOWNLOAD_URL, openMultiloginApp } from "../lib/multiloginApp";
 import { MULTILOGIN_TOKEN_EXPIRED, userFacingMultiloginError } from "../lib/userFacingMultiloginError";
 import { getPreviewMode } from "../preview";
+import { Button } from "../shared/ui";
 import { Icon, Spinner } from "./Icon";
 
 const MULTILOGIN_URL = "https://app.multilogin.com";
 const MULTILOGIN_TOKEN_GUIDE_URL = "https://multilogin.com/help/en_US/help/retrieving-the-token";
 
 export type { MultiloginConnectionStatus, MultiloginProfileSummary } from "../lib/multiloginProfiles";
-
-export type MultiloginTokenSource = "app" | "web";
 
 interface MultiloginConnectorViewProps {
   status: MultiloginConnectionStatus | null;
@@ -41,7 +40,8 @@ interface MultiloginConnectorViewProps {
   folders: MultiloginFolder[];
   foldersLoading: boolean;
   profileKind: MultiloginProfileKind;
-  tokenSource: MultiloginTokenSource;
+  onSignIn: (email: string, password: string) => void;
+  onDownload: () => void;
   selection?: MultiloginProfileSelection;
   workspaceName?: string;
   onOpen: () => void;
@@ -58,7 +58,6 @@ interface MultiloginConnectorViewProps {
   onOpenMultiloginApp: () => void;
   onOpenGuide: () => void;
   onProfileKindChange: (kind: MultiloginProfileKind) => void;
-  onTokenSourceChange: (source: MultiloginTokenSource) => void;
   onSelectProfile: (kind: MultiloginProfileKind, profile: MultiloginProfileSummary) => void;
   onClearSelection: () => void;
   onRetryStatus?: () => void;
@@ -90,7 +89,8 @@ export function MultiloginConnectorView({
   folders,
   foldersLoading,
   profileKind,
-  tokenSource,
+  onSignIn,
+  onDownload,
   selection,
   workspaceName,
   onOpen,
@@ -107,7 +107,6 @@ export function MultiloginConnectorView({
   onOpenMultiloginApp,
   onOpenGuide,
   onProfileKindChange,
-  onTokenSourceChange,
   onSelectProfile,
   onClearSelection,
   onRetryStatus,
@@ -147,6 +146,7 @@ export function MultiloginConnectorView({
         <span className="connector-copy">
           <strong>Multilogin</strong>
           <span>{translate("Mimic browser profiles and Android cloud phones")}</span>
+          <button type="button" className="connector-text-link connector-download" onClick={onDownload}>{translate("Download Multilogin")}</button>
         </span>
         <span className={`connector-status${connected ? " is-connected" : needsReconnect ? " is-warning" : ""}`}>
           {checking && <Spinner size={11} />}
@@ -217,7 +217,7 @@ export function MultiloginConnectorView({
                     <small>{workspaceLabel || translate("Multilogin account")}</small>
                     <strong>{status?.account?.email || translate("Unknown account")}</strong>
                   </span>
-                  <button type="button" className="connector-text-link" disabled={busy} onClick={onReconnect}>{translate("Use another token")}</button>
+                  <button type="button" className="connector-text-link" disabled={busy} onClick={onReconnect}>{translate("Connect another workspace")}</button>
                 </div>
 
                 <div className="connector-profile-tabs" role="tablist" aria-label={translate("Multilogin profile types")}>
@@ -297,7 +297,7 @@ export function MultiloginConnectorView({
                     {!activeProfiles.length && !activeProfilesError && (
                       <div className="connector-profile-empty">{translate(profileKind === "browser" ? "No browser profiles found." : "No cloud phones found.")}</div>
                     )}
-                    {activeProfilesError && <div className="error small connector-profile-error">{activeProfilesError}</div>}
+                    {activeProfilesError && <div className="error small connector-profile-error">{translate(activeProfilesError)}</div>}
                   </div>
                 </div>
 
@@ -329,125 +329,70 @@ export function MultiloginConnectorView({
                 </div>
               </div>
             ) : (
-              <form onSubmit={onConnect}>
-                {onOpenLogin && <div className="connector-sign-in">
-                  <strong>{translate("Connect without copying a token")}</strong>
-                  <p className="muted small">{translate("Sign in to Multilogin, select the workspace you want to use, then return here to connect.")}</p>
+              <>
+                <form className="multilogin-password-form" onSubmit={event => {
+                  event.preventDefault();
+                  const email = event.currentTarget.elements.namedItem("email") as HTMLInputElement;
+                  const password = event.currentTarget.elements.namedItem("password") as HTMLInputElement;
+                  const value = password.value;
+                  password.value = "";
+                  onSignIn(email.value, value);
+                }}>
+                  <label className="modal-field"><span>{translate("Email address")}</span>
+                    <input name="email" type="email" autoComplete="username" required disabled={busy} /></label>
+                  <label className="modal-field"><span>{translate("Password")}</span>
+                    <input name="password" type="password" autoComplete="current-password" required disabled={busy} /></label>
                   <div className="row">
-                    <button type="button" className={loginWindowOpen ? "secondary" : "primary"} disabled={busy} onClick={onOpenLogin}>{loginWindowOpen ? translate("Reopen Multilogin sign-in") : translate("Open Multilogin sign-in")}</button>
-                    {loginWindowOpen && <button type="button" className="primary" disabled={busy} onClick={onCompleteLogin}>{busy ? translate("Connecting…") : translate("Connect selected workspace")}</button>}
+                    <Button type="submit" className="primary" disabled={busy || checking || !status?.secureStorageAvailable}>{busy ? translate("Connecting…") : translate("Sign in and connect")}</Button>
+                    <button type="button" className="connector-text-link" onClick={onDownload}>{translate("Download Multilogin")}</button>
                   </div>
-                </div>}
-                <p className="muted small">{translate("Or connect with a token:")}</p>
-                <div className="connector-profile-tabs connector-source-tabs" role="tablist" aria-label={translate("Where to copy the Multilogin token from")}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tokenSource === "app"}
-                    className={tokenSource === "app" ? "active" : ""}
-                    onClick={() => onTokenSourceChange("app")}
-                  >
-                    <span>{translate("Desktop app")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tokenSource === "web"}
-                    className={tokenSource === "web" ? "active" : ""}
-                    onClick={() => onTokenSourceChange("web")}
-                  >
-                    <span>{translate("Web")}</span>
-                  </button>
-                </div>
-                {tokenSource === "app" ? (
-                  <div className="connector-token-steps connector-token-steps-plain" role="tabpanel">
-                    <div><span>1</span><p><button type="button" onClick={onOpenMultiloginApp}>{translate("Open the Multilogin desktop app")}</button> {translate("and sign in.")}</p></div>
-                    <div><span>2</span><p>{translate("Select your workspace. Open DevTools:")} <kbd>Ctrl + Shift + F12</kbd> {translate("on Windows/Linux or")} <kbd>Cmd + Shift + Fn + F12</kbd> {translate("on macOS.")}</p></div>
-                    <div><span>3</span><p>{translate("Open")} <strong>{translate("Application")}</strong> {translate("(Windows) or")} <strong>{translate("Storage")}</strong> {translate("(macOS/Linux) →")} <strong>{translate("Local storage")}</strong> → <code>wails</code>{translate(". Copy the")} <code>token</code> {translate("value. If it is missing, check")} <strong>{translate("Session storage")}</strong>.</p></div>
-                    <p className="muted small">{translate("If your version has an Info menu, you can also copy its API token there.")}</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="connector-token-steps" role="tabpanel">
-                      <div><span>1</span><p><button type="button" onClick={onOpenMultilogin}>{translate("Open Multilogin")}</button>{translate(", sign in and select your workspace.")}</p></div>
-                      <div><span>2</span><p>{translate("Open DevTools with")} <kbd>⌘ ⌥ I</kbd> {translate("on macOS or")} <kbd>F12</kbd> {translate("on Windows/Linux.")}</p></div>
-                      <div><span>3</span><p><strong>{translate("Application")}</strong> {translate("in Chrome,")} <strong>{translate("Storage")}</strong> {translate("in Firefox and Safari →")} <strong>{translate("Local storage")}</strong> → <code>https://app.multilogin.com</code> {translate("→ copy the")} <code>token</code> {translate("value. If it is missing, check")} <strong>{translate("Session storage")}</strong>.</p></div>
-                      <MultiloginWebTokenFigure />
+                </form>
+                <details className="multilogin-other-methods">
+                  <summary>{translate("Other ways to connect")}</summary>
+                  {onOpenLogin && <div className="connector-sign-in">
+                    <strong>{translate("Connect without copying a token")}</strong>
+                    <p className="muted small">{translate("Sign in to Multilogin, select the workspace you want to use, then return here to connect.")}</p>
+                    <div className="row">
+                      <button type="button" className={loginWindowOpen ? "secondary" : "primary"} disabled={busy} onClick={onOpenLogin}>{loginWindowOpen ? translate("Reopen Multilogin sign-in") : translate("Open Multilogin sign-in")}</button>
+                      {loginWindowOpen && <button type="button" className="primary" disabled={busy} onClick={onCompleteLogin}>{busy ? translate("Connecting…") : translate("Connect selected workspace")}</button>}
                     </div>
-                  </>
-                )}
-                <button type="button" className="connector-text-link connector-guide-link" onClick={onOpenGuide}>{translate("Multilogin token guide")} <Icon name="arrow.up.forward.app" size={12} />
-                </button>
-                <label className="modal-field connector-token-field">
-                  <span>{tokenSource === "app" ? translate("API token") : translate("Bearer token")}</span>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={bearerToken}
-                    placeholder={translate("eyJ…")}
-                    disabled={busy}
-                    onChange={(event) => onBearerTokenChange(event.target.value)}
-                  />
-                </label>
-                {visibleError && <div className="error small connector-error">{visibleError}</div>}
-                <div className="modal-actions connector-modal-actions">
-                  <span className="muted small">{translate("Token is discarded after exchange.")}</span>
-                  <span className="spacer" />
-                  <button type="button" className="secondary" disabled={busy} onClick={reconnecting ? onReconnectCancel : onClose}>{translate("Cancel")}</button>
-                  <button type="submit" className="primary" disabled={busy || !bearerToken.trim()}>
-                    {busy ? <><Spinner size={12} /> {translate("Connecting…")}</> : translate("Connect")}
-                  </button>
-                </div>
-              </form>
+                  </div>}
+                  <form onSubmit={onConnect}>
+                    <p className="muted small">{translate("In Multilogin, select your workspace and copy the API token from Info.")}</p>
+                    <button type="button" className="connector-text-link" onClick={onOpenMultiloginApp}>{translate("Open the Multilogin desktop app")}</button>
+                    <button type="button" className="connector-text-link connector-guide-link" onClick={onOpenGuide}>{translate("Multilogin token guide")} <Icon name="arrow.up.forward.app" size={12} />
+                    </button>
+                    <label className="modal-field connector-token-field">
+                      <span>{translate("API token")}</span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={bearerToken}
+                        placeholder={translate("eyJ…")}
+                        disabled={busy}
+                        onChange={(event) => onBearerTokenChange(event.target.value)}
+                      />
+                    </label>
+                    <div className="modal-actions connector-modal-actions">
+                      <span className="muted small">{translate("Token is discarded after exchange.")}</span>
+                      <span className="spacer" />
+                      <button type="button" className="secondary" disabled={busy} onClick={reconnecting ? onReconnectCancel : onClose}>{translate("Cancel")}</button>
+                      <button type="submit" className="primary" disabled={busy || !bearerToken.trim()}>
+                        {busy ? <><Spinner size={12} /> {translate("Connecting…")}</> : translate("Connect")}
+                      </button>
+                    </div>
+                  </form>
+                </details>
+                {visibleError && <div className="error small connector-error" role="alert">{translate(visibleError)}</div>}
+              </>
             )}
 
-            {connected && visibleError && <div className="error small connector-error">{visibleError}</div>}
+            {connected && !reconnecting && visibleError && <div className="error small connector-error">{visibleError}</div>}
           </div>
         </div>
       )}
     </>
-  );
-}
-
-function MultiloginWebTokenFigure() {
-  return (
-    <figure className="connector-token-figure" aria-hidden="true">
-      <svg viewBox="0 0 424 126" role="presentation" focusable="false">
-        <rect x="1" y="4" width="422" height="118" rx="9" fill="var(--surface-2)" stroke="var(--line-strong)" />
-        {/* Only tab names every browser shares; the panel itself is Application in Chrome, Storage elsewhere. */}
-        <text x="14" y="21" fontSize="8.5" fill="var(--muted)">{translate("Console")}</text>
-        <text x="56" y="21" fontSize="8.5" fill="var(--muted)">{translate("Network")}</text>
-        <text x="100" y="21" fontSize="8.5" fill="var(--accent-text)" fontWeight="600">{translate("Application")}</text>
-        <line x1="98" y1="26" x2="152" y2="26" stroke="var(--accent)" strokeWidth="1.5" />
-        <text x="158" y="21" fontSize="8" fill="var(--muted)">{translate("or Storage")}</text>
-        <line x1="1" y1="30" x2="423" y2="30" stroke="var(--line-strong)" />
-        <line x1="152" y1="30" x2="152" y2="122" stroke="var(--line-strong)" />
-
-        {/* Storage tree */}
-        <text x="14" y="47" fontSize="8.5" fill="var(--text)">{translate("Local storage")}</text>
-        <rect x="20" y="54" width="124" height="17" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" />
-        <text x="27" y="66" fontSize="8" fill="var(--accent-text)">app.multilogin.com</text>
-        <text x="14" y="88" fontSize="8.5" fill="var(--muted)">{translate("Session storage")}</text>
-        <text x="14" y="105" fontSize="8.5" fill="var(--muted)">{translate("Cookies")}</text>
-
-        {/* Key / value table */}
-        <text x="164" y="47" fontSize="8" fill="var(--muted)">{translate("Key")}</text>
-        <text x="272" y="47" fontSize="8" fill="var(--muted)">{translate("Value")}</text>
-        <line x1="158" y1="53" x2="414" y2="53" stroke="var(--line)" />
-        <text x="164" y="68" fontSize="8" fill="var(--muted)">{translate("email")}</text>
-        <text x="272" y="68" fontSize="8" fill="var(--muted)">{translate("you@example.com")}</text>
-        <rect x="158" y="76" width="256" height="20" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" />
-        <text x="165" y="89" fontSize="8.5" fill="var(--text)" fontWeight="600">{translate("token")}</text>
-        <text x="272" y="89" fontSize="8" fill="var(--accent-text)">{translate("eyJhbGciOiJIUzI1…")}</text>
-        <path d="M196 116 Q 240 114 250 99" fill="none" stroke="var(--accent)" strokeWidth="1.3" markerEnd="url(#ml-web-arrow)" />
-        <defs>
-          <marker id="ml-web-arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 1 L7 4 L0 7 Z" fill="var(--accent)" />
-          </marker>
-        </defs>
-      </svg>
-    </figure>
   );
 }
 
@@ -483,7 +428,6 @@ export function MultiloginConnector({
   const [folders, setFolders] = useState<MultiloginFolder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [profileKind, setProfileKind] = useState<MultiloginProfileKind>("browser");
-  const [tokenSource, setTokenSource] = useState<MultiloginTokenSource>("app");
   const [loginWindowOpen, setLoginWindowOpen] = useState(false);
   const [selection, setSelection] = useState<MultiloginProfileSelection>();
 
@@ -502,18 +446,29 @@ export function MultiloginConnector({
     } finally { setBusy(false); }
   };
 
-  const completeLogin = async () => {
+  const acceptConnection = (nextStatus: MultiloginConnectionStatus) => {
+    if (status?.connected && (!nextStatus.account?.workspaceId || status.account?.workspaceId !== nextStatus.account.workspaceId)) {
+      clearAllMultiloginSelections();
+      setSelection(undefined);
+    }
+    setStatus(nextStatus);
+    setBearerToken("");
+    setReconnecting(false);
+    setLoginWindowOpen(false);
+    if (nextStatus.connected && nextStatus.valid) onConnected?.();
+  };
+
+  const finishLogin = async (credentials?: { email: string; password: string }) => {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_login_complete");
-      setStatus(nextStatus);
-      setBearerToken("");
-      setReconnecting(false);
-      setLoginWindowOpen(false);
-      if (nextStatus.connected && nextStatus.valid) onConnected?.();
-    } catch (loginError) { setError(errorMessage(loginError)); }
+      const nextStatus = credentials
+        ? await invoke<MultiloginConnectionStatus>("multilogin_login_password", credentials)
+        : await invoke<MultiloginConnectionStatus>("multilogin_login_complete");
+      if (credentials && loginWindowOpen) await invoke("multilogin_login_cancel").catch(() => {});
+      acceptConnection(nextStatus);
+    } catch (loginError) { setError(userFacingMultiloginError(errorMessage(loginError))); }
     finally { setBusy(false); }
   };
 
@@ -555,7 +510,7 @@ export function MultiloginConnector({
       .catch(() => { if (!cancelled) setFolders([]); })
       .finally(() => { if (!cancelled) setFoldersLoading(false); });
     return () => { cancelled = true; };
-  }, [preview, dialogOpen, status?.connected, status?.valid]);
+  }, [preview, dialogOpen, status?.connected, status?.valid, status?.account?.workspaceId]);
 
   const selectFolder = async (kind: MultiloginProfileKind, folderId: string) => {
     setBusy(true);
@@ -579,10 +534,7 @@ export function MultiloginConnector({
     try {
       const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_connect", { bearerToken: copiedBearerToken });
       await invoke("multilogin_login_cancel").catch(() => {});
-      setLoginWindowOpen(false);
-      setStatus(nextStatus);
-      setReconnecting(false);
-      if (nextStatus.connected && nextStatus.valid) onConnected?.();
+      acceptConnection(nextStatus);
     } catch (connectError) {
       setError(errorMessage(connectError));
     } finally {
@@ -651,10 +603,11 @@ export function MultiloginConnector({
       folders={folders}
       foldersLoading={foldersLoading}
       profileKind={profileKind}
-      tokenSource={tokenSource}
+      onSignIn={(email, password) => void finishLogin({ email, password })}
+      onDownload={() => openExternal(MULTILOGIN_DOWNLOAD_URL)}
       loginWindowOpen={loginWindowOpen}
       onOpenLogin={() => void openLogin()}
-      onCompleteLogin={() => void completeLogin()}
+      onCompleteLogin={() => void finishLogin()}
       selection={selection}
       workspaceName={selectionWorkspace?.name}
       onOpen={() => { setDialogOpen(true); setError(undefined); }}
@@ -675,7 +628,6 @@ export function MultiloginConnector({
       onOpenMultiloginApp={() => void openMultiloginApp()}
       onOpenGuide={() => openExternal(MULTILOGIN_TOKEN_GUIDE_URL)}
       onProfileKindChange={setProfileKind}
-      onTokenSourceChange={setTokenSource}
       onSelectProfile={selectProfile}
       onClearSelection={clearSelection}
       onRetryStatus={() => { setError(undefined); setStatusRetry((count) => count + 1); }}

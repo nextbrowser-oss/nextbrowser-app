@@ -426,10 +426,16 @@ export async function textContrast(page, selectors) {
       const style = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
     };
+    const label = el => {
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        return el.value ? el.getAttribute("aria-label") || el.tagName : "";
+      }
+      return el.textContent;
+    };
     return selectors.map((selector) => {
       const el = selector === "body"
         ? document.body
-        : [...document.querySelectorAll(selector)].find((candidate) => visible(candidate) && (candidate.textContent || "").trim());
+        : [...document.querySelectorAll(selector)].find((candidate) => visible(candidate) && (label(candidate) || "").trim());
       if (!el) return { selector, missing: true };
       const behind = background(el);
       const color = parse(getComputedStyle(el).color);
@@ -438,7 +444,7 @@ export async function textContrast(page, selectors) {
       const [light, dark] = [luminance(text), luminance(behind)].sort((a, b) => b - a);
       return {
         selector,
-        text: selector === "body" ? "" : (el.textContent || "").trim().slice(0, 40),
+        text: selector === "body" ? "" : (label(el) || "").trim().slice(0, 40),
         color: css(text),
         background: css(behind),
         ratio: Math.round(((light + 0.05) / (dark + 0.05)) * 100) / 100,

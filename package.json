@@ -1,6 +1,6 @@
 {
   "name": "nextbrowser",
-  "version": "0.2.94",
+  "version": "0.2.96",
   "windowsClawbrowserBuild": {
     "version": "1.0.12.1",
     "tag": "v0.2.90",
@@ -137,6 +137,13 @@
       "extendInfo": {
         "CFBundleDisplayName": "Nextbrowser"
       }
+    },
+    "dmg": {
+      "title": "Nextbrowser Setup",
+      "contents": [
+        { "x": 180, "y": 105, "type": "file", "name": "Install Nextbrowser.app" }
+      ],
+      "window": { "width": 360, "height": 210 }
     },
     "win": {
       "extraResources": [

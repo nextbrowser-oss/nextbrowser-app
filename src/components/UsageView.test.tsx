@@ -5,6 +5,7 @@ import { UsageView } from "./UsageView";
 
 const state = vi.hoisted(() => ({
   authed: true,
+  accountOwnerId: "fixture",
   isRefreshing: false,
   proxyWarning: undefined,
   refreshProxyData: vi.fn(),
@@ -18,6 +19,39 @@ vi.mock("../lib/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("./TrafficChart", () => ({ TrafficChart: () => null }));
 
 describe("NodeMaven purchase handoff", () => {
+  it.each([
+    ["ok", 1_000_000_000, 500_000_000],
+    ["ok", 1_048_576, 1_048_576],
+    ["exhausted", 1_048_576, 0],
+  ])("opens pricing from the account without sending an early invite (%s, %i)", (status, limit, left) => {
+    state.proxy = {
+      provider: "nodemaven", limited: true, state: status, limit_bytes: limit,
+      remaining_bytes: left, used_bytes: limit - left,
+      pricing_url: "https://dashboard.nodemaven.com/pricing",
+      provider_access_url: "https://dashboard.nodemaven.com/accounts/password/reset/",
+    };
+    const html = renderToStaticMarkup(<UsageView inAccount />);
+    expect(html.match(/Buy traffic in NodeMaven/g)).toHaveLength(1);
+    expect(html).toContain("Set up account access");
+    expect(html).not.toContain("email you a link");
+    expect(html).not.toContain("Your NodeMaven account is ready");
+  });
+
+  it("does not offer an untrusted pricing link or a provider link for a legacy account", () => {
+    state.proxy = { provider: "nodemaven", limited: true, state: "ok", limit_bytes: 100_000_000,
+      used_bytes: 0, pricing_url: "https://nodemaven.com.invalid/pricing" };
+    expect(renderToStaticMarkup(<UsageView inAccount />)).not.toContain("Buy traffic in NodeMaven");
+    state.proxy = { ...state.proxy, provider: null, pricing_url: "https://dashboard.nodemaven.com/pricing" };
+    expect(renderToStaticMarkup(<UsageView inAccount />)).not.toContain("Buy traffic in NodeMaven");
+  });
+
+  it("offers a verified GitHub link directly when a new user runs out of traffic", () => {
+    state.proxy = { provider: "nodemaven", limited: true, used_bytes: 1048576,
+      limit_bytes: 1048576, remaining_bytes: 0, state: "exhausted" } as ProxyTraffic;
+    const html = renderToStaticMarkup(<UsageView />);
+    expect(html).toContain("Connect GitHub");
+    expect(html).not.toContain("Open GitHub");
+  });
   it("offers the invitation after the full 1 GB trial is exhausted", () => {
     state.proxy = {
       provider: "nodemaven", limited: true, used_bytes: 1_000_000_000,
@@ -51,6 +85,9 @@ describe("NodeMaven purchase handoff", () => {
     const html = renderToStaticMarkup(<UsageView />);
     expect(html).toContain("Open NodeMaven dashboard");
     expect(html).not.toContain("Buy traffic in NodeMaven");
+    const account = renderToStaticMarkup(<UsageView inAccount />);
+    expect(account).toContain("Buy more traffic in NodeMaven");
+    expect(account).not.toContain("Set up account access");
   });
 
   it("offers another purchase and dashboard access when a later allocation runs out", () => {

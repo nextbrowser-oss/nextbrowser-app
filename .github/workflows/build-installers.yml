@@ -43,6 +43,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
       - uses: actions/download-artifact@v5
         with:
           name: NextBrowser-macOS-Universal-preview-${{ github.sha }}
@@ -54,9 +57,9 @@ jobs:
           mount=$(mktemp -d)
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" release/*-universal.dmg
           trap 'hdiutil detach "$mount"' EXIT
-          app="$mount/NextBrowser.app"
+          app="$mount/Install Nextbrowser.app"
           spctl --assess --type execute "$app"
-          node scripts/smoke-launch.mjs "$app"
+          node scripts/check-mac-install.mjs "$mount"
 
   macos-intel:
     name: Intel Mac test installer
