@@ -59,6 +59,23 @@ try {
   await firstRailButton.click();
   await page.getByRole('heading',{name:'My account'}).waitFor();
   assert.equal(await firstRailButton.getAttribute('aria-current'),'page');
+  // The fixture still has traffic. Opening pricing must not send an invitation or initiate checkout.
+  await app.evaluate(({shell}) => {
+    globalThis.__pricingLinks = [];
+    globalThis.__savedOpenExternal = shell.openExternal;
+    shell.openExternal = async url => { globalThis.__pricingLinks.push(url); };
+  });
+  try {
+    await page.getByRole('button',{name:'Buy traffic in NodeMaven',exact:true}).click();
+    await page.getByText('NodeMaven pricing opened. After checkout, return here and refresh your usage.',{exact:true}).waitFor();
+    assert.deepEqual(await app.evaluate(() => globalThis.__pricingLinks), ['https://dashboard.nodemaven.com/pricing?tab=MONTHLY_PLANS']);
+  } finally {
+    await app.evaluate(({shell}) => {
+      shell.openExternal = globalThis.__savedOpenExternal;
+      delete globalThis.__savedOpenExternal;
+      delete globalThis.__pricingLinks;
+    });
+  }
   assert.equal(await page.getByRole('button',{name:/interface size/i}).count(),0);
   await page.getByRole('heading',{name:'Time in Nextbrowser'}).waitFor();
   await page.getByRole('heading',{name:'Visits',exact:true}).waitFor();
@@ -175,6 +192,8 @@ try {
   const custom = ranges.getByRole('button',{name:/^Start–end dates/});
   const refresh = page.getByRole('button',{name:'Refresh proxy usage',exact:true});
   assert.equal(await refresh.innerText(),'');
+  // The purchase section can push the toolbar below the visible profile.
+  await refresh.scrollIntoViewIfNeeded();
   await refresh.hover();
   await page.getByRole('tooltip').filter({hasText:/^Refresh proxy usage$/}).waitFor();
   assert.ok(await refresh.evaluate(el => {
