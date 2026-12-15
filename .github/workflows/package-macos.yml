@@ -6,6 +6,9 @@ on:
       intel_test_build:
         type: boolean
         default: false
+      universal_preview:
+        type: boolean
+        default: false
       developer_id_signing:
         type: boolean
         required: true
@@ -34,7 +37,7 @@ jobs:
   package:
     runs-on: ${{ inputs.intel_test_build && 'macos-15-intel' || 'macos-15' }}
     env:
-      PACKAGED_APP: ${{ inputs.intel_test_build && 'release/mac/NextBrowser.app' || 'release/mac-arm64/NextBrowser.app' }}
+      PACKAGED_APP: ${{ inputs.universal_preview && 'release/mac-universal/NextBrowser.app' || inputs.intel_test_build && 'release/mac/NextBrowser.app' || 'release/mac-arm64/NextBrowser.app' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -95,6 +98,7 @@ jobs:
         if: inputs.developer_id_signing
         env:
           NEXTBROWSER_ANALYTICS: "1"
+          MAC_UNIVERSAL_PREVIEW: ${{ inputs.universal_preview }}
         run: node scripts/macos-signing.mjs
       - name: Build ad-hoc test candidate
         if: ${{ !inputs.developer_id_signing }}
@@ -131,19 +135,27 @@ jobs:
           lipo "$app/Contents/Resources/live-window-helper" -verify_arch x86_64
           codesign --verify --deep --strict "$app"
           node scripts/smoke-launch.mjs "$app"
-      - name: Upload verified Intel DMG
+      - name: Upload Intel test DMG
         if: inputs.intel_test_build
         uses: actions/upload-artifact@v5
         with:
           name: ${{ inputs.artifact_name }}
+          path: release/*-x64.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload notarized Universal preview
+        if: inputs.universal_preview
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ inputs.artifact_name }}
           path: |
-            release/*-x64.dmg
+            release/*-universal.dmg
             release/macos-signing-evidence.json
             release/macos-SHA256SUMS
           if-no-files-found: error
           retention-days: 14
       - name: Upload verified macOS installers
-        if: ${{ !inputs.intel_test_build }}
+        if: ${{ !inputs.intel_test_build && !inputs.universal_preview }}
         uses: actions/upload-artifact@v5
         with:
           name: ${{ inputs.artifact_name }}

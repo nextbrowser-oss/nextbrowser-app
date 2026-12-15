@@ -83,7 +83,7 @@ export async function refreshUpdateMetadata(directory, version) {
 
 async function configuration() {
   assert.equal(process.platform, 'darwin', 'Developer ID signing must run on macOS');
-  assert.ok(['arm64', 'x64'].includes(process.arch), 'Unsupported macOS signing architecture');
+  assert.equal(process.arch, 'arm64', 'Developer ID signing runs on an Apple silicon builder');
   const { MAC_SIGNING_KEYCHAIN, MAC_NOTARY_KEYCHAIN, MAC_NOTARY_PROFILE } = process.env;
   assert.ok(MAC_SIGNING_KEYCHAIN && path.isAbsolute(MAC_SIGNING_KEYCHAIN), 'Set MAC_SIGNING_KEYCHAIN to the keychain holding the Developer ID identity');
   assert.ok(MAC_NOTARY_KEYCHAIN && path.isAbsolute(MAC_NOTARY_KEYCHAIN), 'Set the existing notarization credential keychain path');
@@ -124,18 +124,23 @@ async function verifyApp(app, version) {
   return info;
 }
 
-async function finalize(config) {
+async function finalize(config, arch) {
   const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   const directory = path.join(root, 'release');
   const files = await fs.readdir(directory);
   const dmgs = files.filter(name => name.endsWith('.dmg'));
   const zips = files.filter(name => name.endsWith('.zip'));
-  assert.deepEqual(dmgs, [`NextBrowser-${version}-${process.arch}.dmg`]);
-  assert.deepEqual(zips, [`NextBrowser-${version}-${process.arch}.zip`]);
+  assert.deepEqual(dmgs, [`NextBrowser-${version}-${arch}.dmg`]);
+  assert.deepEqual(zips, [`NextBrowser-${version}-${arch}.zip`]);
   const dmg = path.join(directory, dmgs[0]);
   const zip = path.join(directory, zips[0]);
-  const appDirectory = process.arch === 'x64' ? 'mac' : 'mac-arm64';
-  const main = await verifyApp(path.join(directory, appDirectory, 'NextBrowser.app'), version);
+  const app = path.join(directory, `mac-${arch}`, 'NextBrowser.app');
+  const main = await verifyApp(app, version);
+  if (arch === 'universal') {
+    for (const binary of ['MacOS/NextBrowser', 'Resources/input-language', 'Resources/live-window-helper']) {
+      await run('/usr/bin/lipo', [path.join(app, 'Contents', binary), '-verify_arch', 'arm64', 'x86_64']);
+    }
+  }
   signatureEvidence(await run('/usr/bin/codesign', ['-dv', '--verbose=4', dmg]), false);
   const submitted = JSON.parse(await run('/usr/bin/xcrun', ['notarytool', 'submit', dmg, ...notaryArgs(config), '--wait', '--output-format', 'json'], 45 * 60_000, true));
   assert.equal(submitted.status, 'Accepted', 'Apple rejected the distribution DMG');
@@ -159,7 +164,7 @@ async function finalize(config) {
     if (detached) await fs.rmdir(mount);
   }
   await refreshUpdateMetadata(directory, version);
-  const evidence = { status: 'passed', version, arch: process.arch, commit: process.env.GITHUB_SHA, ...main, notarization_id: submitted.id, dmg_and_zip_verified: true };
+  const evidence = { status: 'passed', version, arch, commit: process.env.GITHUB_SHA, ...main, notarization_id: submitted.id, dmg_and_zip_verified: true };
   await fs.writeFile(path.join(directory, 'macos-signing-evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
   const output = (await fs.readdir(directory)).filter(name => /\.(dmg|zip|blockmap)$/.test(name) || ['latest-mac.yml', 'macos-signing-evidence.json'].includes(name)).sort();
   await fs.writeFile(path.join(directory, 'macos-SHA256SUMS'), (await Promise.all(output.map(async name => `${await fileHash(path.join(directory, name), 'sha256')}  ${name}`))).join('\n') + '\n');
@@ -171,13 +176,14 @@ async function main() {
   await preflight(config);
   const env = signingEnvironment(process.env, config);
   const qualifier = IDENTITY.replace('Developer ID Application: ', '');
+  const universal = process.env.MAC_UNIVERSAL_PREVIEW === 'true';
   await new Promise((resolve, reject) => {
-    const previewArgs = process.arch === 'x64' ? ['-c.extraMetadata.nextBrowserBuildChannel=intel-preview'] : [];
+    const previewArgs = universal ? ['--universal', '-c.extraMetadata.nextBrowserBuildChannel=intel-preview', '-c.mac.x64ArchFiles=**/node-pty/prebuilds/darwin-x64/**', '-c.mac.singleArchFiles=**/node-pty/prebuilds/darwin-*/**'] : [];
     const child = spawn('npm', ['run', 'dist:mac', '--', ...previewArgs, `-c.mac.identity=${qualifier}`, '-c.forceCodeSigning=true', '-c.mac.hardenedRuntime=true', '-c.mac.notarize=true', '-c.dmg.sign=true'], { cwd: root, env, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Signed macOS build failed (${code})`)));
   });
-  await finalize(config);
+  await finalize(config, universal ? 'universal' : 'arm64');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { console.error(error.message); process.exitCode = 1; });
