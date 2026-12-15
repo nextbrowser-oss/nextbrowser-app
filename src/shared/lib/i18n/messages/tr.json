@@ -1,4 +1,8 @@
 {
+  "Unlink account": "Hesap bağlantısını kaldır",
+  "Remove @%1 from this list": "@%1 hesabını listeden kaldır",
+  "Unlink %1 from Nextbrowser?": "%1 hesabının Nextbrowser bağlantısı kaldırılsın mı?",
+  "Could not unlink GitHub. Refresh and try again.": "GitHub bağlantısı kaldırılamadı. Yenileyip tekrar deneyin.",
   "Choose your account on GitHub, then return here.": "GitHub hesabınızı seçip buraya dönün.",
   "GitHub verified. Confirm the username to finish linking.": "GitHub hesabı doğrulandı. Bağlamak için kullanıcı adını onaylayın.",
   "GitHub authorization expired or was declined. Try again.": "GitHub yetkilendirmesi reddedildi veya süresi doldu. Tekrar deneyin.",

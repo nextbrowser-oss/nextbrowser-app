@@ -1,4 +1,8 @@
 {
+  "Unlink account": "取消关联账号",
+  "Remove @%1 from this list": "从列表中移除 @%1",
+  "Unlink %1 from Nextbrowser?": "要取消 %1 与 Nextbrowser 的关联吗？",
+  "Could not unlink GitHub. Refresh and try again.": "无法取消关联 GitHub。请刷新后重试。",
   "Choose your account on GitHub, then return here.": "请在 GitHub 上选择账户，然后返回此处。",
   "GitHub verified. Confirm the username to finish linking.": "GitHub 验证成功。请确认用户名以完成关联。",
   "GitHub authorization expired or was declined. Try again.": "GitHub 授权已过期或被拒绝，请重试。",

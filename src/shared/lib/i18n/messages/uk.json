@@ -1,4 +1,8 @@
 {
+  "Unlink account": "Відв’язати обліковий запис",
+  "Remove @%1 from this list": "Прибрати @%1 зі списку",
+  "Unlink %1 from Nextbrowser?": "Відв’язати %1 від Nextbrowser?",
+  "Could not unlink GitHub. Refresh and try again.": "Не вдалося відв’язати GitHub. Оновіть дані та спробуйте ще раз.",
   "Choose your account on GitHub, then return here.": "Виберіть обліковий запис на GitHub і поверніться сюди.",
   "GitHub verified. Confirm the username to finish linking.": "GitHub підтвердив обліковий запис. Перевірте ім’я та завершіть прив’язку.",
   "GitHub authorization expired or was declined. Try again.": "Час запиту минув або ви відхилили вхід. Спробуйте ще раз.",

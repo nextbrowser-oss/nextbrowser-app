@@ -1,4 +1,8 @@
 {
+  "Unlink account": "Отвязать аккаунт",
+  "Remove @%1 from this list": "Убрать @%1 из списка",
+  "Unlink %1 from Nextbrowser?": "Отвязать %1 от Nextbrowser?",
+  "Could not unlink GitHub. Refresh and try again.": "Не удалось отвязать GitHub. Обновите данные и попробуйте снова.",
   "Choose your account on GitHub, then return here.": "Выберите аккаунт на GitHub и вернитесь сюда.",
   "GitHub verified. Confirm the username to finish linking.": "GitHub подтвердил аккаунт. Проверьте имя и завершите привязку.",
   "GitHub authorization expired or was declined. Try again.": "Срок действия запроса истёк или вы отклонили вход. Попробуйте ещё раз.",

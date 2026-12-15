@@ -1,5 +1,5 @@
 import { translate } from "../shared/lib/i18n";
-import { GitHubConnectButton } from "./GitHubConnectButton";
+import { GitHubConnectButton, GitHubUnlinkButton } from "./GitHubConnectButton";
 import { Monitor, Network, RefreshCw } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
@@ -29,7 +29,11 @@ function RewardGitHub({ owner }: { owner: string }) {
   return <div className="account-network-section">
     <div className="account-network-row"><GithubMark size={16} /><div><strong>GitHub</strong>
       <small>{login ? (status?.githubLogin ? "@" + login : login) : translate("Not connected")}</small></div>
-      {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login} />}
+      <div className="github-account-actions">
+        {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login} />}
+        {status?.githubUserId && <GitHubUnlinkButton key={status.githubUserId} owner={owner}
+          id={status.githubUserId} name={status.githubLogin ? "@" + login : login} />}
+      </div>
     </div>
     {login && state && <div className="github-watch-result">
       <span role="status">{starWatchLabel(state)}</span>

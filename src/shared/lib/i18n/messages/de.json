@@ -1,4 +1,8 @@
 {
+  "Unlink account": "Konto trennen",
+  "Remove @%1 from this list": "@%1 aus der Liste entfernen",
+  "Unlink %1 from Nextbrowser?": "%1 von Nextbrowser trennen?",
+  "Could not unlink GitHub. Refresh and try again.": "GitHub konnte nicht getrennt werden. Aktualisiere die Ansicht und versuche es erneut.",
   "Choose your account on GitHub, then return here.": "Wähle dein Konto auf GitHub aus und kehre hierher zurück.",
   "GitHub verified. Confirm the username to finish linking.": "GitHub hat das Konto bestätigt. Prüfe den Benutzernamen und schließe die Verknüpfung ab.",
   "GitHub authorization expired or was declined. Try again.": "Die GitHub-Anmeldung ist abgelaufen oder wurde abgelehnt. Versuche es erneut.",

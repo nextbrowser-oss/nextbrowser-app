@@ -56,11 +56,14 @@
   display: grid; gap: 6px; width: 326px; padding: 10px;
   color: var(--text); overflow-wrap: anywhere;
 }
+.github-account-actions, .github-account-choice { display: flex; align-items: center; gap: 6px; }
+.github-account-actions { justify-content: flex-end; }
+.github-account-choice .github-account-option { flex: 1; min-width: 0; }
 .github-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 5px; }
 .github-account-picker p { margin: 3px 5px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .github-account-picker .github-account-option { justify-content: flex-start; gap: 10px; padding: 10px; text-align: left; }
 .github-account-option[aria-pressed="true"] { color: var(--accent); }
-.github-account-option span { flex: 1; min-width: 0; }
+.github-account-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .github-account-option svg { flex-shrink: 0; }
 .github-account-note { border-top: 1px solid var(--line); padding-top: 9px; }
 .github-watch-result { display: flex; align-items: center; gap: 6px; padding: 4px 0 0 24px; color: var(--muted); font-size: 12px; line-height: 1.45; }

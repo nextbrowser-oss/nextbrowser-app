@@ -1,4 +1,8 @@
 {
+  "Unlink account": "Hủy liên kết tài khoản",
+  "Remove @%1 from this list": "Xóa @%1 khỏi danh sách",
+  "Unlink %1 from Nextbrowser?": "Hủy liên kết %1 với Nextbrowser?",
+  "Could not unlink GitHub. Refresh and try again.": "Không thể hủy liên kết GitHub. Hãy làm mới và thử lại.",
   "Choose your account on GitHub, then return here.": "Chọn tài khoản trên GitHub rồi quay lại đây.",
   "GitHub verified. Confirm the username to finish linking.": "GitHub đã xác minh tài khoản. Xác nhận tên người dùng để hoàn tất liên kết.",
   "GitHub authorization expired or was declined. Try again.": "Yêu cầu xác thực GitHub đã hết hạn hoặc bị từ chối. Hãy thử lại.",

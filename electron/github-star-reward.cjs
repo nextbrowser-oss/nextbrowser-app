@@ -80,6 +80,18 @@ function verifyGitHubStar(deps) {
   return githubStarRequest("/v1/proxy/github-star/verify", "POST", deps);
 }
 
+async function unlinkGitHubAccount(id, deps = {}) {
+  if (typeof id !== "string" || !/^[1-9][0-9]{0,19}$/.test(id)) return false;
+  const { apiKey, baseURL } = await loadBackendConfig(deps);
+  const response = await tracedBackendFetch(deps.fetchImpl)(`${baseURL}/v1/proxy/github-star/link/${id}`, {
+    method: "DELETE",
+    redirect: "error",
+    headers: { accept: "application/json", authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(deps.timeoutMs || REQUEST_TIMEOUT_MS),
+  });
+  return response.status === 204;
+}
+
 function cancelGitHubLink(sender) {
   const controller = activeLinks.get(sender.id);
   if (controller) controller.abort();
@@ -178,4 +190,4 @@ async function linkGitHubAccount(sender, login, deps = {}) {
   return { status: signal.aborted ? "cancelled" : "unavailable" };
 }
 
-module.exports = { githubStarStatus, normalizeGitHubStarStatus, verifyGitHubStar, linkGitHubAccount, cancelGitHubLink, approveGitHubLink };
+module.exports = { githubStarStatus, normalizeGitHubStarStatus, verifyGitHubStar, linkGitHubAccount, unlinkGitHubAccount, cancelGitHubLink, approveGitHubLink };

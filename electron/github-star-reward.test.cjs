@@ -5,7 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { configPath } = require("./proxy-traffic.cjs");
-const { githubStarStatus, normalizeGitHubStarStatus, verifyGitHubStar } = require("./github-star-reward.cjs");
+const { githubStarStatus, normalizeGitHubStarStatus, verifyGitHubStar, unlinkGitHubAccount } = require("./github-star-reward.cjs");
 
 async function accountHome(t, payload = { api_key: "private-key", api_base_url: "https://api.example.test/" }) {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-github-star-"));
@@ -21,6 +21,25 @@ function respond(status, body, calls) {
     return new Response(body == null ? "" : JSON.stringify(body), { status });
   };
 }
+
+test("unlink targets the exact verified ID and only accepts a confirmed deletion", async t => {
+  const deps = await accountHome(t);
+  let requests = 0;
+  const fetchImpl = async (url, init) => {
+    requests++;
+    assert.equal(url, "https://api.example.test/v1/proxy/github-star/link/42");
+    assert.equal(init.method, "DELETE");
+    assert.equal(init.headers.authorization, "Bearer private-key");
+    assert.equal(init.redirect, "error");
+    return new Response(null, { status: requests === 1 ? 409 : 204 });
+  };
+  for (const invalid of ["42/../", "fixture-user", "", "0", 42, undefined]) {
+    assert.equal(await unlinkGitHubAccount(invalid, { ...deps, fetchImpl }), false);
+  }
+  assert.equal(requests, 0);
+  assert.equal(await unlinkGitHubAccount("42", { ...deps, fetchImpl }), false);
+  assert.equal(await unlinkGitHubAccount("42", { ...deps, fetchImpl }), true);
+});
 
 test("reads the star status with the account key", async (t) => {
   const deps = await accountHome(t);

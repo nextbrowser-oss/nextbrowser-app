@@ -220,7 +220,7 @@ const {
 const { applyLegacyRuntimeMigration, applyRuntimeRootMigration, clearRuntimeCredential, runtimeAPIBaseURL, accountAPIBaseURL } = require("./runtime-config.cjs");
 const { createGitHubStarsSource } = require("./github-stars.cjs");
 const { prepareProxyMeter } = require("./personal-proxy-meter.cjs");
-const { githubStarStatus, verifyGitHubStar, linkGitHubAccount, cancelGitHubLink, approveGitHubLink } = require("./github-star-reward.cjs");
+const { githubStarStatus, verifyGitHubStar, linkGitHubAccount, unlinkGitHubAccount, cancelGitHubLink, approveGitHubLink } = require("./github-star-reward.cjs");
 const { githubAccounts } = require("./github-accounts.cjs");
 const { loadBackendConfig, normalizeAPIBaseURL, sendNodeMavenInvite } = require("./proxy-traffic.cjs");
 const { ensureWorkspaceInstructions } = require("./workspace-instructions.cjs");
@@ -3037,6 +3037,9 @@ async function invokeCommand(command, args = {}, sender) {
     case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv(), openExternal: url => shell.openExternal(url) });
     case "account_github_approve": return approveGitHubLink(sender, args.login);
     case "account_github_cancel": return cancelGitHubLink(sender);
+    case "account_github_unlink":
+      cancelGitHubLink(sender);
+      return unlinkGitHubAccount(args.githubUserId, { env: childEnv() });
     case "account_manage_identity": {
       if (!["email", "password"].includes(args.action)) throw Error("Unknown account setting.");
       const origin = "https://app.nextbrowser.com";

@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Plus, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, MinusCircle, Plus, RefreshCw, Unlink2 } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
 import { GITHUB_ACCOUNT_CHANGED, githubAccountKey } from "../lib/githubStarWatcher";
@@ -9,7 +9,35 @@ import { Button, IconButton, Popover } from "../shared/ui";
 type Accounts = { status: "ready"; accounts: { login: string; available: boolean }[] }
   | { status: "loading" | "missing" | "unavailable" };
 
-function GitHubPicker({ login, select }: { login: string; select: (login: string) => void }) {
+// GitHub CLI suggestions belong to this device. Hiding one must never
+// sign out other apps or remove a server-side identity.
+function hiddenAccounts(owner: string): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(githubAccountKey(owner) + ".hidden") || "[]");
+    return Array.isArray(value) ? value.filter(v => typeof v === "string") : [];
+  } catch { return []; }
+}
+
+function rememberHidden(owner: string, logins: string[]) {
+  try {
+    const key = githubAccountKey(owner) + ".hidden";
+    if (logins.length) localStorage.setItem(key, JSON.stringify(logins));
+    else localStorage.removeItem(key);
+  } catch { /* Storage is optional. */ }
+}
+
+function GitHubPicker({ owner, login, select }: { owner: string; login: string; select: (login: string) => void }) {
+  const [hidden, setHidden] = useState(() => hiddenAccounts(owner));
+  function hide(name: string) {
+    const next = [...hidden, name.toLowerCase()];
+    setHidden(next);
+    rememberHidden(owner, next);
+    setNotice("");
+    try {
+      const key = githubAccountKey(owner);
+      if (localStorage.getItem(key)?.toLowerCase() === name.toLowerCase()) localStorage.removeItem(key);
+    } catch { /* Storage is optional. */ }
+  }
   const [list, setList] = useState<Accounts>({ status: "loading" });
   const [signingIn, setSigningIn] = useState(false);
   const [verifiedLogin, setVerifiedLogin] = useState("");
@@ -57,6 +85,8 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
       : translate("GitHub linking is unavailable. Try again shortly."));
   }
 
+  const accounts = list.status === "ready" ? list.accounts.filter(a =>
+    a.login.toLowerCase() === login.toLowerCase() || !hidden.includes(a.login.toLowerCase())) : [];
   return <>
     <div className="github-picker-heading">
       <strong>{translate("Choose a GitHub account")}</strong>
@@ -85,11 +115,19 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
         <p>{translate("No GitHub accounts on this device yet.")}</p>}
       {list.status === "ready" && <>
         {!list.accounts.length && <p>{translate("No GitHub accounts on this device yet.")}</p>}
-        {list.accounts.map(account => <Button className="github-account-option" key={account.login}
-          aria-pressed={login === account.login} disabled={!account.available} onClick={() => void signIn(account.login)}>
-          <GithubMark size={16} /><span>@{account.login}</span>
-          {!account.available ? <small>{translate("Reconnect")}</small> : login === account.login && <Check size={15} />}
-        </Button>)}
+        {accounts.map(account => {
+          const selected = login.toLowerCase() === account.login.toLowerCase();
+          return <div className="github-account-choice" key={account.login}>
+            <Button className="github-account-option" aria-pressed={selected}
+              disabled={!account.available} onClick={() => void signIn(account.login)}>
+              <GithubMark size={16} /><span>@{account.login}</span>
+              {!account.available ? <small>{translate("Reconnect")}</small> : selected && <Check size={15} />}
+            </Button>
+            {!selected && <IconButton size="small" appearance="plain"
+              label={translate("Remove @%1 from this list", account.login)}
+              onClick={() => hide(account.login)}><MinusCircle size={15} /></IconButton>}
+          </div>;
+        })}
       </>}
       <Button className="github-account-option" onClick={() => void signIn()}>
         <Plus size={16} />{translate("Sign in with another account")}
@@ -100,9 +138,45 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
   </>;
 }
 
+export function GitHubUnlinkButton({ owner, id, name }: { owner: string; id: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const label = translate("Unlink account");
+  async function unlink() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    const done = await invoke<boolean>("account_github_unlink", { githubUserId: id }).catch(() => false);
+    setBusy(false);
+    if (!done) {
+      setFailed(true);
+      return;
+    }
+    try { localStorage.removeItem(githubAccountKey(owner)); } catch { /* Storage is optional. */ }
+    setOpen(false);
+    window.dispatchEvent(new Event(GITHUB_ACCOUNT_CHANGED));
+  }
+
+  return <Popover label={label} open={open} onOpenChange={next => {
+    if (!busy) { setFailed(false); setOpen(next); }
+  }} align="end" className="github-account-picker"
+    trigger={props => <IconButton {...props} label={label} size="small" appearance="plain" disabled={busy}>
+      <Unlink2 size={15} />
+    </IconButton>}>
+    <strong>{translate("Unlink %1 from Nextbrowser?", name)}</strong>
+    {failed && <p role="alert">{translate("Could not unlink GitHub. Refresh and try again.")}</p>}
+    <div className="github-account-actions">
+      <Button disabled={busy} onClick={() => setOpen(false)}>{translate("Cancel")}</Button>
+      <Button disabled={busy} onClick={() => void unlink()}>{translate("Unlink")}</Button>
+    </div>
+  </Popover>;
+}
+
 export function GitHubConnectButton({ owner, login = "", primary = false }: { owner: string; login?: string; primary?: boolean }) {
   const [open, setOpen] = useState(false);
-  function select(_next: string) {
+  function select(next: string) {
+    rememberHidden(owner, hiddenAccounts(owner).filter(name => name !== next.toLowerCase()));
     // Remove obsolete device-only choices. Only the server can confirm a link.
     try { localStorage.removeItem(githubAccountKey(owner)); } catch { /* storage is optional */ }
     setOpen(false);
@@ -112,6 +186,6 @@ export function GitHubConnectButton({ owner, login = "", primary = false }: { ow
         className="github-account-picker" trigger={props => <Button {...props} className={primary ? "primary" : undefined}>
           {login ? translate("Change") : translate("Connect")}{primary && " GitHub"}<ChevronDown size={13} />
         </Button>}>
-        <GitHubPicker login={login} select={select} />
+        <GitHubPicker key={owner} owner={owner} login={login} select={select} />
       </Popover>;
 }

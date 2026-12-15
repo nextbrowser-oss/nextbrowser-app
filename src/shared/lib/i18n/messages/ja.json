@@ -1,4 +1,8 @@
 {
+  "Unlink account": "アカウントの連携を解除",
+  "Remove @%1 from this list": "@%1 をリストから削除",
+  "Unlink %1 from Nextbrowser?": "%1 と Nextbrowser の連携を解除しますか？",
+  "Could not unlink GitHub. Refresh and try again.": "GitHub の連携を解除できませんでした。更新してもう一度お試しください。",
   "Choose your account on GitHub, then return here.": "GitHub でアカウントを選択し、ここに戻ってください。",
   "GitHub verified. Confirm the username to finish linking.": "GitHub で認証されました。ユーザー名を確認して連携を完了してください。",
   "GitHub authorization expired or was declined. Try again.": "GitHub の認証が期限切れか拒否されました。もう一度お試しください。",
