@@ -81,8 +81,8 @@ async function openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userDa
   const state = { phase: "account", directory, localBrowsers, runtimes: localBrowsers ? [...new Set(["clawbrowser", ...previous])] : [],
     checks: [], current: "", error: "", waiting: false, testing: false, language: app.getLocale(), diagnostics: saved.diagnostics !== false };
   let pairing, key, target, busy = false, nextPoll = 0;
-  const win = new BrowserWindow({ title: "Nextbrowser Setup", width: 760, height: 580, minWidth: 620, minHeight: 510,
-    titleBarStyle: "hiddenInset", backgroundColor: "#101114", webPreferences: {
+  const win = new BrowserWindow({ title: "Nextbrowser Setup", width: 734, height: 550, minWidth: 620, minHeight: 510,
+    titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 20 }, backgroundColor: "#09090a", webPreferences: {
       preload: path.join(__dirname, "macos-setup-preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   const page = path.join(app.getAppPath(), "dist", "setup.html");
   const pageURL = require("node:url").pathToFileURL(page).href;
