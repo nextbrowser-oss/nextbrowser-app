@@ -331,15 +331,18 @@ test("falls back to the official latest-release redirect when GitHub API is rate
   const root = fixture(t);
   fs.mkdirSync(path.join(root, "data"), { recursive: true });
   fs.writeFileSync(path.join(root, "data", ".clawbrowser-browser-release.json"), JSON.stringify({ version: "1.0.4" }));
-  const fetchImpl = async (url) => {
+  const asset = "https://github.com/clawbrowser/clawbrowser/releases/download/1.0.4/clawbrowser-macos-arm64.tar.gz";
+  const fetchImpl = async (url, options) => {
     if (url.includes("api.github.com")) return { ok: false, status: 403 };
     if (url.includes("github.com/clawbrowser/clawbrowser/releases/latest")) {
       return { ok: true, url: "https://github.com/clawbrowser/clawbrowser/releases/tag/1.0.4", text: async () => "" };
     }
+    if (url === asset && options?.method === "HEAD") return { ok: true };
+    if (url.includes("github.com")) throw new Error("Unexpected GitHub request: " + url);
     if (url.includes("pypi.org")) return { ok: true, json: async () => ({ info: { version: "0.5.5" } }) };
     return { ok: true, text: async () => '<a href="https://cdn.dasbrowser.com/144.32/DasbrowserSetup.exe">Download</a>' };
   };
-  const result = await checkBrowserRuntimeUpdates({ fetchImpl, runtimeRoot: root, readDasbrowserVersion: async () => "144.32" });
+  const result = await checkBrowserRuntimeUpdates({ fetchImpl, platform: "darwin", arch: "arm64", runtimeRoot: root, readDasbrowserVersion: async () => "144.32" });
   assert.equal(result.runtimes[0].status, "up-to-date");
   assert.equal(result.runtimes[0].latestVersion, "1.0.4");
 });

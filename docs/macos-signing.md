@@ -49,6 +49,14 @@ builds upload artifacts first; the single publication job depends on both
 succeeding and checks the signed macOS evidence/source/version/checksums before
 uploading.
 
+Each push to `main` also builds an Intel desktop test installer on
+`macos-15-intel`. To build a branch manually, open **Actions → Build installers
+→ Run workflow** and select **macos-intel-test**. Download the DMG from the
+`NextBrowser-macOS-Intel-test-<commit>` artifact. CI mounts the DMG and opens
+the packaged app on Intel. This ad-hoc build is for desktop UI testing.
+Testing a local browser profile also requires Intel builds of nextctl and
+the selected browser runtime.
+
 `scripts/macos-signing.mjs` verifies the identity/private key with a temporary
 signing probe and checks notarization authorization, then builds with
 `CSC_KEYCHAIN` and the notarization profile. It requires Developer ID signing,

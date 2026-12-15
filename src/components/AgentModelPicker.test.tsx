@@ -6,6 +6,10 @@ import { invoke } from "../electronBridge";
 import { TooltipProvider } from "../shared/ui";
 import type { BuiltinAgentStatus } from "../lib/builtinAgent";
 
+// These jsdom tests drive several controls per case on shared macOS runners.
+// Keep the shorter waitFor deadlines for each individual UI response.
+vi.setConfig({ testTimeout: 20_000 });
+
 const state = vi.hoisted(() => ({ agentId: "codex", switchAgent: vi.fn(), refreshBuiltinAgent: vi.fn(async () => {}) }));
 vi.mock("../store", () => ({ useStore: (selector: (value: typeof state) => unknown) => selector(state) }));
 vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
