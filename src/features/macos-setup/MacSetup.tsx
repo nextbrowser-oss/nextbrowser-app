@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Button, Tooltip } from "../../shared/ui";
-import languages from "../../shared/lib/i18n/language-names.json";
+import { Button, Dialog, Tooltip } from "../../shared/ui";
+import { languageNames as languages, matchLanguage } from "../../shared/lib/i18n";
 
 type Phase = "account" | "options" | "install" | "survey" | "saving" | "done";
 type State = {
   phase: Phase; directory: string; localBrowsers: boolean; runtimes: string[]; checks: string[]; current: string;
-  waiting: boolean; error: string; language: string; diagnostics: boolean;
+  waiting: boolean; error: string; language: string; diagnostics: boolean; testing: boolean;
 };
 declare global { interface Window { macSetup(action: string, value?: unknown): Promise<State> } }
 
@@ -43,8 +43,8 @@ export function MacSetup() {
     window.macSetup("state").then(initial => {
       setState(initial); setDiagnostics(initial.diagnostics);
       setOptional(initial.runtimes.filter(id => id !== "clawbrowser"));
-      const selected = (localStorage.getItem("nb.setup.language") || initial.language).toLowerCase().split("-")[0];
-      setLang(Object.keys(languages).includes(selected) ? selected : "en");
+      const selected = matchLanguage([localStorage.getItem("nb.setup.language") || initial.language]);
+      setLang(selected); document.documentElement.lang = selected;
     }).catch(() => setProblem(true));
   }, []);
   useEffect(() => {
@@ -94,8 +94,9 @@ export function MacSetup() {
           <input type="checkbox" checked={diagnostics} onChange={e => e.target.checked ? setDiagnostics(true) : setConfirmOff(true)} />{t("Send diagnostic reports")}</label></Tooltip>
         <footer><Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></footer>
       </>}
-      {state && phase === "install" && <div role="status"><progress aria-label={t("Installing Nextbrowser")} />
-        <p>{names[state.current] ? t("Preparing {0}…").replace("{0}", names[state.current]) :
+      {state && phase === "install" && <div role="status"><progress aria-label={t("Installing Nextbrowser")}
+        value={state.current === "app" ? undefined : 1 + state.checks.length} max={1 + state.runtimes.length} />
+        <p>{names[state.current] ? t(state.testing ? "Opening a test page in {0}…" : "Preparing {0}…").replace("{0}", names[state.current]) :
           t(state.current === "account" ? "Account connected" : "Unpacking the application…")}</p>
         {state.checks.map(id => <p key={id}>✓ {names[id]} · {t("Test page opened")}</p>)}</div>}
       {survey && <><fieldset className="setup-survey">{sources.map(item => <label key={item}><input type="radio" name="source" checked={source === item}
@@ -105,8 +106,9 @@ export function MacSetup() {
       {phase === "done" && <>{state?.checks.map(id => <p key={id}>✓ {names[id]} · {t("Test page opened")}</p>)}<Button className="primary" disabled={busy} onClick={() => void act("open")}>{t("Open Nextbrowser")}</Button></>}
       {(problem || state?.error) && <p role="alert">{t(state?.error || "Setup needs attention")}</p>}
     </section>
-    {confirmOff && <div className="setup-scrim"><div role="alertdialog" aria-modal="true" aria-label={t("Are you sure?")} onKeyDown={e=>{if(e.key==="Escape")setConfirmOff(false);}}>
-      <h2>{t("Are you sure?")} 🥺</h2><p>{t("We use error reports to find and fix bugs. We do not send these reports from the app to third parties.")}</p>
-      <Button autoFocus onClick={() => setConfirmOff(false)}>{t("Close")}</Button><Button onClick={() => { setDiagnostics(false); setConfirmOff(false); }}>{t("Yes, stop sending data")}</Button></div></div>}
+    {confirmOff && <Dialog className="setup-confirm" title={t("Are you sure?") + " 🥺"} closeLabel={t("Close")} onClose={() => setConfirmOff(false)}>
+      <p>{t("We use error reports to find and fix bugs. We do not send these reports from the app to third parties.")}</p>
+      <p>{t("Our mission is to make Nextbrowser better for you.")}</p>
+      <Button onClick={() => { setDiagnostics(false); setConfirmOff(false); }}>{t("Yes, stop sending data")}</Button></Dialog>}
   </main>;
 }

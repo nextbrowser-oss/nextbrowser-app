@@ -78,7 +78,7 @@ async function openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userDa
   if (saved.pending && typeof saved.target === "string") directory = path.dirname(saved.target);
   const previous = Array.isArray(saved.runtimes) ? saved.runtimes.filter(id => browserNames.includes(id)) : [];
   const state = { phase: "account", directory, localBrowsers, runtimes: localBrowsers ? [...new Set(["clawbrowser", ...previous])] : [],
-    checks: [], current: "", error: "", waiting: false, language: app.getLocale(), diagnostics: saved.diagnostics !== false };
+    checks: [], current: "", error: "", waiting: false, testing: false, language: app.getLocale(), diagnostics: saved.diagnostics !== false };
   let pairing, key, target, busy = false, nextPoll = 0;
   const win = new BrowserWindow({ title: "Nextbrowser Setup", width: 760, height: 580, minWidth: 620, minHeight: 510,
     titleBarStyle: "hiddenInset", backgroundColor: "#101114", webPreferences: {
@@ -108,7 +108,9 @@ async function openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userDa
       await saveKey(key);
       for (const id of state.runtimes) {
         state.current = id;
+        state.testing = false;
         await installBrowser(id);
+        state.testing = true;
         await testBrowser(id);
         state.checks.push(id);
       }
