@@ -91,3 +91,37 @@ test("only a GitHub URL is trusted as the repository link", () => {
   assert.equal(normalizeGitHubStarStatus({ repo_url: "https://evil.example/star" }).repoUrl, "https://github.com/nextbrowser-oss/nextbrowser-app");
   assert.equal(normalizeGitHubStarStatus({ required: "yes" }).required, false);
 });
+
+test("device linking keeps the proof in main and only exposes the short code and verified login", async t => {
+  const { linkGitHubAccount, approveGitHubLink } = require("./github-star-reward.cjs");
+  const sender = Object.assign(new (require("node:events").EventEmitter)(), { id: 55, isDestroyed: () => false });
+  const sent = [];
+  sender.send = (...event) => {
+    sent.push(event);
+    if (event[1]?.login) {
+      assert.equal(approveGitHubLink(sender, "different"), false);
+      assert.equal(approveGitHubLink(sender, event[1].login), true);
+    }
+  };
+  const bodies = [], waits = [];
+  const replies = [
+    {state:"pending",user_code:"TEST-CODE",session:"session-proof",interval:5},
+    {state:"pending",session:"session-proof",interval:10},
+    {state:"verified",login:"Other",github_user_id:"42"},
+    {state:"linked",login:"Other",github_user_id:"42"},
+  ];
+  const result = await linkGitHubAccount(sender, "other", {
+    ...await accountHome(t), delay: async ms => waits.push(ms),
+    fetchImpl: async (url, init) => {
+      assert.equal(url, "https://api.example.test/v1/proxy/github-star/link");
+      assert.equal(init.headers.authorization, "Bearer private-key");
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(replies.shift()), { status: 200 });
+    },
+  });
+  assert.deepEqual(result,{status:"complete",login:"Other"});
+  assert.deepEqual(bodies,[{login:"other"},{session:"session-proof"},{session:"session-proof"},{session:"session-proof",confirm:true}]);
+  assert.deepEqual(waits,[5000,10000]);
+  assert.deepEqual(sent,[["account-github-code","TEST-CODE"],["account-github-code",{login:"Other"}]]);
+  assert.equal(sender.listenerCount("destroyed"),0);
+});

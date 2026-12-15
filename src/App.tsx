@@ -48,6 +48,7 @@ import { useAppearance } from "./lib/useAppearance";
 import { confirmedBrowserRuntimeUpdates } from "./lib/browserRuntimeUpdate";
 import { flushAnalyticsEngagement, initAnalytics, trackEvent, trackScreenView } from "./lib/analytics";
 import { observeAccountActivity } from "./lib/accountActivity";
+import { watchGitHubStar } from "./lib/githubStarWatcher";
 import {
   OPEN_AGENT_SETTINGS_EVENT,
   isUtilityDialogTab,
@@ -1450,6 +1451,20 @@ export function App() {
   useEffect(() => {
     if (authed && activityOwner && !preview) return observeAccountActivity(activityOwner);
   }, [authed, activityOwner, preview]);
+
+  useEffect(() => {
+    if (!authed || checking || !activityOwner || preview) return;
+    return watchGitHubStar(activityOwner, {
+      active: () => useStore.getState().authed && useStore.getState().accountOwnerId === activityOwner,
+      status: async () => {
+        await useStore.getState().loadGitHubStar();
+        return useStore.getState().githubStar;
+      },
+      verify: () => useStore.getState().verifyGitHubStar(),
+      refreshTraffic: () => useStore.getState().loadProxy(),
+      report: githubStarWatch => useStore.setState({ githubStarWatch }),
+    });
+  }, [authed, checking, activityOwner, preview]);
 
   useEffect(() => {
     const heartbeat = window.setInterval(() => {

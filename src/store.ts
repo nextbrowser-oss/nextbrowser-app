@@ -634,6 +634,7 @@ interface State {
   trafficGatePromptOpen: boolean;
   /** Star reward for GitHub sign-ups; undefined until loaded, null when not offered. */
   githubStar?: GitHubStarStatus | null;
+  githubStarWatch?: import("./lib/githubStarWatcher").StarWatchResult;
   githubStarPromptOpen: boolean;
   profiles: Profile[];
   /** True once this computer's profile list has been read. */

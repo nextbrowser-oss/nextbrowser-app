@@ -14,6 +14,8 @@ import { translate } from "../shared/lib/i18n";
  * longer `claimed`); starring again and checking restores it, usage kept.
  */
 export interface GitHubStarStatus {
+  githubUserId?: string;
+  githubLogin?: string;
   required: boolean;
   claimed: boolean;
   /** The star was removed after the reward was claimed. */

@@ -220,7 +220,8 @@ const {
 const { applyLegacyRuntimeMigration, applyRuntimeRootMigration, clearRuntimeCredential, runtimeAPIBaseURL, accountAPIBaseURL } = require("./runtime-config.cjs");
 const { createGitHubStarsSource } = require("./github-stars.cjs");
 const { prepareProxyMeter } = require("./personal-proxy-meter.cjs");
-const { githubStarStatus, verifyGitHubStar } = require("./github-star-reward.cjs");
+const { githubStarStatus, verifyGitHubStar, linkGitHubAccount, cancelGitHubLink, approveGitHubLink } = require("./github-star-reward.cjs");
+const { githubAccounts } = require("./github-accounts.cjs");
 const { loadBackendConfig, normalizeAPIBaseURL, sendNodeMavenInvite } = require("./proxy-traffic.cjs");
 const { ensureWorkspaceInstructions } = require("./workspace-instructions.cjs");
 const { prepareClaudeTerminalConfig } = require("./claude-terminal-config.cjs");
@@ -3032,21 +3033,10 @@ async function invokeCommand(command, args = {}, sender) {
       const token = encodeURIComponent(String(args.pollToken || ""));
       return apiFetchJSON(args.apiBaseUrl, `/v1/pairing-requests/${id}?poll_token=${token}`);
     }
-    case "account_github_profile": {
-      const binary = resolveBinary("gh", "");
-      if (!binary) return { status: "missing" };
-      const env = { ...childEnv(), GH_PROMPT_DISABLED: "1" };
-      // Only use the desktop user's saved GitHub CLI account, never an inherited build token.
-      for (const key of Object.keys(env)) {
-        if (/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GH_DEBUG)$/i.test(key)) delete env[key];
-      }
-      const result = await runCommand(binary, ["api", "--hostname", "github.com", "user", "--jq", ".login"],
-        { env, timeoutMs: 15000, maxBuffer: 8192 });
-      if (result.code !== 0) return { status: "unavailable" };
-      const login = result.stdout.trim();
-      if (!/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(login)) return { status: "unavailable" };
-      return { status: "connected", login };
-    }
+    case "account_github_accounts": return githubAccounts(childEnv()).list();
+    case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv() });
+    case "account_github_approve": return approveGitHubLink(sender, args.login);
+    case "account_github_cancel": return cancelGitHubLink(sender);
     case "account_manage_identity": {
       if (!["email", "password"].includes(args.action)) throw Error("Unknown account setting.");
       const origin = "https://app.nextbrowser.com";
@@ -4361,7 +4351,7 @@ if (windowsSetupFolder) {
           throw Error("Interface language settings require the desktop window.");
         }
       }
-      if (command === "account_github_profile" || command === "account_manage_identity") {
+      if ((typeof command === "string" && command.startsWith("account_github_")) || command === "account_manage_identity") {
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(window) || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) {
           throw userError("Open account settings in the desktop window.");
