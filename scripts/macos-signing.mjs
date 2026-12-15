@@ -178,7 +178,13 @@ async function main() {
   const qualifier = IDENTITY.replace('Developer ID Application: ', '');
   const universal = process.env.MAC_UNIVERSAL_PREVIEW === 'true';
   await new Promise((resolve, reject) => {
-    const previewArgs = universal ? ['--universal', '-c.extraMetadata.nextBrowserBuildChannel=intel-preview', '-c.mac.x64ArchFiles=**/node-pty/prebuilds/darwin-x64/**', '-c.mac.singleArchFiles=**/node-pty/prebuilds/darwin-*/**'] : [];
+    // Both input bundles ship the same per-architecture node-pty prebuild directories.
+    const previewArgs = universal ? [
+      '--universal',
+      '-c.extraMetadata.nextBrowserBuildChannel=intel-preview',
+      '-c.mac.x64ArchFiles=**/node-pty/prebuilds/darwin-*/**',
+      '-c.mac.singleArchFiles=**/node-pty/prebuilds/darwin-*/**',
+    ] : [];
     const child = spawn('npm', ['run', 'dist:mac', '--', ...previewArgs, `-c.mac.identity=${qualifier}`, '-c.forceCodeSigning=true', '-c.mac.hardenedRuntime=true', '-c.mac.notarize=true', '-c.dmg.sign=true'], { cwd: root, env, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Signed macOS build failed (${code})`)));
