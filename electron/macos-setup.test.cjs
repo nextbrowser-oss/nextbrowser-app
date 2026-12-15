@@ -52,6 +52,8 @@ for (const arch of ["arm64", "x64"]) {
     const options = await act("poll");
     assert.equal(options.phase, "options");
     assert.ok(!JSON.stringify(options).includes("test-key"));
+    assert.equal((await act("downloadMultilogin")).phase, "options");
+    assert.ok(events.includes("https://multilogin.com/download/"));
     await act("folder");
     const result = await act("install", { runtimes: ["camoufox"], diagnostics: false });
     assert.equal(result.phase, "survey");

@@ -1,11 +1,31 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 const { userError } = require("./user-error.cjs");
 
 const MULTILOGIN_AUTOMATION_TOKEN_URL = "https://api.multilogin.com/workspace/automation_token?expiration_period=no_exp";
 const MULTILOGIN_REQUEST_TIMEOUT_MS = 20_000;
 const MULTILOGIN_CREDENTIAL_VERSION = 1;
 const { sanitizeMultiloginAccount, sanitizeMultiloginFolders } = require("./multilogin-account.cjs");
+
+async function signInMultilogin({ email, password }, fetchImpl = globalThis.fetch) {
+  if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
+    throw userError("Enter your Multilogin email and password.");
+  }
+  // The provider's User Sign In API requires the UTF-8 password's MD5 digest.
+  const response = await fetchImpl("https://api.multilogin.com/user/signin", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(MULTILOGIN_REQUEST_TIMEOUT_MS),
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ email: email.trim(), password: createHash("md5").update(password).digest("hex") }),
+  });
+  if (response.status === 429) throw userError("Too many sign-in attempts. Try again later.");
+  if (!response.ok && response.status >= 500) throw userError("Multilogin is unavailable. Try again later.");
+  const body = response.ok ? await response.json().catch(() => null) : null;
+  if (typeof body?.data?.token !== "string" || !body.data.token.trim()) {
+    throw userError("Multilogin could not sign you in. Check your details or choose another sign-in method.");
+  }
+  return normalizeBearerToken(body.data.token);
+}
 
 function normalizeBearerToken(value) {
   let token = String(value || "").trim();
@@ -53,6 +73,7 @@ async function exchangeAutomationToken({
   try {
     const response = await fetchImpl(endpoint, {
       method: "GET",
+      redirect: "error",
       headers: {
         accept: "application/json",
         authorization: `Bearer ${token}`,
@@ -187,7 +208,7 @@ function createMultiloginCredentialStore({
       return stored;
     },
 
-    async save(token, account) {
+    async save(token, account, folders) {
       await requireSecureStorage(safeStorage, platform);
       const normalized = String(token || "").trim();
       if (!normalized) throw new Error("Multilogin automation token is empty.");
@@ -196,7 +217,7 @@ function createMultiloginCredentialStore({
         : safeStorage.encryptString(normalized);
       const encryptedToken = encrypted.toString("base64");
       const stored = sanitizeMultiloginAccount(account);
-      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, ...(stored ? { account: stored } : {}) })}\n`;
+      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, account: stored, folders: sanitizeMultiloginFolders(folders) })}\n`;
       const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
       await fsImpl.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
       await fsImpl.writeFile(tempPath, payload, { encoding: "utf8", mode: 0o600 });
@@ -222,4 +243,5 @@ module.exports = {
   exchangeAutomationToken,
   normalizeBearerToken,
   secureStorageAvailable,
+  signInMultilogin,
 };

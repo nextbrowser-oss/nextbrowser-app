@@ -1,4 +1,13 @@
 {
+  "Install the Nextbrowser CLI to load Multilogin profiles.": "Multilogin profillerini yüklemek için Nextbrowser CLI’yi kurun.",
+  "Download Multilogin": "Multilogin’i indir",
+  "Sign in and connect": "Oturum aç ve bağlan",
+  "Other ways to connect": "Diğer bağlantı yöntemleri",
+  "In Multilogin, select your workspace and copy the API token from Info.": "Multilogin’de çalışma alanınızı seçin ve Info bölümünden API belirtecini kopyalayın.",
+  "Enter your Multilogin email and password.": "Multilogin e-posta adresinizi ve parolanızı girin.",
+  "Too many sign-in attempts. Try again later.": "Çok fazla oturum açma denemesi yapıldı. Daha sonra tekrar deneyin.",
+  "Multilogin is unavailable. Try again later.": "Multilogin’e ulaşılamıyor. Daha sonra tekrar deneyin.",
+  "Multilogin could not sign you in. Check your details or choose another sign-in method.": "Multilogin’de oturum açılamadı. Bilgilerinizi kontrol edin veya başka bir oturum açma yöntemi seçin.",
   "Unlink account": "Hesap bağlantısını kaldır",
   "Remove @%1 from this list": "@%1 hesabını listeden kaldır",
   "Unlink %1 from Nextbrowser?": "%1 hesabının Nextbrowser bağlantısı kaldırılsın mı?",

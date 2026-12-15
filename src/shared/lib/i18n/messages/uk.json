@@ -1,4 +1,13 @@
 {
+  "Install the Nextbrowser CLI to load Multilogin profiles.": "Для завантаження профілів Multilogin потрібна CLI Nextbrowser.",
+  "Download Multilogin": "Завантажити Multilogin",
+  "Sign in and connect": "Увійти й підключитися",
+  "Other ways to connect": "Інші способи підключення",
+  "In Multilogin, select your workspace and copy the API token from Info.": "У Multilogin виберіть робочий простір і скопіюйте токен API з розділу Info.",
+  "Enter your Multilogin email and password.": "Введіть електронну адресу й пароль від Multilogin.",
+  "Too many sign-in attempts. Try again later.": "Забагато спроб входу. Спробуйте пізніше.",
+  "Multilogin is unavailable. Try again later.": "Multilogin недоступний. Спробуйте пізніше.",
+  "Multilogin could not sign you in. Check your details or choose another sign-in method.": "Не вдалося ввійти в Multilogin. Перевірте електронну адресу й пароль або виберіть інший спосіб входу.",
   "Unlink account": "Відв’язати обліковий запис",
   "Remove @%1 from this list": "Прибрати @%1 зі списку",
   "Unlink %1 from Nextbrowser?": "Відв’язати %1 від Nextbrowser?",

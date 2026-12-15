@@ -40,7 +40,7 @@ select, .setup-detail { font: inherit; color: inherit; background: var(--panel);
 .setup-shell > section { margin: auto 0; padding: 25px 48px 40px; }
 h1 { font-size: clamp(28px,5vw,42px); letter-spacing: -.04em; line-height: 1.08; margin: 0 0 24px; }
 p { color: var(--muted); max-width: 52ch; }
-footer { margin-top: 22px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 .setup-field, fieldset { margin: 0 0 14px; }
 .setup-field { border-radius: 12px; background: var(--setup-glass); backdrop-filter: blur(18px); padding: 10px 14px; }
 .setup-field span, legend { font-size: 12px; color: var(--muted); }

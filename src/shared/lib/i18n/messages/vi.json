@@ -1,4 +1,13 @@
 {
+  "Install the Nextbrowser CLI to load Multilogin profiles.": "Cài đặt Nextbrowser CLI để tải hồ sơ Multilogin.",
+  "Download Multilogin": "Tải Multilogin",
+  "Sign in and connect": "Đăng nhập và kết nối",
+  "Other ways to connect": "Các cách kết nối khác",
+  "In Multilogin, select your workspace and copy the API token from Info.": "Trong Multilogin, chọn không gian làm việc rồi sao chép mã thông báo API ở mục Info.",
+  "Enter your Multilogin email and password.": "Nhập email và mật khẩu Multilogin của bạn.",
+  "Too many sign-in attempts. Try again later.": "Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau.",
+  "Multilogin is unavailable. Try again later.": "Hiện không thể kết nối với Multilogin. Vui lòng thử lại sau.",
+  "Multilogin could not sign you in. Check your details or choose another sign-in method.": "Không thể đăng nhập vào Multilogin. Hãy kiểm tra email và mật khẩu hoặc chọn cách đăng nhập khác.",
   "Unlink account": "Hủy liên kết tài khoản",
   "Remove @%1 from this list": "Xóa @%1 khỏi danh sách",
   "Unlink %1 from Nextbrowser?": "Hủy liên kết %1 với Nextbrowser?",

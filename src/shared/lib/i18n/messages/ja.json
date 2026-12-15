@@ -1,4 +1,13 @@
 {
+  "Install the Nextbrowser CLI to load Multilogin profiles.": "Multilogin のプロファイルを読み込むには、Nextbrowser CLI をインストールしてください。",
+  "Download Multilogin": "Multilogin をダウンロード",
+  "Sign in and connect": "サインインして接続",
+  "Other ways to connect": "その他の接続方法",
+  "In Multilogin, select your workspace and copy the API token from Info.": "Multilogin でワークスペースを選び、「Info」から API トークンをコピーしてください。",
+  "Enter your Multilogin email and password.": "Multilogin のメールアドレスとパスワードを入力してください。",
+  "Too many sign-in attempts. Try again later.": "サインインの試行回数が上限に達しました。しばらくしてからもう一度お試しください。",
+  "Multilogin is unavailable. Try again later.": "Multilogin に接続できません。しばらくしてからもう一度お試しください。",
+  "Multilogin could not sign you in. Check your details or choose another sign-in method.": "Multilogin にサインインできませんでした。入力内容を確認するか、別の方法でサインインしてください。",
   "Unlink account": "アカウントの連携を解除",
   "Remove @%1 from this list": "@%1 をリストから削除",
   "Unlink %1 from Nextbrowser?": "%1 と Nextbrowser の連携を解除しますか？",

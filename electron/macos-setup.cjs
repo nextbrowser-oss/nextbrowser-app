@@ -4,6 +4,7 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const run = require("node:util").promisify(execFile);
 const { randomUUID } = require("node:crypto");
+const { MULTILOGIN_DOWNLOAD_URL } = require("./multilogin-app.cjs");
 
 const installerName = "Install Nextbrowser.app";
 const appName = "NextBrowser.app";
@@ -131,6 +132,8 @@ async function openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userDa
     try {
       if (action === "help") {
         await shell.openExternal(value === "email" ? "mailto:support@nextbrowser.com" : "https://discord.com/invite/gHXEvkGXnz");
+      } else if (action === "downloadMultilogin" && state.phase === "options") {
+        await shell.openExternal(MULTILOGIN_DOWNLOAD_URL);
       } else if (action === "signIn" && state.phase === "account") {
         if (!pairing || Date.parse(pairing.expires_at) <= Date.now()) {
           pairing = await api("/v1/pairing-requests/browser", { method: "POST", body: JSON.stringify({

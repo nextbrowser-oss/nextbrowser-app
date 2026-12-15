@@ -92,7 +92,8 @@ export function MacSetup() {
           </label></Tooltip>)}</fieldset> : <p>{intelNote[lang]}</p>}
         <Tooltip content={t("Send technical error reports to Nextbrowser. You can change this in Settings.")}><label>
           <input type="checkbox" checked={diagnostics} onChange={e => e.target.checked ? setDiagnostics(true) : setConfirmOff(true)} />{t("Send diagnostic reports")}</label></Tooltip>
-        <footer><Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></footer>
+        <footer><Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button>
+          <Button disabled={busy} onClick={() => void act("downloadMultilogin")}>{t("Download Multilogin")}</Button></footer>
       </>}
       {state && phase === "install" && <div role="status"><progress aria-label={t("Installing Nextbrowser")}
         value={state.current === "app" ? undefined : 1 + state.checks.length} max={1 + state.runtimes.length} />

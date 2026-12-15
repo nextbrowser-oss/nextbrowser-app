@@ -8,7 +8,6 @@ function render(
   status: MultiloginConnectionStatus,
   dialogOpen = false,
   profileKind: "browser" | "mobile" = "browser",
-  tokenSource: "app" | "web" = "app",
 ) {
   return renderToStaticMarkup(
     <MultiloginConnectorView
@@ -22,7 +21,7 @@ function render(
       folders={[]}
       foldersLoading={false}
       profileKind={profileKind}
-      tokenSource={tokenSource}
+      onSignIn={noop}
       workspaceName="Work"
       onOpen={noop}
       onClose={noop}
@@ -38,7 +37,7 @@ function render(
       onOpenMultiloginApp={noop}
       onOpenGuide={noop}
       onProfileKindChange={noop}
-      onTokenSourceChange={noop}
+      onDownload={noop}
       onSelectProfile={noop}
       onClearSelection={noop}
     />,
@@ -81,7 +80,7 @@ describe("MultiloginConnectorView", () => {
     expect(dialogHtml).toContain("Amazon US");
     expect(dialogHtml).toContain("2 profiles");
     expect(dialogHtml).toContain("No-expiration token");
-    expect(dialogHtml).toContain("Use another token");
+    expect(dialogHtml).toContain("Connect another workspace");
 
     const mobileHtml = render(status, true, "mobile");
     expect(mobileHtml).toContain("Android cloud phones");
@@ -89,36 +88,15 @@ describe("MultiloginConnectorView", () => {
     expect(mobileHtml).toContain("1 phone");
   });
 
-  it("shows desktop app token instructions by default", () => {
-    const html = render({ connected: false, valid: false, secureStorageAvailable: true }, true);
-
-    expect(html).toContain("Connect Multilogin");
-    expect(html).toContain("Desktop app");
-    expect(html).toContain("Web");
-    expect(html).toContain("<button type=\"button\">Open the Multilogin desktop app</button>");
-    expect(html).toContain("Info");
+  it("offers the download on the card and one-step sign-in in the dialog", () => {
+    const status = { connected: false, valid: false, secureStorageAvailable: true };
+    expect(render(status)).toContain("Download Multilogin");
+    const html = render(status, true);
+    expect(html).toMatch(/autocomplete="current-password"/i);
+    expect(html.indexOf("Sign in and connect")).toBeLessThan(html.indexOf("<details"));
+    expect(html).toContain("Other ways to connect");
     expect(html).toContain("API token");
-    expect(html).toContain("Multilogin token guide");
-    expect(html).toContain("Ctrl + Shift + F12");
-    expect(html).toContain("wails");
-    expect(html).toContain("Session storage");
-    expect(html).toContain('type="password"');
-    expect(html).toContain('role="dialog"');
-  });
-
-  it("shows the DevTools instructions on the web tab", () => {
-    const html = render({ connected: false, valid: false, secureStorageAvailable: true }, true, "browser", "web");
-
-    expect(html).toContain("Open Multilogin");
-    expect(html).toContain("Multilogin token guide");
-    expect(html).toContain("DevTools");
-    expect(html).toContain("F12");
-    expect(html).toContain("<strong>Application</strong> in Chrome, <strong>Storage</strong> in Firefox and Safari");
-    expect(html).toContain("Local storage");
-    expect(html).toContain("https://app.multilogin.com");
-    expect(html).toContain("token");
-    expect(html).toContain("Bearer token");
-    expect(html).not.toContain("Information dialog");
+    expect(html).not.toContain("DevTools");
   });
 
   it("names the account and workspace a token belongs to", () => {
@@ -161,7 +139,7 @@ describe("MultiloginConnectorView", () => {
         ]}
         foldersLoading={false}
         profileKind="browser"
-        tokenSource="app"
+        onSignIn={noop}
         workspaceName="Work"
         onOpen={noop}
         onClose={noop}
@@ -177,7 +155,7 @@ describe("MultiloginConnectorView", () => {
         onOpenMultiloginApp={noop}
         onOpenGuide={noop}
         onProfileKindChange={noop}
-        onTokenSourceChange={noop}
+        onDownload={noop}
         onSelectProfile={noop}
         onClearSelection={noop}
       />,

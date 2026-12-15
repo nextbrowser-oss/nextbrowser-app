@@ -11,6 +11,7 @@ const {
   exchangeAutomationToken,
   normalizeBearerToken,
   secureStorageAvailable,
+  signInMultilogin,
 } = require("./multilogin-credential.cjs");
 
 function fakeSafeStorage(backend = "keychain") {
@@ -36,6 +37,24 @@ test("normalizes a copied Multilogin bearer token", () => {
   assert.equal(normalizeBearerToken('"abc.def.ghi"'), "abc.def.ghi");
   assert.throws(() => normalizeBearerToken(""), /Paste the bearer token/);
   assert.throws(() => normalizeBearerToken("abc def"), /invalid format/);
+});
+
+test("sign-in uses the official API, then passes just the workspace token to the existing exchange", async () => {
+  const token = await signInMultilogin({ email: " test@example.org ", password: "hello" }, async (url, options) => {
+    assert.equal(url, "https://api.multilogin.com/user/signin");
+    assert.equal(options.method, "POST");
+    assert.equal(options.redirect, "error");
+    assert.deepEqual(JSON.parse(options.body), { email: "test@example.org", password: "5d41402abc4b2a76b9719d911017c592" });
+    return response(200, { data: { token: "signed-in", refresh_token: "unused" } });
+  });
+  assert.equal(token, "signed-in");
+});
+
+test("a rejected sign-in or an additional authentication challenge never starts a connection", async () => {
+  for (const [code, message] of [[401, /another sign-in method/], [200, /another sign-in method/], [429, /later/], [503, /unavailable/]]) {
+    await assert.rejects(signInMultilogin({ email: "test@example.org", password: "example" },
+      async () => response(code, { data: { challenge: "required" } })), message);
+  }
 });
 
 test("extracts known Multilogin automation token response shapes", () => {
