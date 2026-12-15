@@ -118,7 +118,7 @@ export function MacSetup() {
       <div className="setup-actions">
         {setupError ? <span className="setup-error" role="alert">{t(setupError)}</span> :
           <span className="setup-status" role="status">{phase === "account" && accountStatus && t(accountStatus)}</span>}
-        {phase === "account" && <Button className="primary" disabled={!state || busy} onClick={() => void act("signIn")}>
+        {phase === "account" && <Button id="setup-sign-in" className="primary" disabled={!state || busy} onClick={() => void act("signIn")}>
           {t(state?.waiting ? "Reopen browser" : "Sign in or create an account")}</Button>}
         {phase === "options" && <><Button disabled={busy} onClick={() => void act("downloadMultilogin")}>{t("Download Multilogin")}</Button>
           <Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></>}
