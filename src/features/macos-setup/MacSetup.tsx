@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Dialog, Tooltip } from "../../shared/ui";
-import { languageNames as languages, matchLanguage } from "../../shared/lib/i18n";
+import { matchLanguage } from "../../shared/lib/i18n";
+
+import { SetupHeader } from "./SetupHeader";
 
 type Phase = "account" | "options" | "install" | "survey" | "saving" | "done";
 type State = {
@@ -31,7 +33,6 @@ export function MacSetup() {
   const [optional, setOptional] = useState<string[]>([]);
   const [diagnostics, setDiagnostics] = useState(true);
   const [confirmOff, setConfirmOff] = useState(false);
-  const [help, setHelp] = useState(false);
   const [source, setSource] = useState("");
   const [detail, setDetail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,47 +69,69 @@ export function MacSetup() {
   }
   const phase = state?.phase ?? "account";
   const survey = phase === "survey" || phase === "saving";
+  const checks = state?.checks ?? [];
+  const setupError = state?.error || (problem ? "Setup needs attention" : "");
+  const accountStatus = state?.waiting ? "Waiting for confirmation in your browser…" : busy ? "Opening sign-in…" : "";
+  const installStatus = state && (names[state.current]
+    ? t(state.testing ? "Opening a test page in {0}…" : "Preparing {0}…").replace("{0}", names[state.current])
+    : t(state.current === "account" ? "Account connected" : "Unpacking the application…"));
+
   return <main className="setup-shell">
-    <header><div className="setup-help">
-      <Button aria-expanded={help} onClick={() => setHelp(!help)}>{t("Need help?")}</Button>
-      {help && <div className="setup-menu">{[["email", "Email support"], ["discord", "Discord"]].map(([id, label]) =>
-        <Button key={id} onClick={() => { setHelp(false); void act("help", id); }}>{t(label)}</Button>)}</div>}
-    </div><select aria-label={t("Interface language")} value={lang} onChange={e => {
-      const next = e.target.value; setLang(next); document.documentElement.lang = next; localStorage.setItem("nb.setup.language", next);
-    }}>{Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></header>
-    <section aria-busy={!state}>
-      <h1>{t(headings[phase])}</h1>
-      {state && phase === "account" && <><p>{t("Sign in or create an account, then choose where to install Nextbrowser.")}</p>
-        <Button className="primary" disabled={busy} onClick={() => void act("signIn")}>{t(state.waiting ? "Reopen browser" : "Sign in or create an account")}</Button>
-        {state.waiting && <p role="status">{t("Waiting for confirmation in your browser…")}</p>}</>}
+    <div className="setup-wallpaper" aria-hidden="true"><span className="setup-mark" /></div>
+    <SetupHeader lang={lang} t={t} onHelp={contact => void act("help", contact)} onLanguage={next => {
+      setLang(next); document.documentElement.lang = next; localStorage.setItem("nb.setup.language", next);
+    }} />
+    <section className="setup-content" aria-labelledby="setup-heading" aria-busy={!state}>
+      <h1 id="setup-heading">{t(headings[phase])}</h1>
+      {state && phase === "account" && <p>{t("Sign in or create an account, then choose where to install Nextbrowser.")}</p>}
       {state && phase === "options" && <>
-        <div className="setup-field"><span>{t("Installation folder")}</span><div className="setup-path"><code>{state.directory}</code>
-          <Button disabled={busy} onClick={() => void act("folder")}>{t("Browse…")}</Button></div></div>
-        {state.localBrowsers ? <fieldset><legend>{t("Components")}</legend>
+        <div className="setup-folder">
+          <div className="setup-label">{t("Installation folder")}</div>
+          <div className="setup-path"><span>{state.directory}</span>
+            <Button disabled={busy} onClick={() => void act("folder")}>{t("Browse…")}</Button>
+          </div>
+        </div>
+        {state.localBrowsers ? <fieldset className="setup-components"><legend>{t("Components")}</legend>
           <label><input type="checkbox" checked disabled />Clawbrowser</label>
           {["camoufox", "dasbrowser"].map(id => <Tooltip key={id} content={t(id === "camoufox" ? "A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately." :
             "An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.")}><label>
-            <input type="checkbox" checked={optional.includes(id)} onChange={e => setOptional(e.target.checked ? [...optional, id] : optional.filter(item => item !== id))} />{names[id]}
-          </label></Tooltip>)}</fieldset> : <p>{intelNote[lang]}</p>}
+              <input type="checkbox" checked={optional.includes(id)} onChange={e => setOptional(e.target.checked ? [...optional, id] : optional.filter(item => item !== id))} />{names[id]}
+            </label></Tooltip>)}
+        </fieldset> : <p>{intelNote[lang]}</p>}
         <Tooltip content={t("Send technical error reports to Nextbrowser. You can change this in Settings.")}><label>
-          <input type="checkbox" checked={diagnostics} onChange={e => e.target.checked ? setDiagnostics(true) : setConfirmOff(true)} />{t("Send diagnostic reports")}</label></Tooltip>
-        <footer><Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></footer>
+          <input type="checkbox" checked={diagnostics} onChange={e => e.target.checked ? setDiagnostics(true) : setConfirmOff(true)} />{t("Send diagnostic reports")}
+        </label></Tooltip>
       </>}
-      {state && phase === "install" && <div role="status"><progress aria-label={t("Installing Nextbrowser")}
-        value={state.current === "app" ? undefined : 1 + state.checks.length} max={1 + state.runtimes.length} />
-        <p>{names[state.current] ? t(state.testing ? "Opening a test page in {0}…" : "Preparing {0}…").replace("{0}", names[state.current]) :
-          t(state.current === "account" ? "Account connected" : "Unpacking the application…")}</p>
-        {state.checks.map(id => <p key={id}>✓ {names[id]} · {t("Test page opened")}</p>)}</div>}
-      {survey && <><fieldset className="setup-survey">{sources.map(item => <label key={item}><input type="radio" name="source" checked={source === item}
-        onChange={() => setSource(item)} />{t(item)}</label>)}</fieldset>
-        {source === "Other" && <input className="setup-detail" aria-label={t("Enter your source")} placeholder={t("Enter your source")} maxLength={200} value={detail} onChange={e => setDetail(e.target.value)} />}
-        <footer><Button className="primary" disabled={busy || !source || (source === "Other" && !detail.trim())} onClick={() => void act("survey", { source, detail })}>{t("Continue")}</Button></footer></>}
-      {phase === "done" && <>{state?.checks.map(id => <p key={id}>✓ {names[id]} · {t("Test page opened")}</p>)}<Button className="primary" disabled={busy} onClick={() => void act("open")}>{t("Open Nextbrowser")}</Button></>}
-      {(problem || state?.error) && <p role="alert">{t(state?.error || "Setup needs attention")}</p>}
+      {phase === "install" && <p role="status">{installStatus}</p>}
+      {phase === "done" && checks.length > 0 && <p>{t("Installation and browser checks are complete.")}</p>}
+      {(phase === "install" || phase === "done") && checks.length > 0 && <ul className="setup-checks">{checks.map(id =>
+        <li key={id}>{names[id]} · {t("Test page opened")}</li>)}</ul>}
+      {survey && <><fieldset className="setup-survey" aria-labelledby="setup-heading">{sources.map(item =>
+        <label key={item}><input type="radio" name="source" checked={source === item} onChange={() => setSource(item)} />{t(item)}</label>)}</fieldset>
+        {source === "Other" && <input className="setup-detail" aria-label={t("Enter your source")} placeholder={t("Enter your source")}
+          maxLength={200} value={detail} onChange={e => setDetail(e.target.value)} />}</>}
     </section>
-    {confirmOff && <Dialog className="setup-confirm" title={t("Are you sure?") + " 🥺"} closeLabel={t("Close")} onClose={() => setConfirmOff(false)}>
+    <footer className="setup-footer">
+      {state && (phase === "options" || phase === "install") && <progress aria-label={t("Installing Nextbrowser")}
+        value={phase === "options" ? 0 : state.current === "app" ? undefined : 1 + checks.length}
+        max={1 + state.runtimes.length} />}
+      <div className="setup-actions">
+        {setupError ? <span className="setup-error" role="alert">{t(setupError)}</span> :
+          <span className="setup-status" role="status">{phase === "account" && accountStatus && t(accountStatus)}</span>}
+        {phase === "account" && <Button id="setup-sign-in" className="primary" disabled={!state || busy} onClick={() => void act("signIn")}>
+          {t(state?.waiting ? "Reopen browser" : "Sign in or create an account")}</Button>}
+        {phase === "options" && <><Button disabled={busy} onClick={() => void act("downloadMultilogin")}>{t("Download Multilogin")}</Button>
+          <Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></>}
+        {phase === "install" && <Button className="primary" disabled>{t("Install")}</Button>}
+        {survey && <Button className="primary" disabled={busy || !source || (source === "Other" && !detail.trim())}
+          onClick={() => void act("survey", { source, detail })}>{t("Continue")}</Button>}
+        {phase === "done" && <Button className="primary" disabled={busy} onClick={() => void act("open")}>{t("Open Nextbrowser")}</Button>}
+      </div>
+    </footer>
+    {confirmOff && <Dialog className="setup-confirm" title={t("Are you sure?")} closeLabel={t("Close")} onClose={() => setConfirmOff(false)}>
       <p>{t("We use error reports to find and fix bugs. We do not send these reports from the app to third parties.")}</p>
-      <p>{t("Our mission is to make Nextbrowser better for you.")}</p>
-      <Button onClick={() => { setDiagnostics(false); setConfirmOff(false); }}>{t("Yes, stop sending data")}</Button></Dialog>}
+      <p>{t("Our mission is to make Nextbrowser better for you.")} 🥺</p>
+      <Button className="primary" onClick={() => { setDiagnostics(false); setConfirmOff(false); }}>{t("Yes, stop sending data")}</Button>
+    </Dialog>}
   </main>;
 }

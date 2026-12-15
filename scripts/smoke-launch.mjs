@@ -33,7 +33,7 @@ async function wizardReady(url) {
       const finish = value => { clearTimeout(timer); resolve(value); };
       const timer = setTimeout(() => finish(false), 2000);
       socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: {
-        expression: "(async()=> (await window.macSetup('state')).phase === 'account' && !!document.querySelector('section button.primary:not(:disabled)'))()",
+        expression: "(async()=> (await window.macSetup('state')).phase === 'account' && !!document.querySelector('button#setup-sign-in:enabled'))()",
         awaitPromise: true, returnByValue: true,
       } }));
       socket.onmessage = ({ data }) => {

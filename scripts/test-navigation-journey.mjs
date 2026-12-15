@@ -62,7 +62,7 @@ try {
         if (["automation_workflows_list", "automation_recordings_list", "automation_runs_list", "automation_shares_list", "artifact_list"].includes(command)) return [];
         if (command === "user_mcp_catalog") return { items: [], cursor: "" };
         if (["manual_proxies_list", "personal_profiles_list", "personal_profiles_agent_scan", "browser_runtime_clawbrowser_active_sessions"].includes(command)) return [];
-        if (command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
+        if (command === "multilogin_login_password" || command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
         return {};
       },
     };
@@ -774,16 +774,18 @@ try {
   assert.equal(await page.evaluate(async () => (await import('/src/store.ts')).useStore.getState().tab), 'skills');
   await connectorsDialog.getByRole("button", { name: "Connect", exact: true }).click();
   const modal = page.getByRole("dialog", { name: /Multilogin/ });
-  await modal.getByText("wails", { exact: true }).waitFor();
-  await modal.getByText("Session storage", { exact: true }).waitFor();
-  await modal.getByRole("tab", { name: "Web", exact: true }).click();
-  await modal.getByText("https://app.multilogin.com", { exact: true }).first().waitFor();
-  await modal.getByRole("button", { name: "Open Multilogin sign-in", exact: true }).click();
-  await modal.getByRole("button", { name: "Connect selected workspace", exact: true }).waitFor();
+  assert.equal(await modal.getByLabel("API token", { exact: true }).isVisible(), false);
+  await modal.getByText("Other ways to connect", { exact: true }).click();
+  await modal.getByLabel("API token", { exact: true }).waitFor();
+  await modal.getByText("Other ways to connect", { exact: true }).click();
+  await modal.getByRole("button", { name: "Download Multilogin", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__navigationQA.calls.findLast(call => call.command === "open_external")?.args.url), "https://multilogin.com/download/");
+  await modal.getByLabel("Email address").fill("qa@example.com");
+  await modal.getByLabel("Password", { exact: true }).fill("synthetic-qa-input");
   await page.screenshot({ path: "e2e-out/navigation-multilogin-connect.png" });
-  await modal.getByRole("button", { name: "Connect selected workspace", exact: true }).click();
+  await modal.getByRole("button", { name: "Sign in and connect", exact: true }).click();
   await modal.getByText("qa@example.com", { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__navigationQA.calls.filter((call) => call.command.startsWith("multilogin_login_")).map((call) => call.command).slice(-2)), ["multilogin_login_open", "multilogin_login_complete"]);
+  assert.deepEqual(await page.evaluate(() => window.__navigationQA.calls.filter(call => call.command.startsWith("multilogin_login_") && call.command !== "multilogin_login_cancel").map(call => call.command)), ["multilogin_login_password"]);
   await page.keyboard.press('Escape');
   await modal.waitFor({ state: 'detached' });
   assert.equal(await connectorsDialog.isVisible(), true);

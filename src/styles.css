@@ -4395,56 +4395,12 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   color: var(--muted);
   font-size: 11px;
 }
-.connector-source-tabs { margin-top: 16px; }
-.connector-source-tabs + .connector-token-steps { margin-top: 12px; }
-.connector-token-steps-plain { margin-bottom: 16px; }
-.connector-token-figure {
-  margin: 4px 0 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-.connector-token-figure svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.connector-token-figure text { font-family: inherit; }
-.connector-token-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 16px 0 8px;
-}
-.connector-token-steps > div {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: start;
-  gap: 9px;
-}
-.connector-token-steps > div > span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--surface-4);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 700;
-}
-.connector-token-steps p {
-  margin: 1px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.connector-token-steps p strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.connector-token-steps button,
+.connector-download { align-self: flex-start; }
+.multilogin-password-form { display: grid; gap: 12px; margin-block: 16px; }
+.multilogin-password-form .row { flex-wrap: wrap; gap: 14px; }
+.multilogin-other-methods { margin-top: 18px; }
+.multilogin-other-methods summary { cursor: pointer; color: var(--muted); }
+.multilogin-other-methods[open] summary { margin-bottom: 14px; }
 .connector-text-link {
   display: inline-flex;
   align-items: center;
@@ -4455,18 +4411,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   color: var(--accent-text);
   font: inherit;
 }
-.connector-token-steps button:hover,
 .connector-text-link:hover { text-decoration: underline; }
-.connector-token-steps kbd,
-.connector-token-steps code {
-  padding: 1px 4px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface-3);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10px;
-}
 .connector-text-link { font-size: 12px; }
 .connector-guide-link { margin: 0 0 14px 31px; }
 .connector-token-field input {

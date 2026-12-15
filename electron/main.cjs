@@ -285,7 +285,7 @@ const {
   missingDefaultBrowsers,
   installRuntimeUpdateWithVerification,
 } = require("./browser-runtime-updates.cjs");
-const { createMultiloginCredentialStore, exchangeAutomationToken } = require("./multilogin-credential.cjs");
+const { createMultiloginCredentialStore, exchangeAutomationToken, signInMultilogin } = require("./multilogin-credential.cjs");
 const { openLinuxTerminal } = require("./terminal-launch.cjs");
 const { multiloginProfileCreateArgs, parseMultiloginProfiles, parseMultiloginCreatedMobileProfile, parseMultiloginCreatedProfile, parseMultiloginFolders } = require("./multilogin-profiles.cjs");
 const { multiloginAccountFromTokens } = require("./multilogin-account.cjs");
@@ -1762,9 +1762,7 @@ function multiloginCommandError(result) {
   const output = String(result.stderr || result.stdout || "").trim().slice(0, 800);
   return nbcResultError(result, new Error(output || "Multilogin connection check failed."));
 }
-async function listMultiloginProfiles(token, args, folderId) {
-  const bin = await resolveOrInstallNextctl();
-  if (!bin) throw new Error("nextctl is required to connect Multilogin.");
+async function listMultiloginProfiles(bin, token, args, folderId) {
   const result = await run(
     bin,
     ["--runtime", "multilogin", ...args, ...(folderId ? ["--multilogin-folder-id", folderId] : []), "--json"],
@@ -1774,10 +1772,17 @@ async function listMultiloginProfiles(token, args, folderId) {
   if (result.code !== 0) throw multiloginCommandError(result);
   return parseMultiloginProfiles(result.stdout);
 }
-async function loadMultiloginProfiles(token) {
+async function loadMultiloginProfiles(token, folders) {
+  // API sign-in also works on desktops where the local CLI is unavailable.
+  let bin;
+  try { bin = await resolveOrInstallNextctl(); } catch { /* The profile lists need the CLI. */ }
+  if (!bin) {
+    const message = "Install the Nextbrowser CLI to load Multilogin profiles.";
+    return { browserProfiles: [], cloudPhones: [], browserProfilesError: message, cloudPhonesError: message };
+  }
   const [browserResult, mobileResult] = await Promise.allSettled([
-    listMultiloginProfiles(token, ["profiles", "list"], multiloginFolders?.browser),
-    listMultiloginProfiles(token, ["mobile", "profiles", "list"], multiloginFolders?.mobile),
+    listMultiloginProfiles(bin, token, ["profiles", "list"], folders?.browser),
+    listMultiloginProfiles(bin, token, ["mobile", "profiles", "list"], folders?.mobile),
   ]);
   if (browserResult.status === "rejected" && mobileResult.status === "rejected") {
     throw browserResult.reason;
@@ -1829,29 +1834,33 @@ async function multiloginStatus() {
   const status = await multiloginLocalStatus();
   if (!status.connected || status.error) return status;
   try {
-    const profiles = await loadMultiloginProfiles(multiloginAutomationToken);
+    const profiles = await loadMultiloginProfiles(multiloginAutomationToken, multiloginFolders);
     return { ...status, ...profiles, valid: true, error: undefined };
   } catch (error) {
     return { ...status, error: error?.message || String(error) };
   }
 }
-async function connectMultilogin(bearerToken) {
+async function connectMultilogin({ bearerToken, credentials }) {
   await initializeMultiloginCredential();
   if (!await multiloginCredentialStore?.available()) {
     throw userError("Secure credential storage is unavailable on this device.");
   }
-  const automationToken = await exchangeAutomationToken({ bearerToken });
-  const profiles = await loadMultiloginProfiles(automationToken);
-  const account = multiloginAccountFromTokens(bearerToken, automationToken);
-  await multiloginCredentialStore.save(automationToken, account);
+  const token = credentials ? await signInMultilogin(credentials) : bearerToken;
+  const automationToken = await exchangeAutomationToken({ bearerToken: token });
+  const account = multiloginAccountFromTokens(token, automationToken);
+  const folders = account?.workspaceId && account.workspaceId === multiloginAccount?.workspaceId ? multiloginFolders : undefined;
+  const profiles = await loadMultiloginProfiles(automationToken, folders);
+  await multiloginCredentialStore.save(automationToken, account, folders);
   multiloginAutomationToken = automationToken;
   multiloginAccount = account;
+  multiloginFolders = folders;
   multiloginCredentialLoadError = "";
   return {
     connected: true,
     valid: true,
     secureStorageAvailable: true,
     account,
+    folders,
     ...profiles,
   };
 }
@@ -2759,9 +2768,10 @@ async function invokeCommand(command, args = {}, sender) {
       }
     }
     case "multilogin_status": return await multiloginStatus();
-    case "multilogin_connect": return await connectMultilogin(args.bearerToken);
+    case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
+    case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
     case "multilogin_login_open": return await multiloginLogin.open(sender);
-    case "multilogin_login_complete": return await multiloginLogin.complete(sender, connectMultilogin);
+    case "multilogin_login_complete": return await multiloginLogin.complete(sender, bearerToken => connectMultilogin({ bearerToken }));
     case "multilogin_login_cancel": return multiloginLogin.cancel(sender);
     case "multilogin_disconnect": return await disconnectMultilogin();
     case "multilogin_profile_create": return await createMultiloginProfile(args);
@@ -4376,6 +4386,12 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
     }
     ipcMain.handle("nextbrowser:invoke", async (event, command, args) => {
       if (miniApps().isGuest(event.sender) || workspaceApps.isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
+      if (command === "multilogin_login_password") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
+          throw userError("Open Multilogin in the desktop window.");
+        }
+      }
       if (command === "workspace_apps_list") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {

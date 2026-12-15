@@ -1,4 +1,13 @@
 {
+  "Install the Nextbrowser CLI to load Multilogin profiles.": "请安装 Nextbrowser CLI 以加载 Multilogin 配置文件。",
+  "Download Multilogin": "下载 Multilogin",
+  "Sign in and connect": "登录并连接",
+  "Other ways to connect": "其他连接方式",
+  "In Multilogin, select your workspace and copy the API token from Info.": "在 Multilogin 中选择工作区，然后从「Info」复制 API 令牌。",
+  "Enter your Multilogin email and password.": "请输入 Multilogin 的邮箱和密码。",
+  "Too many sign-in attempts. Try again later.": "登录尝试次数过多，请稍后重试。",
+  "Multilogin is unavailable. Try again later.": "Multilogin 暂时不可用，请稍后重试。",
+  "Multilogin could not sign you in. Check your details or choose another sign-in method.": "无法登录 Multilogin。请检查邮箱和密码，或选择其他登录方式。",
   "Unlink account": "取消关联账号",
   "Remove @%1 from this list": "从列表中移除 @%1",
   "Unlink %1 from Nextbrowser?": "要取消 %1 与 Nextbrowser 的关联吗？",
