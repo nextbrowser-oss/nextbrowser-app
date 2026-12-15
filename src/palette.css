@@ -66,6 +66,9 @@
   --red: #ff9aa5;
   --red-soft: color-mix(in srgb, var(--red) 14%, transparent);
   --warn: #edc477;
+  --success-text: var(--green);
+  --warn-text: var(--warn);
+  --danger-text: var(--red);
   --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
   --rating-star: #efc86a;
   --rating-star-hover: #ffe2a1;
@@ -117,6 +120,8 @@
   --glass-inverse-solid: #05080e;
   --glass-inverse-text: #f4f6fb;
   --glass-inverse-muted: #bec8d7;
+  --glass-inverse-success: #9be3b6;
+  --glass-inverse-warn: #f4d08a;
   --glass-inverse-control: rgba(255, 255, 255, 0.08);
   --glass-inverse-control-hover: rgba(255, 255, 255, 0.14);
   --glass-inverse-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
@@ -204,6 +209,9 @@
   --red: #c9342c;
   --red-soft: color-mix(in srgb, var(--red) 14%, transparent);
   --warn: #a85d00;
+  --success-text: #116b33;
+  --warn-text: #824800;
+  --danger-text: #ac2928;
   --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
   /* The dark theme's pale gold almost vanishes on white; a deeper amber keeps
      a selected rating visible. Hover goes darker here as it goes lighter in

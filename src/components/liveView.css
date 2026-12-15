@@ -95,6 +95,8 @@
 }
 .live-controls-layer .live-controls-trigger[data-dragging] { cursor: grabbing; }
 .shared-popover.live-controls-panel { z-index: 90; width: 335px; padding: 10px; border-radius: var(--glass-radius); }
+.live-controls-panel .shared-icon-button--plain { color: var(--glass-inverse-text); }
+.live-controls-panel .shared-icon-button--plain:hover:not(:disabled) { color: var(--glass-inverse-text); background: var(--glass-inverse-control-hover); }
 .live-controls-panel .live-controls { padding: 0; margin-block: 8px; flex-wrap: nowrap; }
 .live-controls-panel .shared-select { flex: 1; min-width: 0; }
 .live-controls-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
