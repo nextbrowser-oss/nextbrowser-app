@@ -146,6 +146,7 @@ const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const windowsSetup = require("./windows-setup.cjs");
+const macSetup = require("./macos-setup.cjs");
 const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
 const { SCHEDULE_WORKER_ARG, hasEnabledSchedules, flushScheduleWindow } = require("./schedule-background.cjs");
 const { RESET_MARKER, deleteCloudWorkspaces, finishPendingWorkspaceReset } = require("./workspace-reset.cjs");
@@ -2580,7 +2581,8 @@ function startBrowserRuntimeUpdateChecks() {
   setTimeout(async () => {
     try {
       const check = await checkForBrowserRuntimeUpdates();
-      const installedWithWizard = process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile));
+      const installedWithWizard = (process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile))) ||
+        (process.platform === "darwin" && fsSync.existsSync(path.join(dataDir(), macSetup.preferencesFile)));
       const missing = installedWithWizard ? [] : missingDefaultBrowsers(check);
       if (missing.length && process.env.NEXTBROWSER_SMOKE_LAUNCH !== "1") {
         await runtimeInstaller().install(missing, { missingOnly: true });
@@ -4269,8 +4271,40 @@ app.on("child-process-gone", (_event, details) => {
   reportProcessGone(String(details.type || "child").toLowerCase(), details);
 });
 
+const macBundle = process.platform === "darwin" && app.isPackaged && macSetup.bundleFor(process.execPath);
+let resumeMacSetup = false;
+if (macBundle) {
+  try {
+    const saved = JSON.parse(fsSync.readFileSync(path.join(dataDir(), macSetup.preferencesFile), "utf8"));
+    resumeMacSetup = saved.pending === true && saved.target === macBundle;
+  } catch { /* A fresh install has no setup state. */ }
+}
 const gotLock = app.requestSingleInstanceLock();
-if (windowsSetupFolder) {
+if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeMacSetup)) {
+  app.whenReady().then(async () => {
+    if (!gotLock) {
+      await dialog.showMessageBox({ type: "info", message: "Close Nextbrowser and retry." });
+      app.quit();
+      return;
+    }
+    await macSetup.openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userData: dataDir(), bundle: macBundle,
+      api: (route, options) => apiFetchJSON(undefined, route, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) }),
+      saveKey: async key => {
+        if (process.arch === "x64") {
+          // Intel preview has no nextctl executable. Use the same private runtime config as Desktop.
+          const file = path.join(nextbrowserRuntimeRoot(), "config", "config.json");
+          await macSetup.writePrivateJSON(file, { ...await macSetup.readJSON(file), api_key: key });
+        } else {
+          const result = await executeNextctl(["config", "set", "--api-key", key]);
+          if (result.code !== 0) throw Error("Account sign-in failed");
+        }
+      },
+      installBrowser: async id => { if (!await setupBrowserExecutable(id)) await prepareMissingBrowser(id); },
+      testBrowser: async id => windowsSetup.testBrowser(id, await setupBrowserExecutable(id)),
+      setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    });
+  }).catch(() => { dialog.showErrorBox("Nextbrowser Setup", "Application installation failed."); app.exit(1); });
+} else if (windowsSetupFolder) {
   if (!gotLock) app.exit(2);
   else app.whenReady().then(() => windowsSetup.runSetup({
     folder: windowsSetupFolder, userData: dataDir(),

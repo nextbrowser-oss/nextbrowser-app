@@ -157,7 +157,7 @@ async function finalize(config, arch) {
   let detached = false;
   try {
     await run('/usr/bin/hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg]);
-    try { assert.equal((await verifyApp(path.join(mount, 'NextBrowser.app'), version)).cdhash, main.cdhash, 'DMG contains a different signed app'); }
+    try { assert.equal((await verifyApp(path.join(mount, 'Install Nextbrowser.app'), version)).cdhash, main.cdhash, 'DMG contains a different signed app'); }
     finally { await run('/usr/bin/hdiutil', ['detach', mount]); detached = true; }
   } finally {
     // Never recurse into a mount when detach failed.
