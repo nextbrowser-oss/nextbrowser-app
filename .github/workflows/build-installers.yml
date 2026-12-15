@@ -15,6 +15,7 @@ on:
           - windows
           - macos
           - macos-intel-test
+          - macos-intel-preview
 
       developer_id_signing:
         description: Sign and notarize macOS with the Developer ID certificate from repository secrets
@@ -25,6 +26,16 @@ permissions:
   contents: read
 
 jobs:
+  macos-intel-preview:
+    name: Signed Intel Mac preview
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos-intel-preview'
+    uses: ./.github/workflows/package-macos.yml
+    secrets: inherit
+    with:
+      intel_test_build: true
+      developer_id_signing: true
+      artifact_name: NextBrowser-macOS-Intel-preview-${{ github.sha }}
+
   macos-intel:
     name: Intel Mac test installer
     if: github.event_name == 'push' || inputs.platform == 'macos-intel-test'

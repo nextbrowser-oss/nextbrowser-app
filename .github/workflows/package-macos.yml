@@ -131,12 +131,15 @@ jobs:
           lipo "$app/Contents/Resources/live-window-helper" -verify_arch x86_64
           codesign --verify --deep --strict "$app"
           node scripts/smoke-launch.mjs "$app"
-      - name: Upload Intel test DMG
+      - name: Upload verified Intel DMG
         if: inputs.intel_test_build
         uses: actions/upload-artifact@v5
         with:
           name: ${{ inputs.artifact_name }}
-          path: release/*-x64.dmg
+          path: |
+            release/*-x64.dmg
+            release/macos-signing-evidence.json
+            release/macos-SHA256SUMS
           if-no-files-found: error
           retention-days: 14
       - name: Upload verified macOS installers
