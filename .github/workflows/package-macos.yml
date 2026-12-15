@@ -3,6 +3,9 @@ name: Package macOS
 on:
   workflow_call:
     inputs:
+      intel_test_build:
+        type: boolean
+        default: false
       developer_id_signing:
         type: boolean
         required: true
@@ -29,7 +32,9 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: ${{ inputs.intel_test_build && 'macos-15-intel' || 'macos-15' }}
+    env:
+      PACKAGED_APP: ${{ inputs.intel_test_build && 'release/mac/NextBrowser.app' || 'release/mac-arm64/NextBrowser.app' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -102,13 +107,40 @@ jobs:
         if: ${{ !inputs.developer_id_signing }}
         run: |
           set -euo pipefail
-          codesign --verify --deep --strict --verbose=2 release/mac-arm64/NextBrowser.app
-          signature_info="$(codesign -dv --verbose=4 release/mac-arm64/NextBrowser.app 2>&1)"
+          codesign --verify --deep --strict --verbose=2 "$PACKAGED_APP"
+          signature_info="$(codesign -dv --verbose=4 "$PACKAGED_APP" 2>&1)"
           grep -q '^Signature=adhoc$' <<< "$signature_info"
           node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('package.json')); fs.writeFileSync('release/macos-signing-evidence.json',JSON.stringify({status:'ad-hoc candidate',version:p.version,commit:process.env.GITHUB_SHA,production_ready:false},null,2)+'\n')"
       - name: Launch packaged app
-        run: node scripts/smoke-launch.mjs release/mac-arm64/NextBrowser.app
+        if: ${{ !inputs.intel_test_build }}
+        run: node scripts/smoke-launch.mjs "$PACKAGED_APP"
+      - name: Verify and launch Intel app from the installer
+        if: inputs.intel_test_build
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          version=$(node -p "require('./package.json').version")
+          dmg="release/NextBrowser-${version}-x64.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/NextBrowser.app"
+          executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
+          lipo "$app/Contents/MacOS/$executable" -verify_arch x86_64
+          lipo "$app/Contents/Resources/input-language" -verify_arch x86_64
+          lipo "$app/Contents/Resources/live-window-helper" -verify_arch x86_64
+          codesign --verify --deep --strict "$app"
+          node scripts/smoke-launch.mjs "$app"
+      - name: Upload Intel test DMG
+        if: inputs.intel_test_build
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: release/*-x64.dmg
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload verified macOS installers
+        if: ${{ !inputs.intel_test_build }}
         uses: actions/upload-artifact@v5
         with:
           name: ${{ inputs.artifact_name }}

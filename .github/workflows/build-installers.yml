@@ -1,6 +1,8 @@
 name: Build installers
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       platform:
@@ -12,6 +14,7 @@ on:
           - both
           - windows
           - macos
+          - macos-intel-test
 
       developer_id_signing:
         description: Sign and notarize macOS with the Developer ID certificate from repository secrets
@@ -22,6 +25,15 @@ permissions:
   contents: read
 
 jobs:
+  macos-intel:
+    name: Intel Mac test installer
+    if: github.event_name == 'push' || inputs.platform == 'macos-intel-test'
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      intel_test_build: true
+      developer_id_signing: false
+      artifact_name: NextBrowser-macOS-Intel-test-${{ github.sha }}
+
   macos:
     if: inputs.platform == 'both' || inputs.platform == 'macos'
     uses: ./.github/workflows/package-macos.yml
