@@ -61,7 +61,7 @@ try {
         };
         if (["automation_workflows_list", "automation_recordings_list", "automation_runs_list", "automation_shares_list", "artifact_list"].includes(command)) return [];
         if (command === "user_mcp_catalog") return { items: [], cursor: "" };
-        if (command === "manual_proxies_list" || command === "browser_runtime_clawbrowser_active_sessions") return [];
+        if (["manual_proxies_list", "personal_profiles_list", "browser_runtime_clawbrowser_active_sessions"].includes(command)) return [];
         if (command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
         return {};
       },
@@ -695,6 +695,12 @@ try {
   const account = page.getByRole('region', { name: 'Profile', exact: true });
   await account.getByRole('heading', { name: 'My account', exact: true }).waitFor();
   await account.getByRole('heading', { name: 'Анна Волкова', exact: true }).waitFor();
+  await account.getByRole('button', { name: 'Edit display name' }).click();
+  const nickname = account.getByRole('textbox', { name: 'Nickname on this device' });
+  await nickname.fill('New display name');
+  const [inputContrast] = await textContrast(page, ['.account-field-row input']);
+  assert.ok(inputContrast.ratio >= 4.5, JSON.stringify(inputContrast));
+  await nickname.press('Escape');
   assert.equal(await accountButton.innerText(), 'АВ');
   const gradient = locator => locator.locator('.account-avatar').evaluate(el => getComputedStyle(el).backgroundImage);
   const originalGradient = await gradient(account);
