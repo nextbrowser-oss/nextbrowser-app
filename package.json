@@ -138,6 +138,13 @@
         "CFBundleDisplayName": "Nextbrowser"
       }
     },
+    "dmg": {
+      "title": "Nextbrowser Setup",
+      "contents": [
+        { "x": 180, "y": 105, "type": "file", "name": "Install Nextbrowser.app" }
+      ],
+      "window": { "width": 360, "height": 210 }
+    },
     "win": {
       "extraResources": [
         {

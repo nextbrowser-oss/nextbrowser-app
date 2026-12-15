@@ -1,6 +1,8 @@
 name: Build installers
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       platform:
@@ -12,6 +14,8 @@ on:
           - both
           - windows
           - macos
+          - macos-intel-test
+          - macos-intel-preview
 
       developer_id_signing:
         description: Sign and notarize macOS with the Developer ID certificate from repository secrets
@@ -22,6 +26,50 @@ permissions:
   contents: read
 
 jobs:
+  macos-intel-preview:
+    name: Signed Universal Mac preview
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'macos-intel-preview'
+    uses: ./.github/workflows/package-macos.yml
+    secrets: inherit
+    with:
+      universal_preview: true
+      developer_id_signing: true
+      artifact_name: NextBrowser-macOS-Universal-preview-${{ github.sha }}
+
+  verify-preview-on-intel:
+    needs: macos-intel-preview
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v5
+        with:
+          name: NextBrowser-macOS-Universal-preview-${{ github.sha }}
+          path: release
+      - name: Mount and launch the signed universal image on Intel
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" release/*-universal.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Install Nextbrowser.app"
+          spctl --assess --type execute "$app"
+          node scripts/check-mac-install.mjs "$mount"
+
+  macos-intel:
+    name: Intel Mac test installer
+    if: github.event_name == 'push' || inputs.platform == 'macos-intel-test'
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      intel_test_build: true
+      developer_id_signing: false
+      artifact_name: NextBrowser-macOS-Intel-test-${{ github.sha }}
+
   macos:
     if: inputs.platform == 'both' || inputs.platform == 'macos'
     uses: ./.github/workflows/package-macos.yml
