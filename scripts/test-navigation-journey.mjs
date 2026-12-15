@@ -61,7 +61,7 @@ try {
         };
         if (["automation_workflows_list", "automation_recordings_list", "automation_runs_list", "automation_shares_list", "artifact_list"].includes(command)) return [];
         if (command === "user_mcp_catalog") return { items: [], cursor: "" };
-        if (["manual_proxies_list", "personal_profiles_list", "browser_runtime_clawbrowser_active_sessions"].includes(command)) return [];
+        if (["manual_proxies_list", "personal_profiles_list", "personal_profiles_agent_scan", "browser_runtime_clawbrowser_active_sessions"].includes(command)) return [];
         if (command === "multilogin_login_complete") return { connected: true, valid: true, secureStorageAvailable: true, account: { email: "qa@example.com", workspaceName: "QA workspace" }, browserProfiles: [], mobileProfiles: [] };
         return {};
       },
@@ -706,7 +706,7 @@ try {
   const originalGradient = await gradient(account);
   assert.match(originalGradient, /linear-gradient/);
   assert.equal(await gradient(accountButton), originalGradient);
-  await account.getByText('Traffic over time', { exact: true }).waitFor();
+  await account.getByText(/^Traffic over time · \S+$/).waitFor();
   assert.equal(await account.getByText('private-site.example').count(), 0);
   assert.equal(await page.getByRole('dialog', { name: 'Profiles and proxies', exact: true }).count(), 0);
   await page.screenshot({ path: 'e2e-out/account-profile.png' });
