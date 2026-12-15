@@ -92,7 +92,8 @@ test("only a GitHub URL is trusted as the repository link", () => {
   assert.equal(normalizeGitHubStarStatus({ required: "yes" }).required, false);
 });
 
-test("device linking keeps the proof in main and only exposes the short code and verified login", async t => {
+const githubURL = "https://github.com/login/oauth/authorize?client_id=test&state=random&prompt=select_account&code_challenge=proof&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fapi.nextbrowser.com%2Fv1%2Fgithub-star%2Fcallback";
+test("direct GitHub OAuth opens the GitHub picker once, keeping state in main", async t => {
   const { linkGitHubAccount, approveGitHubLink } = require("./github-star-reward.cjs");
   const sender = Object.assign(new (require("node:events").EventEmitter)(), { id: 55, isDestroyed: () => false });
   const sent = [];
@@ -103,15 +104,15 @@ test("device linking keeps the proof in main and only exposes the short code and
       assert.equal(approveGitHubLink(sender, event[1].login), true);
     }
   };
-  const bodies = [], waits = [];
+  const bodies = [], waits = [], opened = [];
   const replies = [
-    {state:"pending",user_code:"TEST-CODE",session:"session-proof",interval:5},
+    {state:"pending",authorization_url:githubURL,session:"session-proof",interval:5},
     {state:"pending",session:"session-proof",interval:10},
     {state:"verified",login:"Other",github_user_id:"42"},
     {state:"linked",login:"Other",github_user_id:"42"},
   ];
   const result = await linkGitHubAccount(sender, "other", {
-    ...await accountHome(t), delay: async ms => waits.push(ms),
+    ...await accountHome(t), openExternal: url => opened.push(url), delay: async ms => waits.push(ms),
     fetchImpl: async (url, init) => {
       assert.equal(url, "https://api.example.test/v1/proxy/github-star/link");
       assert.equal(init.headers.authorization, "Bearer private-key");
@@ -122,6 +123,25 @@ test("device linking keeps the proof in main and only exposes the short code and
   assert.deepEqual(result,{status:"complete",login:"Other"});
   assert.deepEqual(bodies,[{login:"other"},{session:"session-proof"},{session:"session-proof"},{session:"session-proof",confirm:true}]);
   assert.deepEqual(waits,[5000,10000]);
-  assert.deepEqual(sent,[["account-github-code","TEST-CODE"],["account-github-code",{login:"Other"}]]);
+  assert.deepEqual(opened, [githubURL]);
+  assert.deepEqual(sent,[["account-github-verified",{login:"Other"}]]);
   assert.equal(sender.listenerCount("destroyed"),0);
+});
+
+test("only a direct GitHub account picker can open outside the app", async t => {
+  const { linkGitHubAccount } = require("./github-star-reward.cjs");
+  const sender = Object.assign(new (require("node:events").EventEmitter)(), { id: 56, isDestroyed: () => false });
+  const opened = [];
+  for (const authorization_url of [undefined, "https://example.test", githubURL + "&scope=repo",
+    githubURL.replace("github.com", "github.com.example.test"), githubURL.replace("api.nextbrowser.com", "example.test"),
+    githubURL.replace("select_account", "none"), githubURL.replace("https:", "file:")]) {
+    const result = await linkGitHubAccount(sender, "", {
+      ...await accountHome(t), openExternal: url => opened.push(url),
+      fetchImpl: async () => new Response(JSON.stringify({ state:"pending", session:"s", authorization_url })),
+      delay: async () => { throw new Error("unexpected wait"); },
+    });
+    assert.equal(result.status, "unavailable");
+  }
+  assert.deepEqual(opened, []);
+  assert.equal(sender.listenerCount("destroyed"), 0);
 });

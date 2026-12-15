@@ -106,7 +106,7 @@ function requestApproval(controller, sender, login, deadline) {
     controller.login = login;
     controller.approve = () => finish(true);
     controller.signal.addEventListener("abort", cancel, { once: true });
-    sender.send("account-github-code", { login });
+    sender.send("account-github-verified", { login });
   });
 }
 
@@ -152,13 +152,23 @@ async function linkGitHubAccount(sender, login, deps = {}) {
       }
       if (data?.state !== "pending" || !data.session || (session && data.session !== session)) break;
       if (!session) {
-        if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code || "")) break;
-        sender.send("account-github-code", data.user_code);
+        const target = new URL(data.authorization_url);
+        if (target.origin !== "https://github.com" || target.username || target.password ||
+            target.pathname !== "/login/oauth/authorize" ||
+            target.searchParams.get("redirect_uri") !== "https://api.nextbrowser.com/v1/github-star/callback" ||
+            target.searchParams.get("prompt") !== "select_account" ||
+            target.searchParams.get("code_challenge_method") !== "S256" ||
+            !target.searchParams.get("code_challenge") || !target.searchParams.get("state") ||
+            !target.searchParams.get("client_id") || target.searchParams.get("scope") ||
+            target.searchParams.has("client_secret")) break;
         session = data.session;
+        // Keep the OAuth URL and one-time state out of the renderer and clipboard.
+        await deps.openExternal(target.href);
       }
-      const seconds = Math.max(Number(data.interval) || 5, 5);
+      const seconds = Math.min(10, Math.max(Number(data.interval) || 3, 3));
       await (deps.delay || delay)(seconds * 1000, undefined, { signal });
     }
+    if (!signal.aborted && Date.now() >= deadline) return { status: "expired" };
   } catch {
     // Never forward OAuth or runtime response bodies to the renderer.
   } finally {

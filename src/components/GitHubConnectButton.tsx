@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, Plus, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Plus, RefreshCw } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
 import { GITHUB_ACCOUNT_CHANGED, githubAccountKey } from "../lib/githubStarWatcher";
@@ -9,39 +9,9 @@ import { Button, IconButton, Popover } from "../shared/ui";
 type Accounts = { status: "ready"; accounts: { login: string; available: boolean }[] }
   | { status: "loading" | "missing" | "unavailable" };
 
-function GitHubDeviceCode({ code }: { code: string }) {
-  const [feedback, setFeedback] = useState<"copied" | "error">();
-  const copied = feedback === "copied";
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setFeedback(undefined), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setFeedback("copied");
-    } catch { setFeedback("error"); }
-  }
-
-  return <>
-    <div className="github-device-code">
-      <span role="status">{code || translate("Connecting…")}</span>
-      {code && <IconButton size="small" appearance="plain" onClick={() => void copy()}
-        label={copied ? translate("Copied") : translate("Copy code")}
-        text={copied ? translate("Copied") : translate("Copy")}>
-        {copied ? <Check size={15} /> : <Copy size={15} />}
-      </IconButton>}
-    </div>
-    {feedback === "error" && <p role="alert">{translate("Could not copy the code. Select it and copy it manually.")}</p>}
-  </>;
-}
-
 function GitHubPicker({ login, select }: { login: string; select: (login: string) => void }) {
   const [list, setList] = useState<Accounts>({ status: "loading" });
   const [signingIn, setSigningIn] = useState(false);
-  const [code, setCode] = useState("");
   const [verifiedLogin, setVerifiedLogin] = useState("");
   const [notice, setNotice] = useState("");
   const attempt = useRef(0);
@@ -55,10 +25,9 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
   }
   useEffect(() => {
     void refresh();
-    const unsubscribe = window.nextbrowser?.on("account-github-code", value => {
+    const unsubscribe = window.nextbrowser?.on("account-github-verified", value => {
       if (!pending.current) return;
-      if (typeof value === "string") setCode(value);
-      else if (value && typeof value === "object" && "login" in value && typeof value.login === "string") {
+      if (value && typeof value === "object" && "login" in value && typeof value.login === "string") {
         setVerifiedLogin(value.login);
       }
     });
@@ -80,24 +49,12 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
     if (ticket !== attempt.current) return;
     pending.current = false;
     setSigningIn(false);
-    setCode("");
     setVerifiedLogin("");
     if (result.status === "complete" && result.login) return select(result.login);
     setNotice(result.status === "mismatch" ? translate("Authorize the selected GitHub account and try again.")
       : result.status === "conflict" ? translate("This GitHub account or reward is already linked.")
-      : result.status === "expired" ? translate("The code expired or was declined. Try again.")
+      : result.status === "expired" ? translate("GitHub authorization expired or was declined. Try again.")
       : translate("GitHub linking is unavailable. Try again shortly."));
-  }
-
-  async function openGitHub() {
-    try {
-      await navigator.clipboard.writeText(code);
-    } catch {
-      setNotice(translate("Could not copy the code. Select it and copy it manually."));
-    }
-    try {
-      await invoke("open_external", { url: "https://admin.nextbrowser.com/github-star" });
-    } catch { setNotice(translate("Enter the code at admin.nextbrowser.com/github-star.")); }
   }
 
   return <>
@@ -108,20 +65,17 @@ function GitHubPicker({ login, select }: { login: string; select: (login: string
     </div>
     {signingIn ? <>
       {verifiedLogin ? <>
-        <p>{translate("Confirm the account on GitHub to link it to this reward.")}</p>
+        <p>{translate("GitHub verified. Confirm the username to finish linking.")}</p>
         <Button className="primary" onClick={() => void invoke("account_github_approve", { login: verifiedLogin })}>
           {translate("Connect")} @{verifiedLogin}
         </Button>
       </> : <>
-      <p>{translate("Switch to the right account on GitHub before entering the code.")}</p>
-      <GitHubDeviceCode key={code} code={code} />
-      <Button className="primary" disabled={!code} onClick={() => void openGitHub()}>{translate("Copy code and continue")}</Button>
+        <p role="status">{translate("Choose your account on GitHub, then return here.")}</p>
       </>}
       <Button onClick={() => {
         ++attempt.current;
         pending.current = false;
         setSigningIn(false);
-        setCode("");
         setNotice("");
         void invoke("account_github_cancel").catch(() => {});
       }}>{translate("Cancel")}</Button>

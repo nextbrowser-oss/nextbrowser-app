@@ -3034,7 +3034,7 @@ async function invokeCommand(command, args = {}, sender) {
       return apiFetchJSON(args.apiBaseUrl, `/v1/pairing-requests/${id}?poll_token=${token}`);
     }
     case "account_github_accounts": return githubAccounts(childEnv()).list();
-    case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv() });
+    case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv(), openExternal: url => shell.openExternal(url) });
     case "account_github_approve": return approveGitHubLink(sender, args.login);
     case "account_github_cancel": return cancelGitHubLink(sender);
     case "account_manage_identity": {

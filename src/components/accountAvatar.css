@@ -63,9 +63,6 @@
 .github-account-option span { flex: 1; min-width: 0; }
 .github-account-option svg { flex-shrink: 0; }
 .github-account-note { border-top: 1px solid var(--line); padding-top: 9px; }
-.github-device-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; background: var(--surface-4); border-radius: 10px; }
-.github-device-code > span { flex: 1 0 auto; text-align: center; font-size: 18px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .06em; user-select: text; }
-.github-device-code .shared-icon-button { color: var(--text); }
 .github-watch-result { display: flex; align-items: center; gap: 6px; padding: 4px 0 0 24px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .account-network-data .personal-profiles header { min-height: 28px; }
 @container account (max-width: 720px) {

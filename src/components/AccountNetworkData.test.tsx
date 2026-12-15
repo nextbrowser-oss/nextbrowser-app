@@ -42,11 +42,9 @@ it("never auto-links a single available account, even after recovering from a mi
 });
 
 it("supports a new account without gh and refreshes the server link after authorization", async () => {
-  let code!: (value: string | {login: string}) => void;
+  let verified!: (value: {login: string}) => void;
   let finish!: (value: unknown) => void;
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("nextbrowser", { on: (_event: string, fn: typeof code) => { code = fn; return vi.fn(); } });
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  vi.stubGlobal("nextbrowser", { on: (event: string, fn: typeof verified) => { if (event === "account-github-verified") verified = fn; return vi.fn(); } });
   vi.mocked(invoke).mockResolvedValueOnce({ status: "ready", accounts: [] })
     .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
     ;
@@ -55,19 +53,9 @@ it("supports a new account without gh and refreshes the server link after author
   await screen.findByText(/No GitHub accounts/);
   fireEvent.click(screen.getByRole("button", { name: "Sign in with another account" }));
   expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
-  act(() => code("TEST-CODE"));
-  writeText.mockRejectedValueOnce(new Error("clipboard unavailable"));
-  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
-  await screen.findByText(/Could not copy the code/);
-  fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
-  await screen.findByRole("button", { name: "Copied" });
-  expect(screen.queryByText(/Could not copy the code/)).toBeNull();
-  expect(writeText).toHaveBeenLastCalledWith("TEST-CODE");
+  expect(screen.getByText(/Choose your account on GitHub/)).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith("open_external", expect.anything());
-  fireEvent.click(screen.getByRole("button", { name: "Copy code and continue" }));
-  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://admin.nextbrowser.com/github-star" }));
-  expect(writeText).toHaveBeenCalledWith("TEST-CODE");
-  act(() => code({ login: "fixture-user" }));
+  act(() => verified({ login: "fixture-user" }));
   fireEvent.click(await screen.findByRole("button", { name: "Connect @fixture-user" }));
   expect(invoke).toHaveBeenCalledWith("account_github_approve", { login: "fixture-user" });
   const changed = vi.fn();
