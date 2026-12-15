@@ -2015,6 +2015,7 @@ function setAppUpdateStatus(status, patch = {}) {
 function appUpdatesSupported() {
   return app.isPackaged &&
     !isDevBuild &&
+    !(process.arch === "x64" && require("../package.json").nextBrowserBuildChannel === "intel-preview") &&
     ["darwin", "win32"].includes(process.platform) &&
     !app.getVersion().includes("-demo.");
 }
