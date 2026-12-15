@@ -233,6 +233,42 @@ test("reads the selected external Clawbrowser installation, not stale managed me
   assert.equal(await installedClawbrowserVersion(path.join(root, "runtime"), executable, "linux"), "");
 });
 
+test("treats Windows Clawbrowser metadata as unknown after a later setup.exe reinstall", async (t) => {
+  const root = fixture(t);
+  const installRoot = path.join(root, "Clawbrowser", "Application");
+  const executable = path.join(installRoot, "clawbrowser.exe");
+  const setup = path.join(installRoot, "151.0.7922.109", "Installer", "setup.exe");
+  const metadataFile = path.join(installRoot, ".clawbrowser-browser-release.json");
+  fs.mkdirSync(path.dirname(setup), { recursive: true });
+  fs.writeFileSync(executable, "");
+  fs.writeFileSync(setup, "");
+  const recordedAt = new Date("2026-11-13T14:37:45Z");
+  const writeMetadata = (extra) => fs.writeFileSync(metadataFile, JSON.stringify({ version: "1.0.11", browser_path: executable, ...extra }));
+  const setSetupTime = (offsetMs) => {
+    const time = new Date(recordedAt.getTime() + offsetMs);
+    fs.utimesSync(setup, time, time);
+  };
+  const runtimeRoot = path.join(root, "runtime");
+
+  writeMetadata({ updated_at: recordedAt.toISOString() });
+  setSetupTime(-60 * 60_000);
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "win32"), "1.0.11");
+  setSetupTime(30_000);
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "win32"), "1.0.11");
+
+  setSetupTime(29 * 24 * 60 * 60_000);
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "win32"), "");
+  // Only the Windows installer layout is checked.
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "linux"), "1.0.11");
+
+  // Metadata without updated_at falls back to the file's modification time.
+  writeMetadata({});
+  fs.utimesSync(metadataFile, recordedAt, recordedAt);
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "win32"), "");
+  setSetupTime(-60 * 60_000);
+  assert.equal(await installedClawbrowserVersion(runtimeRoot, executable, "win32"), "1.0.11");
+});
+
 test("reads the version of a manually copied macOS Clawbrowser bundle", { skip: process.platform !== "darwin" }, async (t) => {
   const root = fixture(t);
   const bundle = path.join(root, "Clawbrowser.app");
