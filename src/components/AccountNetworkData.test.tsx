@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "../electronBridge";
 import { AccountNetworkData } from "./AccountNetworkData";
@@ -25,7 +25,9 @@ it("hides a local suggestion for only this owner and restores it after verified 
   const view = render(<AccountNetworkData owner="first" onDevices={vi.fn()} />);
   const open = () => fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   open();
-  fireEvent.click(await screen.findByRole("button", { name: "Remove @fixture-user from this list" }));
+  const remove = await screen.findByRole("button", { name: "Remove @fixture-user from this list" });
+  expect(remove.querySelector("svg.lucide-unlink")).toBeTruthy();
+  fireEvent.click(remove);
   expect(screen.queryByText("@fixture-user")).toBeNull();
   expect(screen.getByText("@main-profile")).toBeTruthy();
   expect(invoke).toHaveBeenCalledTimes(1);
@@ -45,6 +47,26 @@ it("hides a local suggestion for only this owner and restores it after verified 
   await screen.findByText("@fixture-user");
 });
 
+it("shows the broken chain in the picker and confirms unlinking the selected account", async () => {
+  useStore.setState({ githubStar: { githubUserId: "42", githubLogin: "fixture-user", required: true,
+    claimed: false, revoked: false, repoUrl: "https://github.com/example/project", rewardBytes: 1e9 } });
+  vi.mocked(invoke).mockResolvedValueOnce(accounts).mockResolvedValueOnce(true);
+  render(<TooltipProvider delay={0}><AccountNetworkData owner="first" onDevices={vi.fn()} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  const picker = within(screen.getByRole("dialog", { name: "Choose a GitHub account" }));
+  const unlink = await picker.findByRole("button", { name: "Unlink account" });
+  expect(unlink.querySelector("svg.lucide-unlink")).toBeTruthy();
+  fireEvent.pointerOver(unlink);
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Unlink account");
+  fireEvent.click(unlink);
+  expect(screen.queryByRole("dialog", { name: "Choose a GitHub account" })).toBeNull();
+  expect(screen.getByText("Unlink @fixture-user from Nextbrowser?")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unlink" })); });
+  expect(invoke).toHaveBeenCalledWith("account_github_unlink", { githubUserId: "42" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("uses the shared tooltip, confirms a claimed account and waits for successful unlink", async () => {
   useStore.setState({ githubStar: { githubUserId: "42", githubLogin: "fixture-user", required: false,
     claimed: true, revoked: false, repoUrl: "https://github.com/example/project", rewardBytes: 1e9 } });
@@ -53,6 +75,7 @@ it("uses the shared tooltip, confirms a claimed account and waits for successful
   window.addEventListener("nextbrowser:github-account-changed", changed, { once: true });
   render(<TooltipProvider delay={0}><AccountNetworkData owner="first" onDevices={vi.fn()} /></TooltipProvider>);
   const icon = screen.getByRole("button", { name: "Unlink account" });
+  expect(icon.querySelector("svg.lucide-unlink")).toBeTruthy();
   expect(icon.getAttribute("title")).toBeNull();
   fireEvent.pointerOver(icon);
   expect((await screen.findByRole("tooltip")).textContent).toBe("Unlink account");

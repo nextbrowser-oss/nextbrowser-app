@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, MinusCircle, Plus, RefreshCw, Unlink2 } from "lucide-react";
+import { Check, ChevronDown, Plus, RefreshCw, Unlink } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
 import { GITHUB_ACCOUNT_CHANGED, githubAccountKey } from "../lib/githubStarWatcher";
@@ -26,7 +26,9 @@ function rememberHidden(owner: string, logins: string[]) {
   } catch { /* Storage is optional. */ }
 }
 
-function GitHubPicker({ owner, login, select }: { owner: string; login: string; select: (login: string) => void }) {
+function GitHubPicker({ owner, login, select, onUnlink }: {
+  owner: string; login: string; select: (login: string) => void; onUnlink?: () => void;
+}) {
   const [hidden, setHidden] = useState(() => hiddenAccounts(owner));
   function hide(name: string) {
     const next = [...hidden, name.toLowerCase()];
@@ -123,9 +125,9 @@ function GitHubPicker({ owner, login, select }: { owner: string; login: string; 
               <GithubMark size={16} /><span>@{account.login}</span>
               {!account.available ? <small>{translate("Reconnect")}</small> : selected && <Check size={15} />}
             </Button>
-            {!selected && <IconButton size="small" appearance="plain"
-              label={translate("Remove @%1 from this list", account.login)}
-              onClick={() => hide(account.login)}><MinusCircle size={15} /></IconButton>}
+            {(!selected || onUnlink) && <IconButton size="small" appearance="plain"
+              label={selected ? translate("Unlink account") : translate("Remove @%1 from this list", account.login)}
+              onClick={selected ? onUnlink : () => hide(account.login)}><Unlink size={16} /></IconButton>}
           </div>;
         })}
       </>}
@@ -138,8 +140,9 @@ function GitHubPicker({ owner, login, select }: { owner: string; login: string; 
   </>;
 }
 
-export function GitHubUnlinkButton({ owner, id, name }: { owner: string; id: string; name: string }) {
-  const [open, setOpen] = useState(false);
+export function GitHubUnlinkButton({ owner, id, name, open, setOpen }: {
+  owner: string; id: string; name: string; open: boolean; setOpen: (open: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const label = translate("Unlink account");
@@ -162,7 +165,7 @@ export function GitHubUnlinkButton({ owner, id, name }: { owner: string; id: str
     if (!busy) { setFailed(false); setOpen(next); }
   }} align="end" className="github-account-picker"
     trigger={props => <IconButton {...props} label={label} size="small" appearance="plain" disabled={busy}>
-      <Unlink2 size={15} />
+      <Unlink size={16} />
     </IconButton>}>
     <strong>{translate("Unlink %1 from Nextbrowser?", name)}</strong>
     {failed && <p role="alert">{translate("Could not unlink GitHub. Refresh and try again.")}</p>}
@@ -173,7 +176,9 @@ export function GitHubUnlinkButton({ owner, id, name }: { owner: string; id: str
   </Popover>;
 }
 
-export function GitHubConnectButton({ owner, login = "", primary = false }: { owner: string; login?: string; primary?: boolean }) {
+export function GitHubConnectButton({ owner, login = "", primary = false, onUnlink }: {
+  owner: string; login?: string; primary?: boolean; onUnlink?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   function select(next: string) {
     rememberHidden(owner, hiddenAccounts(owner).filter(name => name !== next.toLowerCase()));
@@ -186,6 +191,7 @@ export function GitHubConnectButton({ owner, login = "", primary = false }: { ow
         className="github-account-picker" trigger={props => <Button {...props} className={primary ? "primary" : undefined}>
           {login ? translate("Change") : translate("Connect")}{primary && " GitHub"}<ChevronDown size={13} />
         </Button>}>
-        <GitHubPicker key={owner} owner={owner} login={login} select={select} />
+        <GitHubPicker key={owner} owner={owner} login={login} select={select}
+          onUnlink={onUnlink && (() => { setOpen(false); onUnlink(); })} />
       </Popover>;
 }

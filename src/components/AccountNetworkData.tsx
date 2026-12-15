@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { translate } from "../shared/lib/i18n";
 import { GitHubConnectButton, GitHubUnlinkButton } from "./GitHubConnectButton";
 import { Monitor, Network, RefreshCw } from "lucide-react";
@@ -22,6 +23,7 @@ function starWatchLabel(state: StarWatchState) {
 }
 
 function RewardGitHub({ owner }: { owner: string }) {
+  const [unlinkId, setUnlinkId] = useState<string>();
   const status = useStore(s => s.githubStar);
   const result = useStore(s => s.githubStarWatch);
   const login = status?.githubLogin || (status?.githubUserId ? "#" + status.githubUserId : "");
@@ -30,8 +32,10 @@ function RewardGitHub({ owner }: { owner: string }) {
     <div className="account-network-row"><GithubMark size={16} /><div><strong>GitHub</strong>
       <small>{login ? (status?.githubLogin ? "@" + login : login) : translate("Not connected")}</small></div>
       <div className="github-account-actions">
-        {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login} />}
+        {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login}
+          onUnlink={status?.githubUserId ? () => setUnlinkId(status.githubUserId) : undefined} />}
         {status?.githubUserId && <GitHubUnlinkButton key={status.githubUserId} owner={owner}
+          open={unlinkId === status.githubUserId} setOpen={open => setUnlinkId(open ? status.githubUserId : undefined)}
           id={status.githubUserId} name={status.githubLogin ? "@" + login : login} />}
       </div>
     </div>
