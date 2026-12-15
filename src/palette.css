@@ -5,6 +5,8 @@
   --setup-muted: #c1c1c7;
   --setup-mark: #303033;
   --setup-menu: #1b1b1f;
+  --setup-menu-shadow: 0 8px 22px #0005;
+  --setup-scrim: #0009;
   --setup-line: #44444b;
   --setup-field: #101012;
   --setup-ring: #85858e;

@@ -46,7 +46,7 @@ button, input { font: inherit; }
 .setup-tools .shared-select { position: relative; }
 .setup-tools .shared-command-list, .setup-help-menu {
   color: var(--setup-text); background: var(--setup-menu); border: 1px solid var(--setup-line);
-  border-radius: 7px; padding: 4px; box-shadow: 0 8px 22px #0005;
+  border-radius: 7px; padding: 4px; box-shadow: var(--setup-menu-shadow);
 }
 .setup-tools .shared-command-list {
   position: absolute; top: 100%; bottom: auto; left: auto; right: 0; width: max-content; min-width: 154px; max-height: min(320px, 75vh);
@@ -110,7 +110,7 @@ button, input { font: inherit; }
 .setup-footer .shared-button:not(.primary), .setup-path .shared-button { background: var(--setup-hover); color: var(--setup-text); }
 .setup-footer .shared-button:hover:not(:disabled), .setup-path .shared-button:hover:not(:disabled) { opacity: .84; }
 .setup-path .shared-button { padding: 6px 14px; font-size: 13px; }
-.shared-dialog-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #0009; }
+.shared-dialog-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: var(--setup-scrim); }
 .setup-confirm { width: min(420px, 90vw); border: 1px solid var(--setup-line); border-radius: 14px; background: var(--setup-menu); }
 .setup-confirm .shared-dialog-header { padding: 20px 24px 0; }
 .setup-confirm h2 { font-size: 22px; }
