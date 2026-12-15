@@ -9,6 +9,7 @@ import { discordUrl, repoUrl } from "../constants";
 import { trackEvent } from "../lib/analytics";
 import {
   isProxyTrafficExhausted,
+  isProxyTrafficGateMessage,
   isProxyTrafficHistoryRangeValid,
   isTrustedNodeMavenURL,
   mergeProxyTrafficHistories,
@@ -28,6 +29,7 @@ import {
 } from "../types";
 import { Icon, Spinner } from "./Icon";
 import { TrafficChart } from "./TrafficChart";
+import { GitHubConnectButton } from "./GitHubConnectButton";
 import { GitHubStarCard } from "./GitHubStarReward";
 import { shouldAskForGitHubStar } from "../lib/githubStarReward";
 
@@ -281,7 +283,7 @@ export function UsageView() {
       <div className="claw-card control-card proxy-card proxy-usage-card">
         {s.proxy ? (
           <>
-            {s.proxyWarning && (
+            {s.proxyWarning && !isProxyTrafficGateMessage(s.proxyWarning) && (
               <div className="warning-banner">
                 <Icon name="exclamationmark.triangle.fill" size={14} />
                 {s.proxyWarning}
@@ -297,12 +299,11 @@ export function UsageView() {
                 {proxyExhausted && <p className="muted small">{translate("Free traffic is paused ·")} {humanBytes(s.proxy.remaining_bytes ?? 0)} {translate("remaining")}</p>}
                 <p className="muted small">{translate("Connect GitHub and star nextbrowser-oss/nextbrowser-app. Your 1 GB unlocks once the star is checked. If you remove the star later, the bonus pauses again.")}</p>
                 <div className="proxy-traffic-gate-actions">
-                  <button
-                    className="btn-bordered-prominent"
-                    type="button"
-                    onClick={openTrafficGateGitHub}
-                  >
-                    <Icon name="star.fill" size={13} />{translate("Open GitHub")}</button>
+                  {!githubStar?.githubUserId && s.accountOwnerId
+                    ? <GitHubConnectButton key={s.accountOwnerId} owner={s.accountOwnerId} primary />
+                    : <button className="btn-bordered-prominent" type="button" onClick={openTrafficGateGitHub}>
+                        <Icon name="star.fill" size={13} />{translate("Open GitHub")}
+                      </button>}
                   <button className="link small" type="button" onClick={openTrafficGateDiscord}>{translate("Questions? Ask in Discord")}</button>
                 </div>
               </div>

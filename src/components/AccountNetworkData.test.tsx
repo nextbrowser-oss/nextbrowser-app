@@ -65,7 +65,7 @@ it("supports a new account without gh and refreshes the server link after author
   expect(writeText).toHaveBeenLastCalledWith("TEST-CODE");
   expect(invoke).not.toHaveBeenCalledWith("open_external", expect.anything());
   fireEvent.click(screen.getByRole("button", { name: "Copy code and continue" }));
-  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://app.nextbrowser.com/github-star" }));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://admin.nextbrowser.com/github-star" }));
   expect(writeText).toHaveBeenCalledWith("TEST-CODE");
   act(() => code({ login: "fixture-user" }));
   fireEvent.click(await screen.findByRole("button", { name: "Connect @fixture-user" }));

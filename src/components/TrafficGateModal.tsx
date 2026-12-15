@@ -7,6 +7,7 @@ import { shouldDismissModalWithEscape } from "../lib/modalKeyboard";
 import { trafficGateState } from "../lib/trafficGate";
 import { shouldAskForGitHubStar } from "../lib/githubStarReward";
 import { humanBytes } from "../types";
+import { GitHubConnectButton } from "./GitHubConnectButton";
 import { Icon } from "./Icon";
 
 /**
@@ -22,6 +23,8 @@ export function TrafficGateModal() {
   const open = useStore((s) => s.trafficGatePromptOpen);
   const setOpen = useStore((s) => s.setTrafficGatePromptOpen);
   // A GitHub sign-up lifts its limit with a star; that prompt replaces this one.
+  const owner = useStore(s => s.accountOwnerId);
+  const linked = useStore(s => Boolean(s.githubStar?.githubUserId));
   const starAsked = useStore((s) => shouldAskForGitHubStar(s.githubStar));
 
   useEffect(() => {
@@ -75,8 +78,10 @@ export function TrafficGateModal() {
           <button className="link small" type="button" onClick={askInDiscord}>{translate("Questions? Ask in Discord")}</button>
           <span className="spacer" />
           <button className="btn-bordered" type="button" autoFocus onClick={() => setOpen(false)}>{translate("Later")}</button>
-          <button className="primary" type="button" onClick={openGitHub}>
-            <Icon name="star.fill" size={13} />{translate("Open GitHub")}</button>
+          {!linked && owner ? <GitHubConnectButton key={owner} owner={owner} primary />
+            : <button className="primary" type="button" onClick={openGitHub}>
+                <Icon name="star.fill" size={13} />{translate("Open GitHub")}
+              </button>}
         </div>
       </section>
     </div>

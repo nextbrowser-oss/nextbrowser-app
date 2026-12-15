@@ -5,6 +5,7 @@ import { UsageView } from "./UsageView";
 
 const state = vi.hoisted(() => ({
   authed: true,
+  accountOwnerId: "fixture",
   isRefreshing: false,
   proxyWarning: undefined,
   refreshProxyData: vi.fn(),
@@ -18,6 +19,13 @@ vi.mock("../lib/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("./TrafficChart", () => ({ TrafficChart: () => null }));
 
 describe("NodeMaven purchase handoff", () => {
+  it("offers a verified GitHub link directly when a new user runs out of traffic", () => {
+    state.proxy = { provider: "nodemaven", limited: true, used_bytes: 1048576,
+      limit_bytes: 1048576, remaining_bytes: 0, state: "exhausted" } as ProxyTraffic;
+    const html = renderToStaticMarkup(<UsageView />);
+    expect(html).toContain("Connect GitHub");
+    expect(html).not.toContain("Open GitHub");
+  });
   it("offers the invitation after the full 1 GB trial is exhausted", () => {
     state.proxy = {
       provider: "nodemaven", limited: true, used_bytes: 1_000_000_000,
