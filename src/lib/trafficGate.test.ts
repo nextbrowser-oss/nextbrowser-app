@@ -81,8 +81,26 @@ describe("traffic gate state", () => {
 });
 
 describe("displayed allowance", () => {
-  it("shows a gated account the full free allowance", () => {
-    const gated = proxy({
+  it("shows a new account its real starting limit, not the 1 GiB reward", () => {
+    const fresh = proxy({ used_bytes: 0, limit_bytes: mebibyte, remaining_bytes: mebibyte });
+
+    expect(trafficGateState(fresh)).toBe("gated");
+    expect(trafficAllowanceBytes(fresh)).toBe(mebibyte);
+    expect(trafficAllowanceRemainingBytes(fresh)).toBe(mebibyte);
+    expect(trafficAllowanceFraction(fresh)).toBe(0);
+
+    const halfway = proxy({ used_bytes: mebibyte / 2, limit_bytes: mebibyte, remaining_bytes: mebibyte / 2 });
+    expect(trafficAllowanceFraction(halfway)).toBe(0.5);
+  });
+
+  it("shows the reward once the star raised the limit", () => {
+    const starred = proxy({ used_bytes: mebibyte, limit_bytes: freeTrafficAllowanceBytes, remaining_bytes: freeTrafficAllowanceBytes - mebibyte });
+    expect(trafficGateState(starred)).toBe("open");
+    expect(trafficAllowanceBytes(starred)).toBe(freeTrafficAllowanceBytes);
+  });
+
+  it("shows a paused account full at its own limit", () => {
+    const paused = proxy({
       used_bytes: 37 * mebibyte,
       limit_bytes: 37 * mebibyte,
       remaining_bytes: 0,
@@ -90,26 +108,23 @@ describe("displayed allowance", () => {
       state: "exhausted",
     });
 
-    expect(trafficAllowanceBytes(gated)).toBe(freeTrafficAllowanceBytes);
-    expect(Math.round(trafficAllowanceFraction(gated) * 100)).toBe(4);
-    expect(trafficGateStateLabel(gated)).toBe("paused");
+    expect(trafficAllowanceBytes(paused)).toBe(37 * mebibyte);
+    expect(trafficAllowanceRemainingBytes(paused)).toBe(0);
+    expect(trafficAllowanceFraction(paused)).toBe(1);
+    expect(trafficGateStateLabel(paused)).toBe("paused");
   });
 
-  it("leaves nothing remaining while the gate is closed", () => {
-    const paused = proxy({
-      used_bytes: 134 * mebibyte,
-      limit_bytes: 134 * mebibyte,
-      remaining_bytes: 0,
-      state: "exhausted",
-    });
-    expect(trafficAllowanceRemainingBytes(paused)).toBe(0);
-
+  it("counts what is left of the account's own limit inside the gate", () => {
     const inside = proxy({
       used_bytes: 60 * mebibyte,
       limit_bytes: 141 * mebibyte,
       remaining_bytes: 81 * mebibyte,
     });
-    expect(trafficAllowanceRemainingBytes(inside)).toBe(freeTrafficAllowanceBytes - 60 * mebibyte);
+    expect(trafficAllowanceBytes(inside)).toBe(141 * mebibyte);
+    expect(trafficAllowanceRemainingBytes(inside)).toBe(81 * mebibyte);
+
+    const noRemaining = proxy({ used_bytes: 60 * mebibyte, limit_bytes: 141 * mebibyte });
+    expect(trafficAllowanceRemainingBytes(noRemaining)).toBe(81 * mebibyte);
   });
 
   it("keeps the provider allocation for accounts outside the gate", () => {
