@@ -5,7 +5,7 @@ import { Menu, MenuItem, MenuTrigger, Popover, Pressable } from "react-aria-comp
 import { invoke } from "../electronBridge";
 import { useStore } from "../store";
 import { Button, glassSurfaceClassName, IconButton } from "../shared/ui";
-import { categoryLabel, PersonalImport, type PersonalProfile as Profile } from "./PersonalImport";
+import { PersonalImport, type PersonalProfile as Profile } from "./PersonalImport";
 
 export function PersonalProfiles({ owner }: { owner: string }) {
   const workspaceId = useStore(s => s.activeWorkspaceId);
@@ -60,8 +60,7 @@ export function PersonalProfiles({ owner }: { owner: string }) {
     {form && workspaceId && <PersonalImport workspaceId={workspaceId} owner={owner} initialSource={initialSource} disabled={busy}
       onBusy={setScanning} onRestore={() => void run("restore")} onSaved={profile => {
         setProfiles(list => [...list.filter(p => p.id !== profile.id),profile]);
-        setExpanded(profile.id); setError("");
-        setNotice("Imported: " + profile.imported.map(kind => categoryLabel(kind,profile.source?.browser)).join(", ") + ".");
+        setExpanded(profile.id); setError(""); setNotice("");
       }}/>}
     {profiles.map(p => <div key={p.id}>
       <div className="personal-profile-row">

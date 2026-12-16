@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Download, Flame, FolderOpen, Globe, Image, PanelsTopLeft, RefreshCw, TrendingUp } from "lucide-react";
+import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Download, FileUp, Flame, FolderOpen, Globe, Image, PanelsTopLeft, RefreshCw, TrendingUp } from "lucide-react";
 import { invoke } from "../electronBridge";
 import { Button } from "../shared/ui";
 
@@ -11,6 +11,7 @@ export interface PersonalProfile {
   source?: {id: string; browser?: string};
   backup?: {archivePath: string; keyPath: string};
   pendingBackup?: boolean;
+  counts?: Partial<Record<Category,number>>;
 }
 interface Source {
   id: string; browser: string; name: string;
@@ -23,7 +24,8 @@ interface Props {
 }
 const kinds = Object.keys(categories) as Category[];
 const categoryIcons = { bookmarks:Bookmark, history:Clock3, tabs:PanelsTopLeft, favicons:Image, topSites:TrendingUp };
-export const categoryLabel = (kind:Category,browser?:string) => browser === "Firefox" && kind === "history" ? "Browsing history" : categories[kind];
+const limited = (browser?: string) => browser === "Firefox" || browser === "Safari";
+export const categoryLabel = (kind:Category,browser?:string) => limited(browser) && kind === "history" ? "Browsing history" : categories[kind];
 const label = (s: Source) => s.browser + " · " + s.name;
 const readyCount = (s: Source) => Object.values(s.items).filter(item => item && !item.busy && !item.unreadable && !item.imported).length;
 
@@ -35,7 +37,9 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
   const [pending,setPending] = useState(true);
   const [error,setError] = useState("");
   const [unavailable,setUnavailable] = useState<string[]>([]);
-  const [unsupported,setUnsupported] = useState<string[]>([]);
+  const [needsAccess,setNeedsAccess] = useState<string[]>([]);
+  const [importing,setImporting] = useState(false);
+  const [done,setDone] = useState<PersonalProfile | null>(null);
   const generation = useRef(0);
   const statusId = useId();
   const scope = {workspaceId,owner:"account/"+owner};
@@ -49,10 +53,10 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
     const ticket = ++generation.current;
     setPending(true); setError("");
     try {
-      const result = await invoke<{sources:Source[];unavailable:string[];unsupported:string[]}>("personal_profiles_scan",scope);
+      const result = await invoke<{sources:Source[];unavailable:string[];needsAccess:string[]}>("personal_profiles_scan",scope);
       if (ticket !== generation.current) return;
       const ranked = [...result.sources].sort((a,b) => readyCount(b) - readyCount(a));
-      setSources(ranked); setUnavailable(result.unavailable); setUnsupported(result.unsupported);
+      setSources(ranked); setUnavailable(result.unavailable); setNeedsAccess(result.needsAccess);
       choose(ranked.find(s => s.id === preferred) ?? ranked[0]);
     } catch (e) { if (ticket === generation.current) setError((e as Error).message); }
     finally { if (ticket === generation.current) setPending(false); }
@@ -63,7 +67,7 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
   }, [workspaceId,owner,initialSource]); // A new account starts a separate scan.
   async function pickFolder() {
     const ticket = ++generation.current;
-    setPending(true); setError("");
+    setPending(true); setError(""); setDone(null);
     try {
       const picked = await invoke<Source | null>("personal_profiles_choose_source",scope);
       if (ticket !== generation.current || !picked) return;
@@ -71,27 +75,38 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
     } catch (e) { if (ticket === generation.current) setError((e as Error).message); }
     finally { if (ticket === generation.current) setPending(false); }
   }
+  async function importFile() {
+    const ticket = ++generation.current;
+    setPending(true); setError(""); setDone(null);
+    try {
+      const profile = await invoke<PersonalProfile | null>("personal_profiles_import_bookmarks_file",scope);
+      if (ticket === generation.current && profile) { onSaved(profile); setDone(profile); }
+    } catch (e) { if (ticket === generation.current) setError((e as Error).message); }
+    finally { if (ticket === generation.current) setPending(false); }
+  }
   async function save() {
     if (locked || !source || !selected.length) return;
     const ticket = ++generation.current;
-    setPending(true); setError("");
+    setPending(true); setError(""); setDone(null); setImporting(true);
     try {
       const profile = await invoke<PersonalProfile>("personal_profiles_import_source",{...scope,sourceId:source.id,selected,name});
       if (ticket !== generation.current) return;
-      onSaved(profile);
+      onSaved(profile); setDone(profile); setImporting(false);
       await scan(source.id);
     } catch (e) { if (ticket === generation.current) setError((e as Error).message); }
-    finally { if (ticket === generation.current) setPending(false); }
+    finally { setImporting(false); if (ticket === generation.current) setPending(false); }
   }
 
   return <form className="personal-import" aria-label={translate("Import browser data")} aria-busy={pending} onSubmit={e => { e.preventDefault(); void save(); }}>
     <div className="personal-profile-actions">
       <Button disabled={locked} onClick={() => void scan(active)}><RefreshCw/>{translate("Scan again")}</Button>
       <Button disabled={locked} onClick={() => void pickFolder()}><FolderOpen/>{translate("Choose another folder…")}</Button>
+      <Button disabled={locked} onClick={() => void importFile()}><FileUp/>{translate("Import bookmarks file…")}</Button>
       <Button disabled={locked} onClick={onRestore}><ArchiveRestore/>{translate("Restore from archive…")}</Button>
     </div>
     {unavailable.length > 0 && <p>{translate("Could not scan")} {unavailable.join(", ")}.</p>}
-    {unsupported.length > 0 && <p>{translate("Automatic import is unavailable for")} {unsupported.join(", ")}.</p>}
+    {needsAccess.length > 0 && <p>{translate("Allow Full Disk Access for NextBrowser to import from %1, then reopen NextBrowser.",needsAccess.join(", "))}{" "}
+      <Button disabled={locked} onClick={() => void invoke("personal_profiles_open_privacy",scope)}>{translate("Open System Settings")}</Button></p>}
     {source ? <div className="personal-source-layout">
       <div className="personal-source-column">
         <h4>{translate("Browser profiles")} <span>{sources.length}</span></h4>
@@ -112,7 +127,7 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
       <div className="personal-source-detail">
         <fieldset className="personal-source-items">
           <legend>{translate("Data to import")}</legend>
-          {kinds.filter(kind => source.browser !== "Firefox" || ["bookmarks","history","tabs"].includes(kind)).map(kind => {
+          {kinds.filter(kind => !limited(source.browser) || ["bookmarks","history"].includes(kind) || (source.browser === "Firefox" && kind === "tabs")).map(kind => {
             const item = source.items[kind];
             const title = categoryLabel(kind,source.browser);
             const status = !item ? "No data found" : item.imported ? "Imported" : item.unreadable ? "Unreadable" : item.busy ? "Close browser and rescan" : item.updated ? "Changed since import" : "Available";
@@ -131,10 +146,12 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
         </label>
         <div className="personal-import-footer">
           <p>{translate("Saved on this device with an encrypted backup. Websites will ask you to sign in again.")}</p>
-          <Button type="submit" className="primary" disabled={locked || !name.trim() || !selected.length}><Download/>{translate("Import selected data")}</Button>
+          <Button type="submit" className="primary" disabled={locked || !name.trim() || !selected.length}><Download/>{importing ? translate("Importing…") : translate("Import selected data")}</Button>
         </div>
       </div>
     </div> : <p>{pending ? translate("Scanning local browser profiles…") : translate("No browser profiles found. Choose a Firefox or Chromium profile folder to scan.")}</p>}
+    <p role="status">{done && <><Check size={14} aria-hidden="true"/>{translate("Imported into %1:",done.name)}{" "}
+      {done.imported.map(k => categoryLabel(k,done.source?.browser) + " — " + (done.counts?.[k]?.toLocaleString() ?? "✓")).join(" · ")}</>}</p>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
