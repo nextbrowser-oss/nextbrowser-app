@@ -40,6 +40,22 @@ afterEach(() => {
 });
 
 describe("Learning mode", () => {
+  it("keeps a zoomed level card within the path after scrolling", () => {
+    const { container } = render(<div className="guide-page"><LearningView onReadArticle={vi.fn()} /></div>);
+    const page = container.querySelector<HTMLElement>(".guide-page")!;
+    const frame = container.querySelector<HTMLElement>(".learn-level-frame")!;
+    frame.style.position = "absolute";
+    Object.defineProperty(frame, "currentCSSZoom", { value: 1.5 });
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 1200, 700));
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -180, 800, 900));
+
+    fireEvent.scroll(page);
+    act(() => vi.advanceTimersByTime(32));
+
+    // The sticky top is 40 + 12 * 1.5. The path ends at 720.
+    expect(frame.style.getPropertyValue("--level-card-height")).toBe("441px");
+  });
+
   it("shows the path with only the first level open", () => {
     render(<LearningView onReadArticle={vi.fn()} />);
     const nodes = screen.getAllByRole("button", { name: /^Level \d/ });
