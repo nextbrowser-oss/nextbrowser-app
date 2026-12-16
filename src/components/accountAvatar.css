@@ -14,9 +14,9 @@
   color: var(--white);
 }
 .account-avatar--large { width: 64px; font-size: 23px; }
-.account-avatar--large svg { width: 26px; height: 26px; }
+.account-avatar--large svg { width: 36px; height: 36px; }
 .account-avatar img { width:100%; height:100%; border-radius:50%; object-fit:cover; }
-.account-identity .account-avatar--large { width: 80px; font-size: 28px; }
+.account-identity .account-avatar--large { width: clamp(72px, 12cqi, 96px); font-size: 32px; }
 .account-portrait { position: relative; display: grid; width: max-content; }
 .account-portrait .account-avatar-edit {
   position: absolute; right: 1px; bottom: 1px; width: 22px; height: 22px;
@@ -42,7 +42,8 @@
   align-items: stretch; gap: clamp(16px, 2vw, 28px);
 }
 .account-profile-summary, .account-network-data { min-width: 0; }
-.account-profile-summary.claw-card { padding: 14px; }
+.account-profile-summary.claw-card { padding: clamp(16px, 2cqi, 24px); }
+.account-profile-summary .account-field > small { font-size: 14px; }
 .account-profile-summary:has(.account-activity-grid) { grid-template-rows: auto auto 1fr; }
 .account-profile-summary:only-child { grid-column: 1 / -1; }
 .account-network-data.claw-card { display: grid; grid-template-rows: max-content max-content; gap: 7px; padding: 14px; container: network-data / inline-size; }

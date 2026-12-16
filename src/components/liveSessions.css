@@ -74,10 +74,11 @@
 }
 .account-profile-page > * { width: 100%; max-width: 1200px; margin-inline: auto; box-sizing: border-box; }
 .account-profile-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; }
-.account-profile-summary h1 { margin: 0; font-size: 19px; line-height: 1.2; }
-.account-identity { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 360px); justify-content: start; align-items: start; gap: clamp(12px, 2vw, 24px); overflow-wrap: anywhere; }
-.account-identity h2 { margin: 0; font-size: 17px; line-height: 1.3; }
-.account-identity p { margin: 1px 0 0; font-size: 12px; }
+.account-profile-summary h1 { margin: 0; font-size: 24px; line-height: 1.2; }
+.account-identity { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 540px); justify-content: start; align-items: center; gap: clamp(12px, 2vw, 24px); overflow-wrap: anywhere; }
+.account-identity h2 { margin: 0; font-size: 20px; line-height: 1.3; }
+.account-identity p { margin: 0; font-size: 15px; line-height: 1.5; }
+.account-profile-page .account-profile-summary > .shared-button { min-height: 34px; padding: 6px 13px; font-size: 14px; }
 .account-profile-page .shared-button { min-height: 28px; padding: 4px 9px; font-size: 12px; }
 .account-activity-grid { grid-column: 1 / -1; align-self: stretch; display: grid; grid-auto-rows: 1fr; gap: 12px; min-width: 0; }
 .account-activity-card { display: grid; grid-template-rows: auto 1fr; gap: 8px; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
