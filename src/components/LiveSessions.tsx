@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { cancelNextctlRun, nextctlRun, type Envelope } from "../nextctl";
 import { liveRuntimeLabel, type LiveSessionOption } from "../lib/liveSessions";
 import { multiloginSessionName } from "../lib/liveStreamTarget";
-import { Glyph, IconButton, Popover } from "../shared/ui";
+import { Glyph, IconButton, Popover, Select } from "../shared/ui";
 import { RailPopover } from "./RailPopover";
 import { useStore } from "../store";
 import { openProfileActions } from "../lib/profileNavigation";
@@ -48,22 +48,23 @@ function ProfileListTools({ query, onChange, onCreate, compact = false }: {
   query: string; onChange: (query: string) => void; onCreate: () => void; compact?: boolean;
 }) {
   const direction = useStore(s => s.profileNameSort);
-  const toggleSort = useStore(s => s.toggleProfileNameSort);
-  const nextOrder = direction === "asc" ? "Z to A" : "A to Z";
-  const sortLabel = direction ? `Sort · ${direction === "asc" ? "A to Z" : "Z to A"}` : "Sort";
+  const setSort = useStore(s => s.setProfileNameSort);
+  const options = [
+    { value: "default", label: translate("Default") },
+    { value: "asc", label: translate("Sort by name %1", "A → Z") },
+    { value: "desc", label: translate("Sort by name %1", "Z → A") },
+  ];
   return <div className="profile-list-tools">
     <div className="live-session-tools">
       <SessionSearch query={query} onChange={onChange} />
+      <Select label={translate("Sort")} options={options} value={direction ?? "default"}
+        triggerContent={<><span>{direction ? (direction === "asc" ? "A → Z" : "Z → A") : translate("Sort")}</span><Glyph name="chevron-down" size={14} /></>}
+        onChange={value => setSort(value === "asc" || value === "desc" ? value : undefined)} />
       <IconButton data-learn="create-profile" label={translate("Create browser profile")} text={compact ? undefined : translate("Create profile")}
         appearance={compact ? "plain" : "glass"} size="small" onClick={onCreate}>
         <Icon name="plus" size={compact ? 15 : 14} />
       </IconButton>
     </div>
-    <IconButton className="profile-name-sort" data-direction={direction} label={sortLabel}
-      text={translate("Sort")} hint={translate("Sort by name %1", nextOrder)}
-      size="small" appearance="plain" onClick={toggleSort}>
-      <Glyph name="arrow-down" size={12} />
-    </IconButton>
   </div>;
 }
 
