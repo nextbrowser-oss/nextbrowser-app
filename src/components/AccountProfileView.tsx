@@ -32,6 +32,6 @@ export function AccountProfileView({ onDevices }: { onDevices: () => void }) {
     {authed && ownerId && <AccountNetworkData key={ownerId} owner={ownerId} onDevices={onDevices} />}
     </div>
     {compatibilityError && <p role="status">{compatibilityError}</p>}
-    {authed && <UsageView key={ownerId} />}
+    {authed && <UsageView key={ownerId} inAccount />}
   </section>;
 }

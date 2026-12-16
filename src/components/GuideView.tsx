@@ -1,35 +1,50 @@
 import { translate } from "../shared/lib/i18n";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { agentById } from "../agents";
-import { brandName } from "../constants";
 import { trackEvent } from "../lib/analytics";
 import {
   GUIDE_FEATURE_GROUPS,
   type GuideAction,
   type GuideFeature,
 } from "../lib/guideFeatures";
+import {
+  filterGuideGroups,
+  guideFeaturesInUse,
+  pickGuideSuggestions,
+  readGuideExplored,
+  rememberGuideExplored,
+} from "../lib/guideSuggestions";
 import { guideBrowserSession, guideFirstTaskSent, guideSessionEverStarted, guideSessionSetupEvent, guideWorkspaceProfileNames, rememberGuideSessionStarted } from "../lib/guideQuickStart";
 import { sequentialProgress } from "../lib/sequentialProgress";
 import { useStore } from "../store";
 import { clawbrowserTargetKey } from "../lib/liveProfileSwitch";
-import { BrandLogo } from "./BrandLogo";
 import {
   GuideActionModal,
   type GuideActionConfirmation,
 } from "./GuideActionModal";
 import { GuideUsageSection } from "./GuideUsageDemos";
+
+// Examples section is hidden for now; set to true to show it again.
+const SHOW_GUIDE_EXAMPLES = false;
+import { ArticleList, ArticleReader, LearningView, articleById, useLearning } from "../features/learning";
 import { Icon } from "./Icon";
 
 export function GuideFeatureCard({
   feature,
+  tint,
   actionLabel,
+  isNew = false,
   onActivate,
 }: {
   feature: GuideFeature;
+  /** The group's color; the feature's own when shown outside a group. */
+  tint?: string;
   actionLabel?: string;
+  isNew?: boolean;
   onActivate: () => void;
 }) {
   const label = actionLabel ?? feature.actionLabel;
+  const color = tint ?? feature.tint;
 
   return (
     <button
@@ -39,20 +54,17 @@ export function GuideFeatureCard({
       aria-label={`${label}: ${feature.title}`}
       onClick={onActivate}
     >
-      <span className="feature-card-accent" style={{ background: feature.tint }} />
-      <span className="feature-card-main">
-        <span className="feature-icon" style={{ background: `color-mix(in srgb, ${feature.tint} 15%, transparent)`, color: feature.tint }}>
-          <Icon name={feature.icon} size={22} strokeWidth={2.25} />
-        </span>
-        <span className="feature-card-copy">
+      <span className="feature-icon" style={{ background: `color-mix(in srgb, ${color} 15%, transparent)`, color }}>
+        <Icon name={feature.icon} size={19} strokeWidth={2} />
+      </span>
+      <span className="feature-card-copy">
+        <span className="feature-title-line">
           <strong className="feature-title">{feature.title}</strong>
-          <span className="muted small feature-caption">{feature.caption}</span>
+          {isNew && <span className="feature-new-badge">{translate("New to you")}</span>}
         </span>
+        <span className="muted small feature-caption">{feature.caption}</span>
       </span>
-      <span className="feature-action" style={{ "--tint": feature.tint } as CSSProperties}>
-        {label}
-        <Icon name="chevron.right" size={13} />
-      </span>
+      <Icon name="chevron.right" size={15} className="feature-card-chevron" />
     </button>
   );
 }
@@ -87,6 +99,28 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
   );
   const sessionRunning = session.state === "running";
   const accountOwnerId = useStore((s) => s.accountOwnerId);
+  const scheduledRunCount = useStore((s) => s.scheduledRuns.length);
+  const personalProxyCount = useStore((s) => s.personalProxies.length);
+  const projectCount = useStore((s) => s.conversations.filter((conversation) => conversation.workspaceId === s.activeWorkspaceId).length);
+  const [explored, setExplored] = useState(() => readGuideExplored(localStorage, accountOwnerId));
+  useEffect(() => setExplored(readGuideExplored(localStorage, accountOwnerId)), [accountOwnerId]);
+  const mode = useLearning((s) => s.mode);
+  const setMode = useLearning((s) => s.setMode);
+  const articleId = useLearning((s) => s.articleId);
+  const openArticle = useLearning((s) => s.openArticle);
+  const selectLevel = useLearning((s) => s.selectLevel);
+  const article = articleById(articleId);
+  const readArticle = (id: string) => {
+    openArticle(id);
+    setMode("docs");
+  };
+  const practiseLevel = (levelId: string) => {
+    openArticle(undefined);
+    selectLevel(levelId);
+    setMode("learn");
+  };
+  const [query, setQuery] = useState("");
+  const [groupFilter, setGroupFilter] = useState("all");
   useEffect(() => {
     if (sessionRunning) rememberGuideSessionStarted(accountOwnerId);
   }, [sessionRunning, accountOwnerId]);
@@ -94,6 +128,21 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
   const sessionStarting = session.state === "starting";
   const sessionProfileLabel = session.profile === "__default" ? "default profile" : session.profile ?? undefined;
   const firstTaskSent = useStore((s) => guideFirstTaskSent(s.conversations, s.agentId, s.activeWorkspaceId));
+  const inUse = guideFeaturesInUse({
+    scheduledRuns: scheduledRunCount,
+    personalProxies: personalProxyCount,
+    workspaces: workspaces.length,
+    projects: projectCount,
+    profiles: profileCount,
+    agentReady,
+    sessionStarted: sessionEverStarted,
+    firstTaskSent,
+  });
+  const suggestions = pickGuideSuggestions(explored, inUse);
+  const isNewFeature = (feature: GuideFeature) => !explored.has(feature.id) && !inUse.has(feature.id);
+  const allFeatures = GUIDE_FEATURE_GROUPS.flatMap((group) => group.features);
+  const exploredCount = allFeatures.filter((feature) => !isNewFeature(feature)).length;
+  const visibleGroups = filterGuideGroups(GUIDE_FEATURE_GROUPS, groupFilter, query);
   const [pendingAction, setPendingAction] = useState<{
     action: GuideAction;
     source: string;
@@ -154,6 +203,22 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
       );
       return;
     }
+    if (action === "personal_proxies") {
+      if (!authed) {
+        setDashboardKeyPromptOpen(true);
+        return;
+      }
+      dispatchGuideEvent("nextbrowser:open-personal-proxies");
+      return;
+    }
+    if (action === "projects") {
+      dispatchGuideEvent("nextbrowser:open-projects");
+      return;
+    }
+    if (action === "workspaces") {
+      dispatchGuideEvent("nextbrowser:create-workspace");
+      return;
+    }
     if (action === "chat") setTerminalChat(false);
     setTab(action);
   };
@@ -179,7 +244,7 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
       label: agentReady ? translate("%1 connected", agentName) : translate("Connect agent"),
       detail: progress.states[1] === "locked"
         ? translate("Complete step %1 first", progress.currentIndex + 1)
-        : agentReady ? translate("Ready") : translate("Claude Code or Codex"),
+        : agentReady ? translate("Ready") : translate("Built-in agent or your own CLI"),
       action: "agent",
       actionLabel: translate("Open agent settings"),
       icon: "cpu.fill",
@@ -228,12 +293,18 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
     },
   ];
 
+  // Only starting a profile changes anything. Every other Guide action just
+  // opens a view or a dialog of its own, so it goes there without a question.
   const requestAction = (
     action: GuideAction,
     source: string,
     confirmation: GuideActionConfirmation,
   ) => {
-    setPendingAction({ action, source, confirmation });
+    if (action === "start_session" && !sessionRunning && session.profile) {
+      setPendingAction({ action, source, confirmation });
+      return;
+    }
+    runAction(action, source);
   };
 
   const confirmAction = () => {
@@ -244,30 +315,53 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
   };
 
   const featureActionLabel = (feature: GuideFeature) => {
-    if (feature.action === "account") return authed ? "View usage" : "Connect account";
+    if (feature.action === "account") return authed ? translate("View usage") : translate("Connect account");
     if (feature.id === "profiles") {
-      if (!authed) return "Connect account";
-      return profileCount === 0 ? "Create profile" : "Show profiles";
+      if (!authed) return translate("Connect account");
+      return profileCount === 0 ? translate("Create profile") : translate("Show profiles");
     }
-    if (feature.id === "identity" && profileCount === 0) return "Create profile";
+    if (feature.id === "identity" && profileCount === 0) return translate("Create profile");
+    if (feature.action === "personal_proxies" && !authed) return translate("Connect account");
     return feature.actionLabel;
+  };
+
+  const activateFeature = (feature: GuideFeature) => {
+    setExplored(rememberGuideExplored(localStorage, accountOwnerId, feature.id));
+    const actionLabel = featureActionLabel(feature);
+    requestAction(feature.action, `feature_${feature.id}`, {
+      title: `${actionLabel}?`,
+      confirmLabel: actionLabel,
+      icon: feature.icon,
+      tint: feature.tint,
+    });
   };
 
   return (
     <div className="page guide-page">
-      <div className="guide-header">
-        <BrandLogo size={52} />
-        <div>
-          <h2>{brandName}</h2>
-          <p className="muted">{translate("Connect what you need, then start a task.")}</p>
+      <div className="guide-toolbar">
+        <div className="guide-mode-switch" role="tablist" aria-label={translate("Guide mode")}>
+          {([
+            ["learn", "star.fill", translate("Learning")],
+            ["docs", "book.fill", translate("Documentation")],
+          ] as const).map(([id, icon, label]) => (
+            <button key={id} type="button" role="tab" id={`guide-mode-${id}`} aria-selected={mode === id}
+              aria-controls="guide-mode-panel" className={mode === id ? "is-active" : undefined}
+              onClick={() => { setMode(id); if (id === "learn") openArticle(undefined); }}>
+              <Icon name={icon} size={14} />{label}
+            </button>
+          ))}
         </div>
-        <span className="spacer" />
-        <button
-          className="btn-bordered"
-          onClick={showTour}
-        >
-          <Icon name="play.circle" size={14} />{translate("Replay tour")}</button>
+        <button type="button" className="btn-bordered" onClick={showTour}>
+          <Icon name="play.circle" size={14} />{translate("Replay tour")}
+        </button>
       </div>
+
+      <div id="guide-mode-panel" role="tabpanel" aria-labelledby={`guide-mode-${mode}`}>
+      {mode === "learn" ? (
+        <LearningView onReadArticle={readArticle} />
+      ) : article ? (
+        <ArticleReader article={article} onBack={() => openArticle(undefined)} onOpen={openArticle} onPractice={practiseLevel} />
+      ) : (<>
 
       <section className="guide-start-section" aria-labelledby="guide-start-title">
         <div className="guide-section-heading">
@@ -315,42 +409,118 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
         </div>
       </section>
 
-      <GuideUsageSection />
+      {SHOW_GUIDE_EXAMPLES && <GuideUsageSection />}
+
+      <ArticleList onOpen={openArticle} />
 
       <section className="guide-features" aria-labelledby="guide-features-title">
-        <div className="guide-section-heading guide-features-heading">
-          <h3 id="guide-features-title">{translate("Explore")}</h3>
+        <div className="guide-explore-head">
+          <div>
+            <h3 id="guide-features-title">{translate("Explore")}</h3>
+            <p className="muted small">{translate("Everything you can do here. Pick a tool to open it.")}</p>
+          </div>
+          <div className="guide-explore-progress">
+            <span className="guide-explore-progress-label">
+              <span className="muted">{translate("Explored")}</span>
+              <strong>{translate("%1 of %2", exploredCount, allFeatures.length)}</strong>
+            </span>
+            <span
+              className="guide-explore-progress-track"
+              role="progressbar"
+              aria-label={translate("Explored")}
+              aria-valuemin={0}
+              aria-valuemax={allFeatures.length}
+              aria-valuenow={exploredCount}
+            >
+              <span style={{ width: `${(exploredCount / allFeatures.length) * 100}%` }} />
+            </span>
+          </div>
         </div>
-        {GUIDE_FEATURE_GROUPS.map((group) => (
+
+        <div className="guide-explore-tools">
+          <label className="guide-search">
+            <Icon name="magnifyingglass" size={15} />
+            <input
+              type="search"
+              value={query}
+              aria-label={translate("Search features")}
+              placeholder={translate("Search, e.g. proxy, schedule, CLI")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <div className="guide-filters" role="group" aria-label={translate("Filter by section")}>
+            {[{ id: "all", title: translate("All") }, ...GUIDE_FEATURE_GROUPS].map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                className={`chip${groupFilter === group.id ? " chip-active" : ""}`}
+                aria-pressed={groupFilter === group.id}
+                onClick={() => setGroupFilter(group.id)}
+              >
+                {group.title}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {suggestions.length > 0 && (
+          <div className="guide-suggestions claw-card">
+            <strong>{translate("Try next")}</strong>
+            <span className="muted small">{translate("You haven’t opened these yet.")}</span>
+            {suggestions.map((feature) => {
+              const tint = GUIDE_FEATURE_GROUPS.find((group) => group.features.includes(feature))?.tint ?? feature.tint;
+              return (
+                <button
+                  key={feature.id}
+                  type="button"
+                  className="guide-suggestion"
+                  data-guide-feature={feature.id}
+                  aria-label={`${featureActionLabel(feature)}: ${feature.title}`}
+                  onClick={() => activateFeature(feature)}
+                >
+                  <span className="guide-suggestion-icon" style={{ background: `color-mix(in srgb, ${tint} 15%, transparent)`, color: tint }}>
+                    <Icon name={feature.icon} size={13} strokeWidth={2.25} />
+                  </span>
+                  {feature.title}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {visibleGroups.length === 0 && (
+          <p className="guide-explore-empty muted" role="status">
+            {translate("Nothing matches “%1”.", query.trim())}
+          </p>
+        )}
+
+        {visibleGroups.map((group) => (
           <section key={group.id} className="guide-feature-group" aria-labelledby={`guide-group-${group.id}`}>
-            <div className="guide-feature-group-heading">
-              <h4 id={`guide-group-${group.id}`}>{group.title}</h4>
+            <div className="guide-feature-group-intro">
+              <div className="guide-feature-group-heading">
+                <span className="guide-feature-group-dot" style={{ background: group.tint }} />
+                <h4 id={`guide-group-${group.id}`}>{group.title}</h4>
+                <span className="muted small">{group.features.length}</span>
+              </div>
+              <p className="muted small">{group.description}</p>
             </div>
-            <div className="feature-grid">
-              {group.features.map((feature) => {
-                const actionLabel = featureActionLabel(feature);
-                return (
-                  <GuideFeatureCard
-                    key={feature.id}
-                    feature={feature}
-                    actionLabel={actionLabel}
-                    onActivate={() => requestAction(
-                      feature.action,
-                      `feature_${feature.id}`,
-                      {
-                        title: `${actionLabel}?`,
-                        confirmLabel: actionLabel,
-                        icon: feature.icon,
-                        tint: feature.tint,
-                      },
-                    )}
-                  />
-                );
-              })}
+            <div className="guide-feature-list">
+              {group.features.map((feature) => (
+                <GuideFeatureCard
+                  key={feature.id}
+                  feature={feature}
+                  tint={group.tint}
+                  isNew={isNewFeature(feature)}
+                  actionLabel={featureActionLabel(feature)}
+                  onActivate={() => activateFeature(feature)}
+                />
+              ))}
             </div>
           </section>
         ))}
       </section>
+      </>)}
+      </div>
 
       {pendingAction && (
         <GuideActionModal

@@ -168,7 +168,7 @@ export function IntervalDial({ value, onChange, disabled }: {
               aria-pressed={minutes === value}
               onClick={() => commit(minutes)}
             >
-              {formatInterval(minutes).replace(" min", "m").replace(" h", "h").replace(" d", "d")}
+              {formatInterval(minutes, true)}
             </button>
           ))}
         </div>

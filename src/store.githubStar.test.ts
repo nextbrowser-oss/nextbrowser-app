@@ -108,6 +108,28 @@ describe("GitHub star reward", () => {
     expect(starCountRefreshes).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the prompt and sends no success event for HTTP 200 without a claim", async () => {
+    const { useStore } = await import("./store");
+    const { trackEvent } = await import("./lib/analytics");
+    vi.mocked(trackEvent).mockClear();
+    await useStore.getState().loadGitHubStar();
+    useStore.getState().setGitHubStarPromptOpen(true);
+    verifyResult = { required: false, claimed: false, revoked: false, repoUrl, rewardBytes: 1_000_000_000 };
+    await expect(useStore.getState().verifyGitHubStar()).rejects.toThrow("No traffic was granted");
+    expect(useStore.getState().githubStarPromptOpen).toBe(true);
+    expect(useStore.getState().githubStar).toEqual(starStatus);
+    expect(trackEvent).not.toHaveBeenCalledWith("github_star_reward_claimed", expect.anything());
+  });
+
+  it("counts concurrent confirmations only once", async () => {
+    const { useStore } = await import("./store");
+    const { trackEvent } = await import("./lib/analytics");
+    vi.mocked(trackEvent).mockClear();
+    await useStore.getState().loadGitHubStar();
+    await Promise.all([useStore.getState().verifyGitHubStar(), useStore.getState().verifyGitHubStar()]);
+    expect(vi.mocked(trackEvent).mock.calls.filter(([event]) => event === "github_star_reward_claimed")).toHaveLength(1);
+  });
+
   it("keeps the ask when the star is not there yet", async () => {
     const { useStore } = await import("./store");
     await useStore.getState().loadGitHubStar();

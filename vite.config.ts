@@ -19,6 +19,10 @@ if (!releaseTag) {
   } catch { if (displayVersion === pkg.version) displayVersion = `${pkg.version} (dev)`; }
 }
 
+// Release workflows set NEXTBROWSER_ANALYTICS=1. Without it the build does not
+// report to the production GA4 stream (see ANALYTICS.md).
+const analyticsEnabled = process.env.NEXTBROWSER_ANALYTICS === "1";
+
 // Electron loads this Vite server in development and `dist/index.html` in production.
 export default defineConfig({
   plugins: [react()],
@@ -26,13 +30,14 @@ export default defineConfig({
   clearScreen: false,
   define: {
     __APP_VERSION__: JSON.stringify(displayVersion),
+    __ANALYTICS_ENABLED__: JSON.stringify(analyticsEnabled),
   },
   server: {
     port: 1421,
     strictPort: true,
   },
   build: {
-    rollupOptions: { input: { app: 'index.html', start: 'start.html' } },
+    rollupOptions: { input: { app: 'index.html', start: 'start.html', setup: 'setup.html' } },
     target: "es2020",
     // Match Electron 43's Chromium engine rather than legacy web browsers.
     // Modern Chromium no longer accepts -webkit-backdrop-filter.

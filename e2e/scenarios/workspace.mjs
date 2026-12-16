@@ -1,4 +1,4 @@
-import { activeWorkspace, createWorkspace, deleteCurrentWorkspace, profileNames, sectionCount, sidebar, switchWorkspace, waitFor } from "../lib/ui.mjs";
+import { activeWorkspace, createWorkspace, deleteCurrentWorkspace, profileNames, sectionCount, switchWorkspace, waitFor, workspaceNames } from "../lib/ui.mjs";
 
 export default {
   id: "workspace",
@@ -48,11 +48,7 @@ export default {
     await s.step("Delete the new workspace", async () => {
       await deleteCurrentWorkspace(s.page);
       created = false;
-      const picker = sidebar(s.page).locator(".workspace-picker");
-      await picker.click();
-      const listed = await s.page.locator(".workspace-menu-list button", { hasText: name }).count();
-      await picker.click();
-      if (listed) throw new Error("The deleted workspace is still listed");
+      if ((await workspaceNames(s.page)).includes(name)) throw new Error("The deleted workspace is still listed");
     });
     await s.step("The app is back in a remaining workspace", async () => {
       await switchWorkspace(s.page, original.name);

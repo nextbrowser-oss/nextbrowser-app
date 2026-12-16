@@ -46,7 +46,7 @@ function createObservationOutbox(root, post) {
       }
     } finally { replays.delete(dir); }
   }
-  return { write, replay };
+  return { write, replay, nativeLaunches: account => path.join(folder(account), "native-launches") };
 }
 module.exports = { createObservationOutbox };
 

@@ -22,7 +22,7 @@ export function SkillsNavigation({ items, selected, onSelect }: {
       nav.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     }}>
       {items.map((item) => (
-        <button key={item.id} id={`skills-tab-${item.id}`} type="button" role="tab"
+        <button key={item.id} id={`skills-tab-${item.id}`} data-learn={`skills-tab-${item.id}`} type="button" role="tab"
           className={"skills-nav-item" + (selected === item.id ? " active" : "")}
           aria-selected={selected === item.id} aria-controls="skills-panel" tabIndex={selected === item.id ? 0 : -1}
           onClick={() => onSelect(item.id)}>

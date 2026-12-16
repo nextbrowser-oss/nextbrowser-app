@@ -11,6 +11,7 @@ const { ProviderError, createProviderClient, modelSupportsVision, resolveProvide
 const { createMCPToolset } = require("./builtin-agent-tools.cjs");
 const { connectUserMcpTools, mergeToolsets } = require('./user-mcp.cjs');
 const { BUILTIN_AGENT_SYSTEM_PROMPT, DEFAULT_LIMITS, PLAIN_SYSTEM_PROMPT, runBuiltinAgent } = require("./builtin-agent.cjs");
+const { HELP_SKILL_INSTRUCTIONS } = require("./help-skill.cjs");
 
 // The app settings key (src/lib/builtinAgent.ts) holding the provider, base
 // URL and model. The API key is never in there.
@@ -212,6 +213,7 @@ async function runBuiltinAgentTurn({
         ? "Answer the latest question in the user's language about the most recent subject. Use the current workspace permission check for local capabilities; it supersedes older assistant claims. Explain the relevant capability and any required approval. If the check is unavailable, describe the uncertainty. Names of other configured services alone do not verify connectivity. No user command or browser task was executed on this status turn. If the reference is unclear, ask one short question."
         : plain ? PLAIN_SYSTEM_PROMPT : [
         BUILTIN_AGENT_SYSTEM_PROMPT,
+        HELP_SKILL_INSTRUCTIONS,
         browserUnavailable && "Browser tools are unavailable this turn. For browser requests report that status. Use workspace tools for requested local development tasks.",
         toolset?.has("tab_tools_list") && TAB_INSTRUCTIONS,
         userMcpServers.some(server => server.id === 'miniapps') && miniAppInstructions,

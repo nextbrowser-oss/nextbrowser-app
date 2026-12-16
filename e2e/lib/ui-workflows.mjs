@@ -5,42 +5,35 @@
 import { appReady, connectApp } from "./app.mjs";
 import { blocked } from "./blocked.mjs";
 import { nbc } from "./oracle.mjs";
-import { sidebar, waitFor } from "./ui.mjs";
+import { openProjects, projectNames, sidebar, waitFor } from "./ui.mjs";
+export { projectNames, workspaceNames } from "./ui.mjs";
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- Projects, workspaces and the account ----
 
 export async function createProject(page, name, { agent } = {}) {
-  await sidebar(page).getByRole("button", { name: "Create project", exact: true }).click();
+  await (await openProjects(page)).getByRole("button", { name: "Create project", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   await dialog.getByRole("textbox", { name: /^Project name/ }).fill(name);
   if (agent) await dialog.getByRole("combobox").selectOption(agent);
-  await dialog.getByRole("radio", { name: /^Chat\b/ }).check();
   await dialog.getByRole("button", { name: "Create project", exact: true }).click();
   await dialog.waitFor({ state: "detached", timeout: 30_000 });
   await waitFor(async () => (await projectNames(page)).includes(name), `project «${name}» in the sidebar`);
 }
 
-/** Projects of the active workspace; rows are titled "Open <name>". */
-export async function projectNames(page) {
-  return sidebar(page).locator(".workspace-chat-list > button")
-    .evaluateAll((rows) => rows.map((row) => (row.getAttribute("title") || "").replace(/^Open /, "")));
+export async function openAccount(page) {
+  const profile = page.getByRole("region", { name: "Profile", exact: true });
+  if (!await profile.isVisible()) await sidebar(page).getByRole("button", { name: "Open Profile", exact: true }).click();
+  await profile.waitFor();
+  return profile;
 }
 
-/** Every workspace in the picker menu, read and closed again. */
-export async function workspaceNames(page) {
-  const picker = sidebar(page).locator(".workspace-picker");
-  if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
-  const names = await page.locator(".workspace-menu-list button")
-    .evaluateAll((items) => items.map((item) => item.getAttribute("title") || item.textContent.trim()));
-  await picker.click();
-  return names;
-}
-
-/** The sidebar footer: the account's email, or "Browser account not connected". */
 export async function accountLabel(page) {
-  return (await sidebar(page).locator(".sidebar-account-footer > span").first().innerText()).trim();
+  const profile = await openAccount(page);
+  if (await profile.getByRole("button", { name: "Sign in", exact: true }).isVisible()) return "";
+  const email = profile.locator(".account-field").filter({ has: page.getByText("Sign-in email", { exact: true }) });
+  return (await email.locator(".account-field-row > span").innerText()).trim();
 }
 
 /** Accepts the window.confirm() the action opens (Playwright dismisses unhandled ones). */

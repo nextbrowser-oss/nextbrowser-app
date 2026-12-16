@@ -34,6 +34,7 @@ export function SidebarNavigation({ collapsed = false, tab, modal, badgeFor, onS
     const badge = badgeFor(item.id);
     const opensDialog = isUtilityDialogTab(item.id);
     const button = <button type="button"
+      data-learn={`nav-${item.id}`}
       className={"sidebar-destination" + ((opensDialog ? modal === item.id : tab === item.id) ? " active" : "")}
       aria-label={translate("Open %1%2", item.label, badge != null && badge !== "" ? `, ${badge}` : "")}
       aria-current={!opensDialog && tab === item.id ? "page" : undefined}
@@ -51,7 +52,7 @@ export function SidebarNavigation({ collapsed = false, tab, modal, badgeFor, onS
       <RailPopover label={translate("Extensions")} open={extensionsOpen} onOpenChange={setExtensionsOpen}
         className="sidebar-extensions" trigger={props => <button {...props}
           className={"sidebar-destination" + (extensionsOpen || extensions.some(item => item.id === (modal ?? tab)) ? " active" : "")}
-          aria-label={translate("Open Extensions")}>
+          data-learn="nav-extensions" aria-label={translate("Open Extensions")}>
           <Glyph name="puzzle" />{!collapsed && <span className="sidebar-destination-label">{translate("Extensions")}</span>}
         </button>}>
         <div className="rail-popover-heading">{translate("Extensions")}</div>

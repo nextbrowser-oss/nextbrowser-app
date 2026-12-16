@@ -98,7 +98,7 @@ export function AgentModelPicker({ agentId, version, disabled, onActivate, onRef
     <Popover label={translate("Agent provider and model")} open={open && !disabled} onOpenChange={changeOpen} side="top" align="start"
       className="agent-model-picker shared-scrollbarless"
       trigger={props => <IconButton {...props} label={translate("Choose agent provider and model")} hint={disabled ? translate("Stop the agent to change its model. API providers run locally.") : label}
-        appearance="embedded" size="small" className="agent-model-picker-trigger" text={label} disabled={disabled}>
+        appearance="embedded" size="small" className="agent-model-picker-trigger" data-learn="agent-picker" text={label} disabled={disabled}>
         <Glyph name="sparkles" size={14} />
       </IconButton>}>
       <div className="agent-model-picker-heading"><strong>{translate("Provider & model")}</strong><span>{translate("Nextbrowser agent")}</span></div>

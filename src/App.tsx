@@ -24,6 +24,8 @@ import { LiveSessionsGrid, LiveSessionsPopover } from "./components/LiveSessions
 import { useLiveSessions } from "./lib/useLiveSessions";
 import { UsageView } from "./components/UsageView";
 import { GuideView } from "./components/GuideView";
+import { FaqPanel } from "./features/help";
+import { PracticeCoach } from "./features/learning";
 import { UtilityDialogs } from "./components/UtilityDialogs";
 import { OnboardingView } from "./components/OnboardingView";
 import { DashboardKeyModal } from "./components/DashboardKeyModal";
@@ -46,6 +48,7 @@ import { useAppearance } from "./lib/useAppearance";
 import { confirmedBrowserRuntimeUpdates } from "./lib/browserRuntimeUpdate";
 import { flushAnalyticsEngagement, initAnalytics, trackEvent, trackScreenView } from "./lib/analytics";
 import { observeAccountActivity } from "./lib/accountActivity";
+import { watchGitHubStar } from "./lib/githubStarWatcher";
 import {
   OPEN_AGENT_SETTINGS_EVENT,
   isUtilityDialogTab,
@@ -271,6 +274,9 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
 // the new version, but send users to the release page to update manually.
 // Flip this to `false` once mac builds are signed to re-enable in-place updates.
 const MANUAL_UPDATE = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+const BACKGROUND_UPDATE = window.nextbrowser?.platform
+  ? window.nextbrowser.platform === "win32"
+  : /Windows/i.test(navigator.userAgent);
 
 function updateAvailable(status?: AppUpdateStatus | null): boolean {
   return status?.status === "available" || status?.status === "downloaded" || status?.status === "downloading";
@@ -292,7 +298,9 @@ function updateLabel(status?: AppUpdateStatus | null): string {
   if (!status) return translate("Check for updates");
   if (status.status === "available") return translate("Update to %1", status.version ?? "new version");
   if (status.status === "downloading") return translate("Downloading %1%", status.percent ?? 0);
-  if (status.status === "downloaded") return translate("Restart to install %1", status.version ?? "update");
+  if (status.status === "downloaded") return BACKGROUND_UPDATE
+    ? translate("Version %1 is ready to install when you quit Nextbrowser.", status.version ?? "")
+    : translate("Restart to install %1", status.version ?? "update");
   if (status.status === "not-available") return translate("Up to date");
   if (status.status === "checking") return translate("Checking...");
   if (status.status === "disabled") return translate("Updates unavailable in this build");
@@ -322,21 +330,6 @@ function SettingsButton({ onClick, hasUpdate }: { onClick: () => void; hasUpdate
     >
       <Icon name="gearshape" size={18} />
       {hasUpdate && <span className="settings-update-dot" aria-hidden="true" />}
-    </button></Tooltip>
-  );
-}
-
-function FeedbackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Tooltip side="bottom" content={translate("Send feedback (⌘⇧F on macOS, Ctrl+Shift+F on Windows/Linux)")}><button
-      className="titlebar-feedback"
-      type="button"
-      aria-haspopup="dialog"
-      onClick={onClick}
-      aria-label={translate("Send feedback. Shortcut: Command or Control, Shift, F")}
-    >
-      <Icon name="bubble.left.and.bubble.right.fill" size={17} />
-      <span>{translate("Feedback")}</span>
     </button></Tooltip>
   );
 }
@@ -799,7 +792,7 @@ function AppUpdatePrompt({
   }, [onLater]);
   return (
     <div className="modal-overlay">
-      <div className="modal-card update-prompt" role="dialog" aria-modal="true" aria-labelledby="app-update-title">
+      <div className="modal-card update-prompt setup-update-surface" role="dialog" aria-modal="true" aria-labelledby="app-update-title">
         <div className="modal-title-row">
           <Icon name="sparkles" size={18} className="warn" />
           <div>
@@ -882,6 +875,7 @@ export function App() {
   const [browserInstallHiddenKey, setBrowserInstallHiddenKey] = useState<string>();
   const [agentGateDismissed, setAgentGateDismissed] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [faqOpen, setFaqOpen] = useState(false);
   const [feedbackPromptPending, setFeedbackPromptPending] = useState(false);
   const feedbackPromptEvaluated = useRef(false);
   const trafficGatePromptOpen = useStore((s) => s.trafficGatePromptOpen && trafficGateState(s.proxy) === "blocked");
@@ -1005,14 +999,15 @@ export function App() {
     return s.authed && s.workspacesLoaded && s.workspaceSetupRequired;
   });
   const workspaceSetupAuto = useStore((s) => s.workspaceSetupAuto);
+  const manualWorkspaceSetup = workspaceSetupAuto === "failed" || workspaceSetupAuto === "unavailable";
   const ensureDefaultWorkspaceSetup = useStore((s) => s.ensureDefaultWorkspaceSetup);
   // Create the default workspace/project/profiles silently on first run instead
   // of blocking the user with the setup modal.
   useEffect(() => {
     if (!workspaceSetupRequired) return;
-    if (workspaceSetupAuto === "running" || workspaceSetupAuto === "failed") return;
+    if (workspaceSetupAuto === "running" || manualWorkspaceSetup) return;
     void ensureDefaultWorkspaceSetup();
-  }, [workspaceSetupRequired, workspaceSetupAuto, ensureDefaultWorkspaceSetup]);
+  }, [workspaceSetupRequired, workspaceSetupAuto, manualWorkspaceSetup, ensureDefaultWorkspaceSetup]);
   const setAppActive = useStore((s) => s.setAppActive);
   const didTrackThemeChange = useRef(false);
   const tabHistory = useRef<AppTab[]>([]);
@@ -1083,12 +1078,13 @@ export function App() {
     if (shouldPromptForFeedback(localStorage)) setFeedbackPromptPending(true);
   }, [feedbackAvailable, showOnboarding, workspaceSetupRequired]);
 
+  const showAppUpdatePrompt = !BACKGROUND_UPDATE && updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion;
   const feedbackPromptWaiting = feedbackPromptBlocked({
     onboarding: showOnboarding || workspaceSetupRequired,
     agentGate: agentGateDue,
     trafficGate: trafficGatePromptOpen,
     githubStar: githubStarPromptOpen,
-    appUpdate: updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion,
+    appUpdate: showAppUpdatePrompt,
     runtimeUpdate: !!runtimeUpdatePrompt,
     settings: settingsOpen,
   });
@@ -1458,6 +1454,20 @@ export function App() {
   }, [authed, activityOwner, preview]);
 
   useEffect(() => {
+    if (!authed || checking || !activityOwner || preview) return;
+    return watchGitHubStar(activityOwner, {
+      active: () => useStore.getState().authed && useStore.getState().accountOwnerId === activityOwner,
+      status: async () => {
+        await useStore.getState().loadGitHubStar();
+        return useStore.getState().githubStar;
+      },
+      verify: () => useStore.getState().verifyGitHubStar(),
+      refreshTraffic: () => useStore.getState().loadProxy(),
+      report: githubStarWatch => useStore.setState({ githubStarWatch }),
+    });
+  }, [authed, checking, activityOwner, preview]);
+
+  useEffect(() => {
     const heartbeat = window.setInterval(() => {
       if (document.visibilityState === "visible") flushAnalyticsEngagement("heartbeat");
     }, 30_000);
@@ -1611,7 +1621,16 @@ export function App() {
       });
       return;
     }
-    bootstrap();
+    void bootstrap().then(() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("setupAccount") !== "1") return;
+      url.searchParams.delete("setupAccount");
+      window.history.replaceState(null, "", url.href);
+      const state = useStore.getState();
+      if (state.accountOwnerId) return;
+      if (state.showOnboarding) state.suspendOnboardingForSetup();
+      state.setDashboardKeyPromptOpen(true);
+    });
   }, [bootstrap, preview]);
 
   useEffect(() => {
@@ -1664,7 +1683,6 @@ export function App() {
   const titlebarActions = <>
     {permission && (tab !== 'chat' || selectedConversation !== permission.conversationId || settingsOpen || utilityDialog || feedbackOpen) &&
       <TitlebarActions placement="workspace"><Button onClick={() => openPermissionChat(permission.conversationId)}>{translate("Review agent request")}</Button></TitlebarActions>}
-    {feedbackAvailable && <TitlebarActions placement="workspace"><FeedbackButton onClick={() => setFeedbackOpen(true)} /></TitlebarActions>}
     <TitlebarActions>
       <CommunityControls />
       <ThemeToggle theme={theme} onToggle={() => setThemePreference(theme === "dark" ? "light" : "dark")} />
@@ -1761,6 +1779,8 @@ export function App() {
           projectsDock={projectsDock}
           liveProjects={liveWorkspace ? { slot: liveProjectsSlot, showChat: () => focusLivePanel("chat") } : undefined}
           onOpenSettings={openSettingsFromButton}
+          onOpenFaq={() => setFaqOpen(true)}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
           liveDestination={<LiveSessionsPopover key={activeWorkspaceId} sessions={liveSessions} selected={tab === "live"}
             onOverview={showLiveOverview} onOpen={openLiveSession} />}
           settingsAttention={updateAvailable(appUpdate) || browserRuntimeUpdateAvailable(browserRuntimeUpdates)}
@@ -1828,7 +1848,7 @@ export function App() {
           onUiScaleChange={setUiScale}
         />
       )}
-      {updateAvailable(appUpdate) && appUpdate.version !== updatePromptDismissedVersion && !settingsOpen && (
+      {showAppUpdatePrompt && !settingsOpen && (
         <AppUpdatePrompt
           status={appUpdate}
           manual={MANUAL_UPDATE}
@@ -1860,7 +1880,7 @@ export function App() {
         <AgentConnectionGate onDismiss={() => setAgentGateDismissed(true)} />
       )}
       {showOnboarding && <OnboardingView />}
-      {!checking && agentReady && workspaceSetupRequired && workspaceSetupAuto === "failed" && <WorkspaceSetupGate />}
+      {!checking && agentReady && workspaceSetupRequired && manualWorkspaceSetup && <WorkspaceSetupGate />}
       {browserRuntimeInstall && !browserInstallHidden && <BrowserRuntimeInstallModal status={browserRuntimeInstall} onHide={() => setBrowserInstallHiddenKey(browserRuntimeInstallKey(browserRuntimeInstall))} onCancel={() => {
         trackEvent("browser_runtime_download_stopped", { runtime: browserRuntimeInstall.runtime });
         if (browserRuntimeInstall.requestId) void invoke("nextctl_cancel", { requestId: browserRuntimeInstall.requestId });
@@ -1870,6 +1890,14 @@ export function App() {
         <BrowserRuntimeUpdateProgress status={runtimeUpdateInstall} onCancel={cancelRuntimeUpdates} onClose={() => setRuntimeUpdateProgressHidden(true)} onRetry={installBrowserRuntimeUpdates} onOpenManualGuide={openBrowserRuntimeManualGuide} />
       )}
       {unexpectedError && <GlobalErrorNotice error={unexpectedError} onClose={() => setUnexpectedError(undefined)} />}
+      {faqOpen && (
+        <FaqPanel
+          onClose={() => setFaqOpen(false)}
+          onOpenGuide={() => setTab("guide")}
+          onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
+        />
+      )}
+      <PracticeCoach />
       {feedbackModal}
     </div></SessionMiniApps.Provider>
   );

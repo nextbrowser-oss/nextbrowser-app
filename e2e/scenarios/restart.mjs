@@ -110,7 +110,7 @@ export default {
 
     await s.step("Open again: the window comes back with the agent connected", async () => {
       await reconnectApp(s.run);
-      await waitFor(async () => (await activeWorkspace(s.page)) !== "Create workspace", "the workspaces to load", 60_000);
+      await waitFor(async () => (await activeWorkspace(s.page)) !== "no workspace", "the workspaces to load", 60_000);
       await waitFor(async () => (await profileNames(s.page)).length >= before.profiles.length, "the profiles to load", 60_000).catch(() => {});
       await s.shot("after restart");
     });

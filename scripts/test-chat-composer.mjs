@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright-core";
+import { textContrast } from "../e2e/lib/ui-settings.mjs";
 
 // Mount the real ChatView and shared UI with a disposable store. All external traffic is blocked.
 const fixture = `
@@ -33,7 +34,7 @@ const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
 if (!executablePath) throw new Error("Set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH to an installed Chromium browser.");
 const output = resolve("e2e-out/chat-composer");
 await mkdir(output, { recursive: true });
-const server = await createServer({ cacheDir: resolve(output, "vite-cache"), configFile: false, define: { __APP_VERSION__: JSON.stringify("composer-fixture") },
+const server = await createServer({ cacheDir: resolve(output, "vite-cache"), configFile: false, define: { __APP_VERSION__: JSON.stringify("composer-fixture"), __ANALYTICS_ENABLED__: "false" },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve("."), realpathSync("node_modules/@fontsource/hanken-grotesk")] } }, plugins: [{
   name: "chat-composer-fixture",
   resolveId: id => id === "virtual:chat-composer-fixture" ? "\0chat-composer-fixture" : undefined,
@@ -79,7 +80,7 @@ try {
     assert.equal(await page.getByRole('group', { name: 'Project chat mode' }).count(), 0);
     assert.equal(await page.getByText(/Separate chat context/).count(), 0);
     const projectTitle = page.locator('.chat-project-title');
-    assert.ok(await projectTitle.evaluate(node => Number(getComputedStyle(node).fontWeight)) >= 700);
+    assert.ok(await projectTitle.locator("strong").evaluate(node => Number(getComputedStyle(node).fontWeight)) >= 700);
     assert.equal(await page.locator('.chat-header').evaluate(node => getComputedStyle(node).position), 'absolute');
     const floatingHeader = await page.locator('.chat-header').boundingBox();
     const historyBounds = await page.locator('.messages').boundingBox();
@@ -259,6 +260,9 @@ try {
     await page.getByRole("button", { name: "Open scripts menu" }).click();
     await page.locator(".script-menu").waitFor();
     const narrowMenu = await page.locator(".script-menu").boundingBox();
+    for (const reading of await textContrast(page, [".script-menu .section", ".script-menu button"])) {
+      assert.ok(reading.ratio >= 4.5, JSON.stringify(reading));
+    }
     const narrowArea = await page.locator(".overlay-scroll-area").boundingBox();
     assert.ok(narrowMenu.height <= 240 && narrowMenu.width <= 248);
     assert.ok(narrowMenu.x >= narrowArea.x && narrowMenu.x + narrowMenu.width <= narrowArea.x + narrowArea.width);
@@ -458,11 +462,57 @@ try {
     assert.equal(selected.session.projectId, 'fixture-chat');
     assert.equal(selected.session.agent, 'nextbrowser');
     assert.equal(selected.session.messages.length, 0);
+    await customize.click();
+    await skinDialog.getByRole('button', { name: 'Risograph', exact: true }).click();
+    await applySkin.click();
+    const permissionMode = composer.getByRole('combobox', { name: 'Agent permission mode' });
+    assert.equal(await permissionMode.evaluate(node => getComputedStyle(node).color), await composer.evaluate(node => getComputedStyle(node).color));
+    await customize.click();
+    await skinDialog.getByRole('button', { name: 'Classic', exact: true }).click();
+    await applySkin.click();
     await send.click();
     assert.equal((await page.evaluate(()=>window.sent.at(-1)))[0], 'Keep this draft while switching providers');
     await page.evaluate(()=>window.fixtureStore.setState({runtime:{nextbrowser:{ready:true,loggedIn:true,runningReplyId:'other-session'}}}));
     assert.equal(await providerTrigger.isDisabled(), true);
     console.log(`${theme}: glass inversion, round actions, text entry, send, attachments, menu, growing overlay and compact scrolling passed`);
+
+    await page.goto(`${url}?theme=${theme}`);
+    await textarea.waitFor();
+    await page.evaluate(async () => {
+      const { applyLanguage } = await import("/src/shared/lib/i18n/index.ts");
+      await applyLanguage("ru");
+      window.fixtureStore.setState(state => {
+        const messages = ["done", "queued", "failed", "timedOut", "needsAttention", "streaming"].map(status => ({
+          id: status, role: "assistant", status, activityLabel: "Driving browser", text: "", createdAt: Date.now() - 137000,
+        }));
+        return {
+          conversations: [{ ...state.conversations[0], messages }],
+          runtime: { codex: { queue: [], runningReplyId: "streaming" } },
+          stopRunning: () => { window.stopClicks = (window.stopClicks ?? 0) + 1; },
+        };
+      });
+    });
+    const stop = page.locator(".msg-meta").getByRole("button", { name: "Остановить этот запрос" });
+    for (const width of [900, 320, 240]) {
+      await page.setViewportSize({ width, height: 680 });
+      await stop.scrollIntoViewIfNeeded();
+      const fits = await stop.evaluate(button => {
+        const label = document.createRange();
+        label.selectNodeContents(button.querySelector("span"));
+        const lines = [...label.getClientRects()];
+        const box = button.getBoundingClientRect();
+        const bubble = button.closest(".assistant-bubble").getBoundingClientRect();
+        return lines.length === 1 && lines[0].top >= box.top && lines[0].bottom <= box.bottom &&
+          lines[0].left >= box.left && lines[0].right <= box.right && box.left >= bubble.left && box.right <= bubble.right;
+      });
+      assert.ok(fits, `The Russian Stop label must fit its button and message at ${width}px`);
+    }
+    const statusLabels = [".status-done", ".status-queued", ".status-failed", ".status-timedOut", ".status-needsAttention", ".status-streaming", ".stop-inline"];
+    for (const reading of await textContrast(page, statusLabels)) assert.ok(reading.ratio >= 4.5, JSON.stringify(reading));
+    await stop.locator("..").screenshot({ path: resolve(output, `${theme}-compact-stop.png`) });
+    await stop.press("Enter");
+    assert.equal(await page.evaluate(() => window.stopClicks), 1);
+    await page.setViewportSize({ width: 1100, height: 800 });
   }
   assert.deepEqual(errors, []);
   console.log(`Screenshots: ${output}`);

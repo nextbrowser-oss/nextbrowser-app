@@ -145,6 +145,9 @@ const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const windowsSetup = require("./windows-setup.cjs");
+const macSetup = require("./macos-setup.cjs");
+const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
 const { SCHEDULE_WORKER_ARG, hasEnabledSchedules, flushScheduleWindow } = require("./schedule-background.cjs");
 const { RESET_MARKER, deleteCloudWorkspaces, finishPendingWorkspaceReset } = require("./workspace-reset.cjs");
 const { createLiveWindowManager, managedBrowserPID, nativeLiveRuntime } = require("./live-window.cjs");
@@ -218,7 +221,8 @@ const {
 const { applyLegacyRuntimeMigration, applyRuntimeRootMigration, clearRuntimeCredential, runtimeAPIBaseURL, accountAPIBaseURL } = require("./runtime-config.cjs");
 const { createGitHubStarsSource } = require("./github-stars.cjs");
 const { prepareProxyMeter } = require("./personal-proxy-meter.cjs");
-const { githubStarStatus, verifyGitHubStar } = require("./github-star-reward.cjs");
+const { githubStarStatus, verifyGitHubStar, linkGitHubAccount, unlinkGitHubAccount, cancelGitHubLink, approveGitHubLink } = require("./github-star-reward.cjs");
+const { githubAccounts } = require("./github-accounts.cjs");
 const { loadBackendConfig, normalizeAPIBaseURL, sendNodeMavenInvite } = require("./proxy-traffic.cjs");
 const { ensureWorkspaceInstructions } = require("./workspace-instructions.cjs");
 const { prepareClaudeTerminalConfig } = require("./claude-terminal-config.cjs");
@@ -270,7 +274,7 @@ const { cancelAllAutomationRecipes, cancelAutomationRecipe, executeAutomationRec
 const { annotateRecording, annotateWorkflow, createSharedCopyRegistry, markSharedCopyOnServer } = require("./automation-shared-copies.cjs");
 const { cancelAllAutomationElementPicks, cancelAutomationElementPick, pickAutomationElement } = require("./automation-element-picker.cjs");
 const { activeAutomationRecordingHasDataAction, activeAutomationTraceFile, attachAutomationPageRecording, cancelAllAutomationPageRecordings, recordAutomationToolAction, startAutomationPageRecording, stopAutomationPageRecording } = require("./automation-page-recorder.cjs");
-const { browserInstallArgs, requiresBrowserRuntime, resolveBrowserRuntime } = require("./browser-runtime.cjs");
+const { requiresBrowserRuntime, resolveBrowserRuntime } = require("./browser-runtime.cjs");
 const {
   assertClawbrowserSessionsStopped,
   assertRuntimeReleaseVersion,
@@ -282,7 +286,7 @@ const {
   missingDefaultBrowsers,
   installRuntimeUpdateWithVerification,
 } = require("./browser-runtime-updates.cjs");
-const { createMultiloginCredentialStore, exchangeAutomationToken } = require("./multilogin-credential.cjs");
+const { createMultiloginCredentialStore, exchangeAutomationToken, signInMultilogin } = require("./multilogin-credential.cjs");
 const { openLinuxTerminal } = require("./terminal-launch.cjs");
 const { multiloginProfileCreateArgs, parseMultiloginProfiles, parseMultiloginCreatedMobileProfile, parseMultiloginCreatedProfile, parseMultiloginFolders } = require("./multilogin-profiles.cjs");
 const { multiloginAccountFromTokens } = require("./multilogin-account.cjs");
@@ -459,6 +463,7 @@ async function systemProxyIsLoopback() {
   return routes.some((route) => !route.failed && isLoopbackProxyList(route.value));
 }
 const errorReporterOptions = {
+  initiallyEnabled: process.platform !== "win32",
   dir: path.join(app.getPath("userData"), "client-errors"),
   allowed: errorReportingAllowed({ isDevBuild }),
   client: {
@@ -517,12 +522,14 @@ async function postPersonalProxyObservation(account, body) {
 const personalProxyOutbox = require("./personal-proxy-outbox.cjs").createObservationOutbox(
   path.join(dataDir(), "personal-proxy-observations"), postPersonalProxyObservation,
 );
+const nativeProxyMeters = require("./personal-proxy-native.cjs").createNativeProxyMeters(personalProxyOutbox);
 const reportPersonalProxyInventory = isDevBuild ? undefined :
   require("./personal-proxy-inventory.cjs").createInventoryReporter(personalProxyOutbox.write);
 const desktopActivityReporter = require("./desktop-activity.cjs").createDesktopActivityReporter({
   allowed: !isDevBuild,
   resolveEndpoint: async () => {
     const account = await runtimeBackendEndpoint();
+    void nativeProxyMeters.resume(account).catch(() => {});
     void personalProxyOutbox.replay(account).catch(() => {});
     return account;
   },
@@ -1168,7 +1175,7 @@ async function extractArchive(archive, kind, targetDir) {
     return;
   }
   if (process.platform === "win32") {
-    const result = await run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `Expand-Archive -Force ${JSON.stringify(archive)} ${JSON.stringify(targetDir)}`]);
+    const result = await run(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", archive, "-C", targetDir]);
     if (result.code !== 0) throw new Error((result.stderr || result.stdout || "zip extraction failed").trim());
     return;
   }
@@ -1292,7 +1299,7 @@ async function executeNextctlRaw(commandArgs, options = {}) {
       && !options.extraEnv?.NBC_PROFILE_ROOT && !options.extraEnv?.NEXTBROWSER_CONFIG_DIR
       ? await prepareProxyMeter({
           args: adaptedArgs, profileRoot: path.join(nextbrowserRuntimeRoot(), "profiles"),
-          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write,
+          accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write, nativeProxyMeters,
         }).catch(() => undefined)
       : undefined;
     // Quitting cancels commands by request id, so every launch needs one.
@@ -1300,7 +1307,8 @@ async function executeNextctlRaw(commandArgs, options = {}) {
       ? { ...options, requestId: `launch:${randomUUID()}` } : options;
     try {
       if (browserStopPromise && requiresBrowserRuntime(adaptedArgs)) throw userError("Nextbrowser is closing.");
-      const result = await run(bin, ["--verify-on-start-only", ...(meter?.args ?? adaptedArgs)], options.extraEnv || {}, launchOptions);
+      const extraEnv = { ...options.extraEnv, NBC_DESKTOP_PROXY_METER: meter?.token ?? "" };
+      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, launchOptions);
       if (result.code !== 0) meter?.close();
       return result;
     } catch (error) {
@@ -1761,9 +1769,7 @@ function multiloginCommandError(result) {
   const output = String(result.stderr || result.stdout || "").trim().slice(0, 800);
   return nbcResultError(result, new Error(output || "Multilogin connection check failed."));
 }
-async function listMultiloginProfiles(token, args, folderId) {
-  const bin = await resolveOrInstallNextctl();
-  if (!bin) throw new Error("nextctl is required to connect Multilogin.");
+async function listMultiloginProfiles(bin, token, args, folderId) {
   const result = await run(
     bin,
     ["--runtime", "multilogin", ...args, ...(folderId ? ["--multilogin-folder-id", folderId] : []), "--json"],
@@ -1773,10 +1779,17 @@ async function listMultiloginProfiles(token, args, folderId) {
   if (result.code !== 0) throw multiloginCommandError(result);
   return parseMultiloginProfiles(result.stdout);
 }
-async function loadMultiloginProfiles(token) {
+async function loadMultiloginProfiles(token, folders) {
+  // API sign-in also works on desktops where the local CLI is unavailable.
+  let bin;
+  try { bin = await resolveOrInstallNextctl(); } catch { /* The profile lists need the CLI. */ }
+  if (!bin) {
+    const message = "Install the Nextbrowser CLI to load Multilogin profiles.";
+    return { browserProfiles: [], cloudPhones: [], browserProfilesError: message, cloudPhonesError: message };
+  }
   const [browserResult, mobileResult] = await Promise.allSettled([
-    listMultiloginProfiles(token, ["profiles", "list"], multiloginFolders?.browser),
-    listMultiloginProfiles(token, ["mobile", "profiles", "list"], multiloginFolders?.mobile),
+    listMultiloginProfiles(bin, token, ["profiles", "list"], folders?.browser),
+    listMultiloginProfiles(bin, token, ["mobile", "profiles", "list"], folders?.mobile),
   ]);
   if (browserResult.status === "rejected" && mobileResult.status === "rejected") {
     throw browserResult.reason;
@@ -1828,29 +1841,33 @@ async function multiloginStatus() {
   const status = await multiloginLocalStatus();
   if (!status.connected || status.error) return status;
   try {
-    const profiles = await loadMultiloginProfiles(multiloginAutomationToken);
+    const profiles = await loadMultiloginProfiles(multiloginAutomationToken, multiloginFolders);
     return { ...status, ...profiles, valid: true, error: undefined };
   } catch (error) {
     return { ...status, error: error?.message || String(error) };
   }
 }
-async function connectMultilogin(bearerToken) {
+async function connectMultilogin({ bearerToken, credentials }) {
   await initializeMultiloginCredential();
   if (!await multiloginCredentialStore?.available()) {
     throw userError("Secure credential storage is unavailable on this device.");
   }
-  const automationToken = await exchangeAutomationToken({ bearerToken });
-  const profiles = await loadMultiloginProfiles(automationToken);
-  const account = multiloginAccountFromTokens(bearerToken, automationToken);
-  await multiloginCredentialStore.save(automationToken, account);
+  const token = credentials ? await signInMultilogin(credentials) : bearerToken;
+  const automationToken = await exchangeAutomationToken({ bearerToken: token });
+  const account = multiloginAccountFromTokens(token, automationToken);
+  const folders = account?.workspaceId && account.workspaceId === multiloginAccount?.workspaceId ? multiloginFolders : undefined;
+  const profiles = await loadMultiloginProfiles(automationToken, folders);
+  await multiloginCredentialStore.save(automationToken, account, folders);
   multiloginAutomationToken = automationToken;
   multiloginAccount = account;
+  multiloginFolders = folders;
   multiloginCredentialLoadError = "";
   return {
     connected: true,
     valid: true,
     secureStorageAvailable: true,
     account,
+    folders,
     ...profiles,
   };
 }
@@ -2016,6 +2033,7 @@ function setAppUpdateStatus(status, patch = {}) {
 function appUpdatesSupported() {
   return app.isPackaged &&
     !isDevBuild &&
+    !(process.arch === "x64" && require("../package.json").nextBrowserBuildChannel === "intel-preview") &&
     ["darwin", "win32"].includes(process.platform) &&
     !app.getVersion().includes("-demo.");
 }
@@ -2025,13 +2043,17 @@ const APP_UPDATES_UNAVAILABLE = /app-update\.yml|No published versions on GitHub
 function configureAutoUpdater() {
   if (!appUpdatesSupported()) return;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.autoInstallOnAppQuit = process.platform === "win32";
   autoUpdater.on("checking-for-update", () => setAppUpdateStatus("checking"));
-  autoUpdater.on("update-available", (info) => setAppUpdateStatus("available", { version: info.version }));
+  autoUpdater.on("update-available", (info) => {
+    setAppUpdateStatus("available", { version: info.version });
+    if (process.platform === "win32") void downloadAppUpdate();
+  });
   autoUpdater.on("update-not-available", (info) => setAppUpdateStatus("not-available", { version: info.version }));
   autoUpdater.on("download-progress", (progress) => setAppUpdateStatus("downloading", { version: appUpdateStatus.version, percent: Math.round(progress.percent ?? 0) }));
   autoUpdater.on("update-downloaded", (info) => setAppUpdateStatus("downloaded", { version: info.version }));
   autoUpdater.on("error", (error) => {
+    if (!appQuitting) quittingForUpdate = false;
     // The updater emits the error before the promise of the call that failed
     // rejects, so the status still names the phase. reportUpdaterError then
     // finds the error judged and does not report it twice.
@@ -2051,6 +2073,7 @@ function reportUpdaterError(error, phase) {
   }
 }
 function checkForAppUpdate() {
+  if (appUpdateStatus.status === "downloading") return null;
   if (!appUpdatesSupported()) {
     setAppUpdateStatus("disabled", { message: "App updates are unavailable in this build." });
     return null;
@@ -2141,6 +2164,7 @@ async function checkForBrowserRuntimeUpdates() {
   browserRuntimeUpdateCheckPromise = installedCamoufoxExecutable().then((camoufox) => checkBrowserRuntimeUpdates({
     fetchImpl: systemProxy.fetch,
     runtimeRoot: nextbrowserRuntimeRoot(),
+    windowsClawbrowserBuild: require("../package.json").windowsClawbrowserBuild,
     clawbrowserExecutable,
     platform: process.platform,
     arch: process.arch,
@@ -2222,6 +2246,13 @@ async function replaceClawbrowserRelease(source, release, options = {}) {
       if (signature.code !== 0) throw new Error("The downloaded Clawbrowser app failed macOS signature verification.");
     } else {
       await fs.cp(path.dirname(source), staged, { recursive: true, verbatimSymlinks: true });
+      if (process.platform === "win32") {
+        // Chromium's sandboxed renderers need read/execute access to the
+        // staged binaries even in a private per-user installation directory.
+        const acl = await run(path.join(process.env.SystemRoot, "System32", "icacls.exe"),
+          [staged, "/grant", "*S-1-15-2-1:(OI)(CI)(RX)", "*S-1-15-2-2:(OI)(CI)(RX)"], {}, { timeoutMs: 60000 });
+        if (acl.code !== 0) throw Error("Could not grant Chromium sandbox processes access to the browser files");
+      }
     }
     try {
       await fs.rename(target, backup);
@@ -2329,33 +2360,56 @@ async function assertClawbrowserRuntimeIdle(nextctlBin) {
     },
   });
 }
-async function releaseHasWindowsSetup(root) {
-  const entries = await fs.readdir(root, { recursive: true }).catch(() => []);
-  return entries.some((entry) => path.basename(String(entry)).toLowerCase() === "setup.exe");
+async function windowsReleaseBrowser(extracted) {
+  const portable = await findClawbrowserReleaseAsset(extracted);
+  if (portable) return portable;
+  const entries = await fs.readdir(extracted, { recursive: true });
+  const setup = entries.find(entry => path.basename(String(entry)).toLowerCase() === "setup.exe");
+  if (!setup) throw Error("The archive contains no Clawbrowser executable or installer.");
+  const script = path.join(app.isPackaged ? process.resourcesPath : __dirname, "windows-browser-payload.ps1");
+  const result = await run(path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
+      "-SetupPath", path.join(extracted, setup), "-Destination", extracted], {}, { timeoutMs: 300000 });
+  if (result.code !== 0) throw Error(result.stderr.trim().slice(0, 500) || "Could not extract the Clawbrowser payload");
+  return path.join(extracted, "Chrome-bin", "clawbrowser.exe");
 }
-async function installClawbrowserWithNextctl(nextctlBin, extracted, release) {
-  const runtimeRoot = nextbrowserRuntimeRoot();
-  const args = [...browserInstallArgs(runtimeRoot), "--source-root", extracted, "--clawbrowser-install-ref", release.version];
-  // Use the extracted setup.exe from the selected platform archive. Running
-  // "update" here would query the unauthenticated releases API a second time.
-  const result = await run(nextctlBin, args, { NBC_AUTO_UPDATE: "0" }, { timeoutMs: 60 * 60 * 1000 });
-  if (result.code !== 0) {
-    let message = "";
-    try {
-      message = String(JSON.parse(result.stdout || "{}")?.error?.message || "").trim();
-    } catch {
-      // Use the bounded command output below.
+function setupBrowserExecutable(id) {
+  if (id === "camoufox") return installedCamoufoxExecutable();
+  if (id === "dasbrowser") return resolveDasbrowserRuntime(dasbrowserRuntimeOptions());
+  return resolveBrowserRuntime({ platform: process.platform, homeDir: home(), env: process.env, runtimeRoot: nextbrowserRuntimeRoot() });
+}
+async function installSetupBrowser(id, retry) {
+  if (id !== "clawbrowser") {
+    if (!retry && await setupBrowserExecutable(id)) return;
+    if (retry && await setupBrowserExecutable(id)) {
+      if (id === "dasbrowser") await ensureDasbrowserRuntime({ force: true, reportStatus: false });
+      else {
+        const check = await checkForBrowserRuntimeUpdates();
+        const version = check.runtimes.find(item => item.runtime === id)?.latestVersion;
+        if (!version) throw Error("Could not check the Camoufox release");
+        await updateCamoufoxRuntime(version);
+      }
+    } else {
+      const result = await runtimeInstaller().install([id]);
+      if (result.status !== "ready") throw Error(result.errors?.[0]?.message || result.message);
     }
-    throw nbcResultError(result, new Error(message || String(result.stderr || result.stdout || "").trim().slice(0, 800) || "nextctl could not install Clawbrowser."));
+    return;
   }
-  const installed = JSON.parse(result.stdout)?.data?.browser_path;
-  if (!installed || !path.isAbsolute(installed) || !launchable(installed)) throw new Error("Windows setup did not return an installed Clawbrowser executable.");
-  const data = path.join(runtimeRoot, "data");
-  await fs.mkdir(data, { recursive: true });
-  await fs.writeFile(path.join(data, ".clawbrowser-browser-release.json"), JSON.stringify({
-    repository: "clawbrowser/clawbrowser", version: release.version, asset_name: release.assetName,
-    archive_url: release.url, browser_path: installed, source: "release-archive",
-  }));
+  const pin = require("../package.json").windowsClawbrowserBuild;
+  const version = await installedBrowserRuntimeVersion(id);
+  if (!retry && version && compareVersions(version, pin.version) >= 0) return;
+  const archive = process.env.NEXTBROWSER_SETUP_ARCHIVE;
+  await windowsSetup.verifyArchive(archive, pin.sha256);
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-bundled-"));
+  try {
+    await extractArchive(archive, "zip", temp);
+    const source = await windowsReleaseBrowser(temp);
+    const assetName = "clawbrowser-win-amd64.zip";
+    const url = "https://github.com/nextbrowser-oss/nextbrowser-app/releases/download/" + pin.tag + "/" + assetName;
+    await replaceClawbrowserRelease(source, { assetName, version: pin.version, url });
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
+  }
 }
 async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = () => {}, downloadUrl, digest, firstInstall = false } = {}) {
   const runtimeRoot = nextbrowserRuntimeRoot();
@@ -2387,13 +2441,7 @@ async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = ()
           signal?.throwIfAborted();
           onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Installing and verifying Clawbrowser. Installation must finish before stopping." });
           await extractArchive(archive, release.kind, extracted);
-          const source = await findClawbrowserReleaseAsset(extracted);
-          if (!source && process.platform === "win32" && await releaseHasWindowsSetup(extracted)) {
-            // Some Windows releases use native setup instead of a portable folder.
-            await checkIdle();
-            await installClawbrowserWithNextctl(nextctlBin, extracted, { ...release, url: downloadUrl || release.url });
-            return;
-          }
+          const source = process.platform === "win32" ? await windowsReleaseBrowser(extracted) : await findClawbrowserReleaseAsset(extracted);
           if (!source) throw new Error("The Clawbrowser release did not contain a browser executable.");
           await replaceClawbrowserRelease(source, { ...release, url: downloadUrl || release.url }, {
             beforeActivate: checkIdle,
@@ -2549,7 +2597,9 @@ function startBrowserRuntimeUpdateChecks() {
   setTimeout(async () => {
     try {
       const check = await checkForBrowserRuntimeUpdates();
-      const missing = missingDefaultBrowsers(check);
+      const installedWithWizard = (process.platform === "win32" && fsSync.existsSync(path.join(dataDir(), windowsSetup.preferencesFile))) ||
+        (process.platform === "darwin" && fsSync.existsSync(path.join(dataDir(), macSetup.preferencesFile)));
+      const missing = installedWithWizard ? [] : missingDefaultBrowsers(check);
       if (missing.length && process.env.NEXTBROWSER_SMOKE_LAUNCH !== "1") {
         await runtimeInstaller().install(missing, { missingOnly: true });
       }
@@ -2710,15 +2760,16 @@ async function invokeCommand(command, args = {}, sender) {
     }
     case "app_download_update": return downloadAppUpdate();
     case "app_install_update": {
-      if (appUpdateStatus.status !== "downloaded" || browserRuntimeInstaller?.isActive()) return false;
+      if (appUpdateStatus.status !== "downloaded" || quittingForUpdate || browserRuntimeInstaller?.isActive()) return false;
       try {
         // The installer takes over on quit; error reports wait for next launch.
         // Browsers close first: the installer may end this process early.
         quittingForUpdate = true;
+        await prepareScheduleQuit(BrowserWindow.getAllWindows().find(window => chromeWindows.has(window)));
         appQuitting = true;
         await stopBrowsersForQuit();
         errorReporter.persistSync();
-        autoUpdater.quitAndInstall(false, true);
+        autoUpdater.quitAndInstall(process.platform === "win32", true);
         return true;
       } catch (error) {
         quittingForUpdate = false;
@@ -2730,9 +2781,10 @@ async function invokeCommand(command, args = {}, sender) {
       }
     }
     case "multilogin_status": return await multiloginStatus();
-    case "multilogin_connect": return await connectMultilogin(args.bearerToken);
+    case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
+    case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
     case "multilogin_login_open": return await multiloginLogin.open(sender);
-    case "multilogin_login_complete": return await multiloginLogin.complete(sender, connectMultilogin);
+    case "multilogin_login_complete": return await multiloginLogin.complete(sender, bearerToken => connectMultilogin({ bearerToken }));
     case "multilogin_login_cancel": return multiloginLogin.cancel(sender);
     case "multilogin_disconnect": return await disconnectMultilogin();
     case "multilogin_profile_create": return await createMultiloginProfile(args);
@@ -3007,21 +3059,13 @@ async function invokeCommand(command, args = {}, sender) {
       const token = encodeURIComponent(String(args.pollToken || ""));
       return apiFetchJSON(args.apiBaseUrl, `/v1/pairing-requests/${id}?poll_token=${token}`);
     }
-    case "account_github_profile": {
-      const binary = resolveBinary("gh", "");
-      if (!binary) return { status: "missing" };
-      const env = { ...childEnv(), GH_PROMPT_DISABLED: "1" };
-      // Only use the desktop user's saved GitHub CLI account, never an inherited build token.
-      for (const key of Object.keys(env)) {
-        if (/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GH_DEBUG)$/i.test(key)) delete env[key];
-      }
-      const result = await runCommand(binary, ["api", "--hostname", "github.com", "user", "--jq", ".login"],
-        { env, timeoutMs: 15000, maxBuffer: 8192 });
-      if (result.code !== 0) return { status: "unavailable" };
-      const login = result.stdout.trim();
-      if (!/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(login)) return { status: "unavailable" };
-      return { status: "connected", login };
-    }
+    case "account_github_accounts": return githubAccounts(childEnv()).list();
+    case "account_github_login": return linkGitHubAccount(sender, args.login, { env: childEnv(), openExternal: url => shell.openExternal(url) });
+    case "account_github_approve": return approveGitHubLink(sender, args.login);
+    case "account_github_cancel": return cancelGitHubLink(sender);
+    case "account_github_unlink":
+      cancelGitHubLink(sender);
+      return unlinkGitHubAccount(args.githubUserId, { env: childEnv() });
     case "account_manage_identity": {
       if (!["email", "password"].includes(args.action)) throw Error("Unknown account setting.");
       const origin = "https://app.nextbrowser.com";
@@ -4170,10 +4214,11 @@ function createWindow() {
     if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
   });
   window.on("closed", () => killTerminalsForWebContents(windowWebContentsId));
-  const query = scheduleWorker ? { backgroundSchedule: "1" } : {};
+  const query = scheduleWorker ? { backgroundSchedule: "1" } :
+    process.argv.includes("--setup-account") ? { setupAccount: "1" } : {};
   if (process.env.VITE_DEV_SERVER_URL) {
     const url = new URL(process.env.VITE_DEV_SERVER_URL);
-    if (scheduleWorker) url.searchParams.set("backgroundSchedule", "1");
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     void window.loadURL(url.href);
   } else {
     void window.loadFile(path.join(__dirname, "..", "dist", "index.html"), { query });
@@ -4260,11 +4305,60 @@ app.on("child-process-gone", (_event, details) => {
   reportProcessGone(String(details.type || "child").toLowerCase(), details);
 });
 
+const macBundle = process.platform === "darwin" && app.isPackaged && macSetup.bundleFor(process.execPath);
+let resumeMacSetup = false;
+if (macBundle) {
+  try {
+    const saved = JSON.parse(fsSync.readFileSync(path.join(dataDir(), macSetup.preferencesFile), "utf8"));
+    resumeMacSetup = saved.pending === true && saved.target === macBundle;
+  } catch { /* A fresh install has no setup state. */ }
+}
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeMacSetup)) {
+  app.whenReady().then(async () => {
+    if (!gotLock) {
+      await dialog.showMessageBox({ type: "info", message: "Close Nextbrowser and retry." });
+      app.quit();
+      return;
+    }
+    await macSetup.openMacSetup({ app, BrowserWindow, ipcMain, dialog, shell, userData: dataDir(), bundle: macBundle,
+      api: (route, options) => apiFetchJSON(undefined, route, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) }),
+      saveKey: async key => {
+        if (process.arch === "x64") {
+          // Intel preview has no nextctl executable. Use the same private runtime config as Desktop.
+          const file = path.join(nextbrowserRuntimeRoot(), "config", "config.json");
+          await macSetup.writePrivateJSON(file, { ...await macSetup.readJSON(file), api_key: key });
+        } else {
+          const result = await executeNextctl(["config", "set", "--api-key", key]);
+          if (result.code !== 0) throw Error("Account sign-in failed");
+        }
+      },
+      installBrowser: async id => { if (!await setupBrowserExecutable(id)) await prepareMissingBrowser(id); },
+      testBrowser: async id => windowsSetup.testBrowser(id, await setupBrowserExecutable(id)),
+      setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    });
+  }).catch(() => { dialog.showErrorBox("Nextbrowser Setup", "Application installation failed."); app.exit(1); });
+} else if (windowsSetupFolder) {
+  if (!gotLock) app.exit(2);
+  else app.whenReady().then(() => windowsSetup.runSetup({
+    folder: windowsSetupFolder, userData: dataDir(),
+    setConsent: enabled => errorReporter.setUserEnabled(enabled),
+    connectAccount: async key => {
+      const result = await executeNextctl(["config", "set", "--api-key", key]);
+      if (result.code !== 0) throw Error("Account sign-in failed");
+    },
+    resolve: setupBrowserExecutable,
+    install: installSetupBrowser,
+    progress: id => runtimeInstaller().snapshot().items.find(item => item.runtime === id)?.percent,
+  })).then(ok => app.exit(ok ? 0 : 1)).catch(error => {
+    fsSync.writeFileSync(path.join(windowsSetupFolder, "status.json"), JSON.stringify({ stage: "failed", message: error.message }));
+    app.exit(1);
+  });
+} else if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    if (windowsSetup.sessionDirectory(argv)) return;
     openScheduledWorkerWindow();
     for (const arg of argv) handleDeepLink(arg);
   });
@@ -4313,6 +4407,12 @@ if (!gotLock) {
     }
     ipcMain.handle("nextbrowser:invoke", async (event, command, args) => {
       if (miniApps().isGuest(event.sender) || workspaceApps.isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
+      if (command === "multilogin_login_password") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
+          throw userError("Open Multilogin in the desktop window.");
+        }
+      }
       if (command === "workspace_apps_list") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -4326,7 +4426,7 @@ if (!gotLock) {
           throw Error("Interface language settings require the desktop window.");
         }
       }
-      if (command === "account_github_profile" || command === "account_manage_identity") {
+      if ((typeof command === "string" && command.startsWith("account_github_")) || command === "account_manage_identity") {
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(window) || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame) {
           throw userError("Open account settings in the desktop window.");
@@ -4547,6 +4647,12 @@ app.on("before-quit", (event) => {
   agentControlServer = null;
 });
 app.on("will-quit", () => {
+  // A scheduler handoff or reset relaunches this executable immediately.
+  // Leave a downloaded update pending instead of replacing files under it.
+  if (gotLock && !scheduleWorker && process.platform === "win32" && !quittingForUpdate &&
+      (restartForSchedules || workspaceResetInProgress || browserRuntimeInstaller?.isActive())) {
+    autoUpdater.autoInstallOnAppQuit = false;
+  }
   if (!gotLock || scheduleWorker || !restartForSchedules || quittingForUpdate) return;
   const args = process.argv.slice(1).filter(arg => arg !== SCHEDULE_WORKER_ARG && !arg.startsWith(`${DEEP_LINK_PROTOCOL}:`));
   app.relaunch({ args: [...args, SCHEDULE_WORKER_ARG] });

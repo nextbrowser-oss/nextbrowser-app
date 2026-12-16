@@ -12,4 +12,5 @@ screenshots
 xwin-cache
 e2e-out/
 build/live-window-helper.exe
+build/windows-runtime/
 build/live-window-helper

@@ -17,7 +17,7 @@ export function PersonalProxyNavigation({ count, onLoad, onCreate, renderList }:
   const create = (bulk: boolean) => { changeOpen(false); onCreate(bulk); };
   return <RailPopover label={translate("Personal proxies")} open={open} onOpenChange={changeOpen}
     className="personal-proxy-popover" trigger={props => <button {...props}
-      className="sidebar-destination" aria-label={translate("Personal proxy")}>
+      className="sidebar-destination" data-learn="nav-proxy" aria-label={translate("Personal proxy")}>
       <Glyph name="network" />
       {count > 0 && <span className="sidebar-destination-count" aria-hidden="true">{count}</span>}
     </button>}>
@@ -26,7 +26,7 @@ export function PersonalProxyNavigation({ count, onLoad, onCreate, renderList }:
       <label className="live-session-search"><Icon name="magnifyingglass" size={14} />
         <input type="search" aria-label={translate("Search personal proxies")} placeholder={translate("Search proxies")} value={query} onChange={event => setQuery(event.target.value)} />
       </label>
-      <IconButton label={translate("Create proxy")} appearance="plain" size="small" onClick={() => create(false)}><Icon name="plus" size={14} /></IconButton>
+      <IconButton data-learn="proxy-create" label={translate("Create proxy")} appearance="plain" size="small" onClick={() => create(false)}><Icon name="plus" size={14} /></IconButton>
       <IconButton label={translate("Import proxies")} appearance="plain" size="small" onClick={() => create(true)}><Glyph name="download" size={14} /></IconButton>
     </div>
     {renderList(query)}

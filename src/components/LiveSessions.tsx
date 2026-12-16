@@ -54,7 +54,7 @@ function ProfileListTools({ query, onChange, onCreate, compact = false }: {
   return <div className="profile-list-tools">
     <div className="live-session-tools">
       <SessionSearch query={query} onChange={onChange} />
-      <IconButton label={translate("Create browser profile")} text={compact ? undefined : translate("Create profile")}
+      <IconButton data-learn="create-profile" label={translate("Create browser profile")} text={compact ? undefined : translate("Create profile")}
         appearance={compact ? "plain" : "glass"} size="small" onClick={onCreate}>
         <Icon name="plus" size={compact ? 15 : 14} />
       </IconButton>
@@ -91,7 +91,7 @@ export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: 
   return <RailPopover label={translate("Processes")} open={open} onOpenChange={changeOpen}
     className="live-sessions-popover" trigger={props => <button {...props}
       className={`sidebar-destination${selected ? " active" : ""}`}
-      aria-current={selected ? "page" : undefined} aria-label={translate("Open Processes")}
+      aria-current={selected ? "page" : undefined} data-learn="nav-live" aria-label={translate("Open Processes")}
       onClick={() => { changeOpen(false); onOverview(); }}>
       <Glyph name="activity" />
       {sessions.length > 0 && <span className="sidebar-destination-count" aria-hidden="true">{active.length}/{sessions.length}</span>}

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { GUIDE_FEATURE_GROUPS } from "../lib/guideFeatures";
+import { GUIDE_FEATURE_GROUPS, GUIDE_SPECIAL_ACTIONS } from "../lib/guideFeatures";
 import { isUtilityDialogTab } from "../lib/appNavigation";
 import { GUIDE_USAGE_DEMOS } from "./GuideUsageDemos";
 
@@ -35,15 +35,24 @@ describe("Guide links", () => {
   });
 
   it("only opens views or utility dialogs the app renders", () => {
-    const special = new Set(["account", "agent", "profiles", "start_session", "identity"]);
     const tabs = new Set([
-      ...GUIDE_FEATURE_GROUPS.flatMap((group) => group.features.map((feature) => feature.action)).filter((action) => !special.has(action)),
+      ...GUIDE_FEATURE_GROUPS.flatMap((group) => group.features.map((feature) => feature.action)).filter((action) => !GUIDE_SPECIAL_ACTIONS.has(action)),
       ...matches(guideSources, /setTab\("([a-z]+)"\)/g),
     ]);
     const app = read("App.tsx");
 
-    expect([...tabs]).toEqual(expect.arrayContaining(["chat", "live", "scheduled", "skills", "usage"]));
+    expect([...tabs]).toEqual(expect.arrayContaining(["chat", "live", "scheduled", "skills", "usage", "automation", "mini-apps", "connectors", "mcp"]));
     expect([...tabs].filter((tab) => !isUtilityDialogTab(tab) && !app.includes(`tab === "${tab}"`))).toEqual([]);
+  });
+
+  it("handles every special action in the Guide itself", () => {
+    const view = read("components/GuideView.tsx");
+    const unhandled = [...GUIDE_SPECIAL_ACTIONS].filter((action) => !view.includes(`action === "${action}"`));
+
+    expect(unhandled).toEqual([]);
+    expect(view).toContain('"nextbrowser:open-personal-proxies"');
+    expect(view).toContain('"nextbrowser:open-projects"');
+    expect(view).toContain('"nextbrowser:create-workspace"');
   });
 
   it("names only well-formed https pages in example prompts", () => {

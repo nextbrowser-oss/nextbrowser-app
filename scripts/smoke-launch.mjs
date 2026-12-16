@@ -15,10 +15,34 @@ function executableFor(target) {
 async function pageTarget(port) {
   try {
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) })).json();
-    return targets.find((target) => target.type === "page") ?? null;
+    const expected = process.env.NEXTBROWSER_SMOKE_PAGE;
+    const page = targets.find((target) => target.type === "page" && (!expected || new URL(target.url).pathname.endsWith("/" + expected)));
+    if (page && expected === "setup.html" && !await wizardReady(page.webSocketDebuggerUrl)) return null;
+    return page ?? null;
   } catch {
     return null;
   }
+}
+
+// Require the isolated preload, the real setup state and an enabled sign-in button.
+// A loaded HTML document also exists when React or IPC initialization failed.
+async function wizardReady(url) {
+  const socket = new WebSocket(url);
+  try {
+    return await new Promise(resolve => {
+      const finish = value => { clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => finish(false), 2000);
+      socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: {
+        expression: "(async()=> (await window.macSetup('state')).phase === 'account' && !!document.querySelector('button#setup-sign-in:enabled'))()",
+        awaitPromise: true, returnByValue: true,
+      } }));
+      socket.onmessage = ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.id === 1) finish(message.result?.result?.value === true);
+      };
+      socket.onerror = () => finish(false);
+    });
+  } finally { socket.close(); }
 }
 
 function smokeFile(userDataDir, name) {

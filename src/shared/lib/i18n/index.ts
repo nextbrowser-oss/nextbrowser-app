@@ -1,8 +1,6 @@
 /** Interface copy only. The English source is also the offline fallback. */
-export const languageNames = {
-  en: "English", ru: "Русский", de: "Deutsch", ja: "日本語",
-  zh: "简体中文", uk: "Українська", vi: "Tiếng Việt", tr: "Türkçe",
-} as const;
+import languageNames from "./language-names.json";
+export { languageNames };
 export type Language = keyof typeof languageNames;
 export type LanguagePreference = Language | "auto";
 export function isLanguage(value: unknown): value is Language {

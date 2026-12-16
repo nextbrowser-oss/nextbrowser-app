@@ -9,7 +9,7 @@ describe("Guide feature navigation", () => {
   const features = GUIDE_FEATURE_GROUPS.flatMap((group) => group.features);
 
   it("gives every feature a unique, real navigation action", () => {
-    expect(features).toHaveLength(8);
+    expect(features).toHaveLength(15);
     expect(new Set(features.map((feature) => feature.id)).size).toBe(features.length);
     expect(new Set(features.map((feature) => feature.action)).size).toBe(features.length);
     expect(features.every((feature) => feature.action && feature.actionLabel)).toBe(true);
@@ -25,7 +25,7 @@ describe("Guide feature navigation", () => {
       expect(html).toContain("<button");
       expect(html).toContain(`data-guide-feature="${feature.id}"`);
       expect(html).toContain("aria-label=");
-      expect(html).toContain(feature.actionLabel);
+      expect(html).toContain(`aria-label="${feature.actionLabel}: ${feature.title}"`.replace(/&/g, "&amp;"));
     },
   );
 

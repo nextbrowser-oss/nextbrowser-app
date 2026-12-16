@@ -40,7 +40,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   return (
     <div className="desktop-shell" data-platform={platform} data-custom-caption={customControls || undefined}>
       <header className="app-titlebar" aria-label={translate("Application toolbar")}>
-        <IconButton appearance="plain" size="small" className="app-titlebar-logo" label={translate("Back to main view")}
+        <IconButton appearance="plain" size="small" className="app-titlebar-logo" data-learn="nav-home" label={translate("Back to main view")}
           disabled={!available} onClick={() => setTab("chat")}><BrandLogo size={24} /></IconButton>
         <span className="app-titlebar-brand"><span className="app-titlebar-name">Nextbrowser</span><span className="app-titlebar-version">({__APP_VERSION__})</span></span>
         <WorkspaceSwitcher disabled={!available} />

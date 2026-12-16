@@ -192,6 +192,62 @@ describe("desktop account bootstrap", () => {
     expect(useStore.getState().runtime.codex.queue).toEqual([]);
   });
 
+  it("signs out when cloud sync fails and restores the pending work only to its owner", async () => {
+    const workspace = {
+      id: "offline-ws", name: "Offline work", profileNames: [], profileToolsets: {}, profileProxyIds: {},
+      createdAt: 1_800_000_000_000, updatedAt: 1_800_000_000_000,
+    };
+    const chat = {
+      id: "offline-chat", title: "Offline draft", workspaceId: workspace.id, agent: "codex",
+      messages: [], createdAt: workspace.createdAt, updatedAt: workspace.updatedAt,
+    };
+    const appData: Record<string, string> = {
+      "workspaces.json": JSON.stringify([workspace]), "conversations.json": JSON.stringify([chat]),
+    };
+    mockDesktop(true, { appData });
+    localStorage.setItem("cachedAccountOwnerId", "owner-1");
+    const { useStore } = await import("./store");
+    const syncProjects = vi.fn().mockResolvedValue(undefined);
+    useStore.setState({ syncProjects });
+    await useStore.getState().bootstrap();
+    useStore.setState({ projectRevisions: { [chat.id]: 4 }, workspaceRevisions: { [workspace.id]: 3 } });
+
+    syncProjects.mockRejectedValueOnce(new Error("Project sync failed (401)"));
+    await useStore.getState().logout();
+    expect(bridge.invoke).toHaveBeenCalledWith("account_logout");
+    expect(useStore.getState()).toMatchObject({ authed: false, tab: "account", workspaces: [], conversations: [] });
+    expect(JSON.parse(appData["conversations.json"])).toEqual([]);
+
+    mockDesktop(true, { appData, ownerId: "owner-2" });
+    await useStore.getState().login("other-test-key");
+    expect(useStore.getState()).toMatchObject({ authed: true, workspaces: [], conversations: [] });
+    await useStore.getState().logout();
+
+    mockDesktop(true, { appData });
+    await useStore.getState().login("original-test-key");
+    expect(useStore.getState()).toMatchObject({
+      authed: true, workspaces: [workspace], conversations: [chat], activeWorkspaceId: workspace.id,
+      projectRevisions: { [chat.id]: 4 }, workspaceRevisions: { [workspace.id]: 3 },
+    });
+    expect(JSON.parse(appData["conversations.json"])).toMatchObject([{ id: chat.id }]);
+  });
+
+  it("retains the credential and draft if the offline copy cannot be written", async () => {
+    const workspace = { id: "draft", name: "Draft", profileNames: [], profileToolsets: {}, createdAt: 1, updatedAt: 2 };
+    bridge.invoke.mockImplementation(async (command: string) => {
+      if (command === "app_data_write") throw new Error("disk full");
+      return null;
+    });
+    const { useStore } = await import("./store");
+    useStore.setState({
+      authed: true, accountOwnerId: "owner-1", workspaces: [workspace],
+      syncProjects: vi.fn().mockRejectedValue(new Error("Offline")),
+    });
+    await expect(useStore.getState().logout()).rejects.toThrow("disk full");
+    expect(bridge.invoke).not.toHaveBeenCalledWith("account_logout");
+    expect(useStore.getState()).toMatchObject({ authed: true, loggingOut: false, workspaces: [workspace] });
+  });
+
   it("restores local schedules after signing out and back into the same account", async () => {
     const scheduledRun = {
       id: "qa-schedule", title: "QA schedule", prompt: "Check status", agent: "codex",
@@ -312,16 +368,28 @@ describe("desktop account bootstrap", () => {
   });
 
   it("stays connected when the saved credential cannot be cleared", async () => {
-    bridge.invoke.mockRejectedValue(new Error("permission denied"));
+    const appData: Record<string, string> = {};
+    bridge.invoke.mockImplementation(async (command, payload) => {
+      if (command === "account_logout") throw new Error("permission denied");
+      if (command === "app_data_write") appData[payload.name] = payload.content;
+      return null;
+    });
     const { useStore } = await import("./store");
-    useStore.setState({ authed: true, accountEmail: "person@example.com" });
+    useStore.setState({
+      authed: true, accountEmail: "person@example.com", accountOwnerId: "owner-1",
+      workspaces: [{ id: "draft", name: "Draft", profileNames: [], profileToolsets: {}, createdAt: 1, updatedAt: 2 }],
+      syncProjects: vi.fn().mockRejectedValue(new Error("Offline")),
+    });
 
     await expect(useStore.getState().logout()).rejects.toThrow("permission denied");
 
     expect(useStore.getState()).toMatchObject({
       authed: true,
       accountEmail: "person@example.com",
+      workspaces: [{ id: "draft" }],
     });
+    const recoveryFile = Object.keys(appData).find(name => name.startsWith("pending-projects-"))!;
+    expect(appData[recoveryFile]).toBe("null");
   });
 
   it("flags loggingOut only while logout is actually waiting on sync, and always clears it", async () => {

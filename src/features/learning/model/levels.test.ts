@@ -1,0 +1,70 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { ARTICLES } from "./articles";
+import { LEVELS, RANKS, TOTAL_XP, earnedXp, levelStates, rankFor, stepTargets } from "./levels";
+
+vi.mock("../../../store", () => ({ useStore: { getState: vi.fn() } }));
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const file = path.join(dir, name);
+    if (statSync(file).isDirectory()) return sourceFiles(file);
+    return /\.tsx$/.test(name) && !/\.test\.tsx$/.test(name) ? [file] : [];
+  });
+}
+
+/** Every `data-learn` value the interface renders, with the dynamic ones expanded. */
+function renderedTargets(): Set<string> {
+  const source = sourceFiles(path.resolve(__dirname, "../../../components")).map((file) => readFileSync(file, "utf8")).join("\n");
+  const targets = new Set([...source.matchAll(/data-learn="([^"]+)"/g)].map((match) => match[1]));
+  const dynamic: Array<[RegExp, string[]]> = [
+    [/data-learn=\{`nav-\$\{item\.id\}`\}/, ["scheduled", "guide", "live", "skills", "mini-apps", "connectors", "mcp"].map((id) => `nav-${id}`)],
+    [/data-learn=\{`view-\$\{id\}`\}/, ["chat", "live", "automation"].map((id) => `view-${id}`)],
+    [/data-learn=\{`skills-tab-\$\{item\.id\}`\}/, ["skills-tab-my-skills"]],
+    [/data-learn=\{`automation-\$\{item\}`\}/, ["recorder", "workflows", "artifacts"].map((id) => `automation-${id}`)],
+  ];
+  for (const [pattern, values] of dynamic) {
+    if (pattern.test(source)) values.forEach((value) => targets.add(value));
+  }
+  return targets;
+}
+
+describe("Guide levels", () => {
+  it("opens levels one after another", () => {
+    expect(levelStates(new Set())).toEqual(["available", ...Array(LEVELS.length - 1).fill("locked")]);
+    expect(levelStates(new Set([LEVELS[0].id])).slice(0, 3)).toEqual(["complete", "available", "locked"]);
+    // A replayed or imported later level does not unlock the ones in between.
+    expect(levelStates(new Set([LEVELS[2].id])).slice(0, 4)).toEqual(["available", "locked", "complete", "available"]);
+  });
+
+  it("adds up XP and ranks", () => {
+    expect(earnedXp(new Set())).toBe(0);
+    expect(earnedXp(new Set(LEVELS.map((level) => level.id)))).toBe(TOTAL_XP);
+    expect(rankFor(0).current).toBe(RANKS[0]);
+    expect(rankFor(0).next).toBe(RANKS[1]);
+    expect(rankFor(TOTAL_XP).current).toBe(RANKS[RANKS.length - 1]);
+    expect(rankFor(TOTAL_XP).next).toBeUndefined();
+    expect(RANKS.map((rank) => rank.minXp)).toEqual([...RANKS.map((rank) => rank.minXp)].sort((a, b) => a - b));
+  });
+
+  it("gives every level text, a reward, an article and practice steps", () => {
+    expect(new Set(LEVELS.map((level) => level.id)).size).toBe(LEVELS.length);
+    for (const level of LEVELS) {
+      expect(level.title && level.summary && level.outcome && level.badge).toBeTruthy();
+      expect(level.description.length).toBeGreaterThan(0);
+      expect(level.xp).toBeGreaterThan(0);
+      expect(ARTICLES.some((article) => article.id === level.articleId), level.id).toBe(true);
+      expect(level.steps.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(level.steps.map((step) => step.id)).size).toBe(level.steps.length);
+      for (const step of level.steps) expect(step.title && step.hint, `${level.id}/${step.id}`).toBeTruthy();
+    }
+  });
+
+  it("points only at controls the interface really renders", () => {
+    const rendered = renderedTargets();
+    const missing = LEVELS.flatMap((level) => level.steps.flatMap((step) => stepTargets(step)
+      .filter((target) => !rendered.has(target)).map((target) => `${level.id}/${step.id}: ${target}`)));
+    expect(missing).toEqual([]);
+  });
+});

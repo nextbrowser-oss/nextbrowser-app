@@ -1,3 +1,27 @@
+/* Installer colors match the native Windows wizard in build/windows-setup.xaml. */
+:root.setup-theme {
+  --setup-bg: #09090a;
+  --setup-text: #f4f4f6;
+  --setup-muted: #c1c1c7;
+  --setup-mark: #303033;
+  --setup-menu: #1b1b1f;
+  --setup-menu-shadow: 0 8px 22px #0005;
+  --setup-scrim: #0009;
+  --setup-line: #44444b;
+  --setup-field: #101012;
+  --setup-ring: #85858e;
+  --setup-hover: #303035;
+  --setup-track: #36363a;
+  --setup-green: #a5e5be;
+  --setup-tick: #12261c;
+  --setup-error: #ffada7;
+  --setup-focus: #95cbff;
+  --setup-glass: linear-gradient(135deg, #44475063, #27293052 50%, #1b1c2150);
+  --primary-action: #ededef;
+  --primary-action-hover: #fff;
+  --on-primary-action: var(--setup-field);
+}
+
 /* Shared application palette. Raw UI colors belong here; layouts consume semantic roles.
    The default is dark, with a graphite base and distinct panels/cards.
    Fixed logo/video colors preserve source branding and media rendering. */
@@ -66,6 +90,9 @@
   --red: #ff9aa5;
   --red-soft: color-mix(in srgb, var(--red) 14%, transparent);
   --warn: #edc477;
+  --success-text: var(--green);
+  --warn-text: var(--warn);
+  --danger-text: var(--red);
   --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
   --rating-star: #efc86a;
   --rating-star-hover: #ffe2a1;
@@ -88,6 +115,8 @@
   --surface-9: rgba(235, 241, 252, 0.44);
   --input-border: #74859c;
   --overlay: rgba(0, 0, 0, 0.68);
+  /* Ordinary dialogs: dim the app without hiding it. */
+  --modal-scrim: rgba(0, 0, 0, 0.4);
   --shadow: rgba(0, 0, 0, 0.42);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
   --on-accent: #fff;
@@ -115,6 +144,8 @@
   --glass-inverse-solid: #05080e;
   --glass-inverse-text: #f4f6fb;
   --glass-inverse-muted: #bec8d7;
+  --glass-inverse-success: #9be3b6;
+  --glass-inverse-warn: #f4d08a;
   --glass-inverse-control: rgba(255, 255, 255, 0.08);
   --glass-inverse-control-hover: rgba(255, 255, 255, 0.14);
   --glass-inverse-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
@@ -202,6 +233,9 @@
   --red: #c9342c;
   --red-soft: color-mix(in srgb, var(--red) 14%, transparent);
   --warn: #a85d00;
+  --success-text: #116b33;
+  --warn-text: #824800;
+  --danger-text: #ac2928;
   --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
   /* The dark theme's pale gold almost vanishes on white; a deeper amber keeps
      a selected rating visible. Hover goes darker here as it goes lighter in
@@ -219,6 +253,7 @@
   --surface-9: rgba(72, 64, 110, 0.31);
   --input-border: rgba(169, 164, 198, 0.82);
   --overlay: rgba(47, 49, 48, 0.30);
+  --modal-scrim: rgba(47, 49, 48, 0.24);
   --shadow: rgba(76, 59, 160, 0.13);
   --shadow-sm: 0 1px 2px rgba(76, 59, 160, 0.10);
   --on-accent: #fff;

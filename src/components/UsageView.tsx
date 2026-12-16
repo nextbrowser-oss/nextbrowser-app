@@ -9,6 +9,7 @@ import { discordUrl, repoUrl } from "../constants";
 import { trackEvent } from "../lib/analytics";
 import {
   isProxyTrafficExhausted,
+  isProxyTrafficGateMessage,
   isProxyTrafficHistoryRangeValid,
   isTrustedNodeMavenURL,
   mergeProxyTrafficHistories,
@@ -28,6 +29,7 @@ import {
 } from "../types";
 import { Icon, Spinner } from "./Icon";
 import { TrafficChart } from "./TrafficChart";
+import { GitHubConnectButton } from "./GitHubConnectButton";
 import { GitHubStarCard } from "./GitHubStarReward";
 import { shouldAskForGitHubStar } from "../lib/githubStarReward";
 
@@ -110,7 +112,7 @@ function trendMark(direction?: number) {
   return <Tooltip content={label}><span className="traffic-trend" aria-label={label}>{direction > 0 ? "↑" : direction < 0 ? "↓" : "→"}</span></Tooltip>;
 }
 
-export function UsageView() {
+export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
   const s = useStore();
   const today = dateValue(new Date());
   const registration = s.accountCreatedAt ? new Date(s.accountCreatedAt) : undefined;
@@ -245,9 +247,18 @@ export function UsageView() {
       setHandoffLoading(false);
     }
   };
+  const proxyExhausted = isProxyTrafficExhausted(s.proxy);
+  const dashboardReady = handoffInviteSent || s.proxy?.provider_access_method === "email_sent";
+  // Only the exhausted full allocation allows the backend to send an invite.
+  // The account page can open the provider's own pricing and setup links earlier.
+  const inviteEligible = gateState === "open" && proxyExhausted && !dashboardReady && !handoffInviteUnavailable;
+  const directPricing = inAccount && s.authed && isTrustedNodeMavenURL(s.proxy?.pricing_url);
+  const canBuyNodeMavenTraffic = inviteEligible || directPricing ||
+    (dashboardReady && gateState === "open" && proxyExhausted && isTrustedNodeMavenURL(s.proxy?.pricing_url));
+  const showSetup = !dashboardReady && !inviteEligible && (directPricing || handoffInviteUnavailable);
   const buyNodeMavenTraffic = async () => {
     if (!s.proxy || handoffLoading) return;
-    if (handoffInviteSent || s.proxy.provider_access_method === "email_sent") {
+    if (!inviteEligible) {
       await openNodeMaven("pricing");
       return;
     }
@@ -270,9 +281,6 @@ export function UsageView() {
   };
   const points = history?.data_points ?? [];
   const trends = historyNotice ? undefined : trafficTrends(points);
-  const proxyExhausted = isProxyTrafficExhausted(s.proxy);
-  const dashboardReady = handoffInviteSent || s.proxy?.provider_access_method === "email_sent";
-  const canBuyNodeMavenTraffic = gateState === "open" && proxyExhausted;
   const peak = peakPoint(points);
   const averageBytes = points.length ? (history?.total_bytes ?? 0) / points.length : 0;
 
@@ -281,7 +289,7 @@ export function UsageView() {
       <div className="claw-card control-card proxy-card proxy-usage-card">
         {s.proxy ? (
           <>
-            {s.proxyWarning && (
+            {s.proxyWarning && !isProxyTrafficGateMessage(s.proxyWarning) && (
               <div className="warning-banner">
                 <Icon name="exclamationmark.triangle.fill" size={14} />
                 {s.proxyWarning}
@@ -297,36 +305,31 @@ export function UsageView() {
                 {proxyExhausted && <p className="muted small">{translate("Free traffic is paused ·")} {humanBytes(s.proxy.remaining_bytes ?? 0)} {translate("remaining")}</p>}
                 <p className="muted small">{translate("Connect GitHub and star nextbrowser-oss/nextbrowser-app. Your 1 GB unlocks once the star is checked. If you remove the star later, the bonus pauses again.")}</p>
                 <div className="proxy-traffic-gate-actions">
-                  <button
-                    className="btn-bordered-prominent"
-                    type="button"
-                    onClick={openTrafficGateGitHub}
-                  >
-                    <Icon name="star.fill" size={13} />{translate("Open GitHub")}</button>
+                  {!githubStar?.githubUserId && s.accountOwnerId
+                    ? <GitHubConnectButton key={s.accountOwnerId} owner={s.accountOwnerId} primary />
+                    : <button className="btn-bordered-prominent" type="button" onClick={openTrafficGateGitHub}>
+                        <Icon name="star.fill" size={13} />{translate("Open GitHub")}
+                      </button>}
                   <button className="link small" type="button" onClick={openTrafficGateDiscord}>{translate("Questions? Ask in Discord")}</button>
                 </div>
               </div>
             )}
-            {s.proxy.provider === "nodemaven" && (canBuyNodeMavenTraffic || dashboardReady) && (
+            {s.proxy.provider === "nodemaven" && (canBuyNodeMavenTraffic || dashboardReady || showSetup) && (
               <div className={`nodemaven-handoff ${proxyExhausted ? "exhausted" : "ready"}`}>
                 <div className="nodemaven-handoff-copy">
                   <Icon name={proxyExhausted ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"} size={18} />
                   <div>
-                    <strong>{gateState === "blocked" ? translate("NodeMaven dashboard access") : proxyExhausted
+                    <strong>{showSetup || gateState === "blocked" ? translate("NodeMaven dashboard access") : proxyExhausted
                       ? dashboardReady || s.proxy.legacy_migrated ? translate("Proxy traffic has run out") : translate("Your free 1 GB has been used")
                       : translate("Your NodeMaven account is ready")}</strong>
-                    <p>
+                    {!showSetup && <p>
                       {gateState === "blocked" ? translate("Your dashboard remains available. Contact support about the paused proxy allowance before continuing browser work.")
                         : proxyExhausted
                         ? dashboardReady
                           ? translate("Buy more traffic in NodeMaven to continue. Your proxy credentials stay the same.")
                           : translate("Buy more traffic in NodeMaven to continue. We'll email you a link to set your password. Your proxy credentials stay the same.")
-                        : dashboardReady
-                          ? translate("Your NodeMaven dashboard is ready whenever you need more traffic.")
-                          : s.proxy.legacy_migrated
-                            ? translate("Your previous traffic balance is available. When it runs out, we'll email you a link to set up your NodeMaven account.")
-                            : translate("Your free 1 GB is active. When you need more, we'll email you a link to set up your NodeMaven account.")}
-                    </p>
+                        : translate("Your NodeMaven dashboard is ready whenever you need more traffic.")}
+                    </p>}
                     {s.proxy.provider_account_email && <span>{translate("NodeMaven account:")} {s.proxy.provider_account_email}</span>}
                   </div>
                 </div>
@@ -343,8 +346,8 @@ export function UsageView() {
                     <button className="btn-bordered" disabled={handoffLoading} type="button" onClick={() => void openNodeMaven("dashboard")}>
                       <Icon name="arrow.up.right" size={13} />{translate("Open NodeMaven dashboard")}</button>
                   )}
-                  {handoffInviteUnavailable && isTrustedNodeMavenURL(s.proxy.provider_access_url) && (
-                    <button className={proxyExhausted ? "btn-bordered" : "btn-bordered-prominent"} disabled={handoffLoading} type="button" onClick={() => void openNodeMaven("access")}>
+                  {showSetup && isTrustedNodeMavenURL(s.proxy.provider_access_url) && (
+                    <button className="btn-bordered" disabled={handoffLoading} type="button" onClick={() => void openNodeMaven("access")}>
                       <Icon name="person.crop.circle" size={13} />{translate("Set up account access")}</button>
                   )}
                   {canBuyNodeMavenTraffic && (
