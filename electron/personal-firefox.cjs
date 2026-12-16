@@ -114,7 +114,15 @@ function fileError(e) {
   return {busy,unreadable:!busy};
 }
 
-async function importHistory(source,dest) {
+function* firefoxVisits(db) {
+  for (const row of db.prepare('SELECT p.url,p.title,v.visit_date,v.visit_type '+visited+' ORDER BY v.id').iterate()) {
+    if (!Number.isSafeInteger(row.visit_date)) continue;
+    yield {url:row.url,title:row.title,time:chromiumEpoch + BigInt(row.visit_date),transition:row.visit_type === 9 ? 8 : Number(row.visit_type === 2)};
+  }
+}
+
+// Writes visits ({url,title,time in Chromium microseconds,transition core}) into a new Chromium History file.
+async function importHistory(visits,dest) {
   // Let the installed destination browser create its own version of the History schema.
   const temp = await fs.mkdtemp(path.join(path.dirname(dest),'.history-schema-'));
   try {
@@ -131,16 +139,14 @@ async function importHistory(source,dest) {
       const insertVisit = target.prepare('INSERT INTO visits(url,visit_time,from_visit,transition,visit_duration) VALUES(?,?,0,?,0)');
       const lookup = target.prepare('SELECT id FROM urls WHERE url=?');
       let count = 0;
-      const rows = source.prepare('SELECT p.url,p.title,v.visit_date,v.visit_type '+visited+' ORDER BY v.id');
-      for (const row of rows.iterate()) {
-        const url = webAddress(row.url);
-        if (!url || !Number.isSafeInteger(row.visit_date)) continue;
-        const date = chromiumEpoch + BigInt(row.visit_date);
-        const typed = Number(row.visit_type === 2);
+      for (const visit of visits) {
+        const url = webAddress(visit.url);
+        if (!url) continue;
+        const typed = Number(visit.transition === 1);
         const prior = lookup.get(url);
-        const id = prior?.id ?? insertURL.run(url,row.title || '',typed,date).lastInsertRowid;
-        if (prior) updateURL.run(typed,date,id);
-        insertVisit.run(id,date,0x30000000 + (row.visit_type === 9 ? 8 : typed));
+        const id = prior?.id ?? insertURL.run(url,visit.title || '',typed,visit.time).lastInsertRowid;
+        if (prior) updateURL.run(typed,visit.time,id);
+        insertVisit.run(id,visit.time,0x30000000 + visit.transition);
         count++;
       }
       target.exec('COMMIT');
@@ -164,7 +170,7 @@ async function snapshot(dir,dest,selected,writeTabSession) {
         if (!count) continue;
         await fs.writeFile(path.join(dest,'Bookmarks'),JSON.stringify(tree),{mode:0o600});
       } else if (kind === 'history') {
-        if (!await importHistory(places,dest)) throw Error('No transferable Firefox visits were found.');
+        if (!await importHistory(firefoxVisits(places),dest)) throw Error('No transferable Firefox visits were found.');
       } else if (kind === 'tabs') {
         const session = await sessionFile(dir);
         const urls = session && await readTabs(session.file);
@@ -178,4 +184,4 @@ async function snapshot(dir,dest,selected,writeTabSession) {
   return imported;
 }
 
-module.exports = {firefoxRoots,registered,inspect,snapshot};
+module.exports = {firefoxRoots,registered,inspect,snapshot,importHistory,fileError,chromiumEpoch};
