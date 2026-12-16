@@ -39,13 +39,16 @@
 .account-recovery-options { display: grid; gap: 6px; }
 .account-profile-columns {
   display: grid; grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.15fr);
-  align-items: stretch; gap: clamp(16px, 2vw, 28px);
+  align-items: start; gap: clamp(16px, 2vw, 28px);
 }
 .account-profile-summary, .account-network-data { min-width: 0; }
 .account-profile-summary.claw-card { padding: 14px; }
-.account-profile-summary:has(.account-activity-grid) { grid-template-rows: auto auto 1fr; }
+.account-profile-summary:has(.account-activity-grid) { align-content: start; }
 .account-profile-summary:only-child { grid-column: 1 / -1; }
-.account-network-data.claw-card { display: grid; grid-template-rows: max-content max-content; gap: 7px; padding: 14px; container: network-data / inline-size; }
+.account-network-data.claw-card {
+  display: grid; grid-template-rows: max-content max-content; gap: 7px; padding: 14px; container: network-data / inline-size;
+  box-sizing: border-box; max-height: min(560px, 75vh); overflow-y: auto; overscroll-behavior: contain;
+}
 .account-network-data h2 { margin: 0; font-size: 16px; }
 .account-network-note, .account-agent-sources { margin: 0; line-height: 1.45; }
 .account-network-section, .account-network-data > .account-network-row { border-top: 1px solid var(--line); padding-top: 7px; }
