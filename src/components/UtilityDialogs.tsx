@@ -21,7 +21,8 @@ export function UtilityDialogs() {
   }), [owner, workspaceId, setTab]);
   useEffect(() => { if (modal !== 'mcp') setProposal(undefined); }, [modal]);
   if (!modal) return null;
-  return <Dialog key={modal} title={modal === "connectors" ? translate("Connectors") : modal === "mcp" ? "MCP" : translate("Schedule")} onClose={close} className="utility-dialog">
-    {modal === "connectors" ? <ConnectorsView embedded /> : modal === "mcp" ? <McpView key={owner} proposal={owner === proposal?.owner ? proposal : undefined} /> : <ScheduledRunsPanel asPage embedded />}
+  if (modal === "scheduled") return <ScheduledRunsPanel asPage onClose={close} />;
+  return <Dialog key={modal} title={modal === "connectors" ? translate("Connectors") : "MCP"} onClose={close} className="utility-dialog">
+    {modal === "connectors" ? <ConnectorsView embedded /> : <McpView key={owner} proposal={owner === proposal?.owner ? proposal : undefined} />}
   </Dialog>;
 }

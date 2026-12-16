@@ -1,5 +1,5 @@
 import { formattingLocale, getLanguage, translate } from "../shared/lib/i18n";
-import { Tooltip } from "../shared/ui";
+import { Dialog, Tooltip } from "../shared/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useStore } from "../store";
 import { shouldDismissModalWithEscape } from "../lib/modalKeyboard";
@@ -16,7 +16,7 @@ import { DAILY_WEEKDAYS } from "../lib/scheduleDue";
 // Sentinel for the "create a dedicated chat" option in the session selector.
 const NEW_DEDICATED_CHAT = "__new_dedicated_chat__";
 
-export function ScheduledRunsPanel({ asPage = false, embedded = false }: { asPage?: boolean; embedded?: boolean }) {
+export function ScheduledRunsPanel({ asPage = false, onClose }: { asPage?: boolean; onClose?: () => void }) {
   const runs = useStore((s) => s.scheduledRuns);
   const chatTitle = useStore((s) => s.scheduledRunChatTitle);
   const setEnabled = useStore((s) => s.setScheduledRunEnabled);
@@ -70,16 +70,20 @@ export function ScheduledRunsPanel({ asPage = false, embedded = false }: { asPag
     .filter((conversation) => conversation.agent === editorAgent && conversation.workspaceId === workspaceId)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  return (
+  const createButton = (
+    <button className="btn-bordered-prominent" data-learn="schedule-new" onClick={() => { setExpanded(true); setEditor("new"); }}>
+      <Icon name="plus" size={14} /> {translate("New schedule")}
+    </button>
+  );
+  const panel = (
     <div className={(asPage ? "scheduled-page-card " : "") + "claw-card scheduled-panel"}>
-      {asPage && (
+      {asPage && !onClose && (
         <div className="page-head scheduled-page-head">
-          {!embedded && <div>
+          <div>
             <h2>{translate("Scheduled runs")}</h2>
             <p className="muted">{translate("Run recurring tasks in the background while this device is awake.")}</p>
-          </div>}
-          <button className="btn-bordered-prominent" data-learn="schedule-new" onClick={() => { setExpanded(true); setEditor("new"); }}>
-            <Icon name="plus" size={14} /> {translate("New schedule")}</button>
+          </div>
+          {createButton}
         </div>
       )}
       {!asPage && <div className="row scheduled-panel-head">
@@ -220,6 +224,11 @@ export function ScheduledRunsPanel({ asPage = false, embedded = false }: { asPag
       )}
     </div>
   );
+  return onClose ? (
+    <Dialog title={translate("Schedule")} headerActions={createButton} onClose={onClose} className="utility-dialog">
+      {panel}
+    </Dialog>
+  ) : panel;
 }
 
 function lastStarted(timestamp: number): string {
