@@ -3,8 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, PanelsTopLeft, X, MessagesSquare, Monitor, Settings, SlidersHorizontal } from "lucide-react";
 import type { Edge, LivePanel } from "../lib/liveDock";
 import { translate } from "../shared/lib/i18n";
-import { glassSurfaceClassName } from "../shared/ui";
-import { SearchableList, type SelectOption } from "../shared/ui/select/Select";
+import { glassSurfaceClassName, SearchableList, type SelectOption } from "../shared/ui";
 
 type Picker = { options: SelectOption[]; choose: (id: string) => void };
 type Submenu = "layout" | "session" | "process";
