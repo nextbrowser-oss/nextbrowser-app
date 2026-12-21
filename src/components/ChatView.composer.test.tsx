@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../shared/ui";
 import { useStore } from "../store";
 import { ChatView, type ChatDrafts } from "./ChatView";
-import { AGENTS } from "../agents";
+import { AGENTS, isBuiltinAgent } from "../agents";
 import { BUILTIN_PROVIDERS } from "../lib/builtinAgent";
+import { invoke } from "../electronBridge";
 
 vi.mock("../electronBridge", async importOriginal => ({
   ...await importOriginal<typeof import("../electronBridge")>(),
@@ -65,7 +66,7 @@ it("does not restore a sent first message when enqueue mounts a new tab", async 
 });
 
 const openPicker = () => fireEvent.click(screen.getByRole("button", { name: "Choose agent provider and model" }));
-const agentList = () => screen.getByRole("combobox", { name: "Agent for this project" });
+const providerList = () => screen.getByRole("combobox", { name: "Agent provider" });
 
 it("offers the full agent list and API providers in the composer, not in the welcome card", async () => {
   useStore.getState().newChat();
@@ -75,18 +76,122 @@ it("offers the full agent list and API providers in the composer, not in the wel
   openPicker();
   expect(await screen.findByText("Agent connected")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Choose agent provider and model" }).hasAttribute("data-tooltip-id")).toBe(false);
-  fireEvent.click(agentList());
-  expect(screen.getAllByRole("option").map(item => item.textContent?.trim())).toEqual(AGENTS.map(a => a.name));
-  const search = screen.getByRole("combobox", { name: "Search agents" });
+  expect(screen.queryByText("Agent for this project")).toBeNull();
+  expect(screen.getAllByRole("combobox")).toEqual([providerList()]);
+  expect(providerList().textContent).toBe("Codex");
+  fireEvent.click(providerList());
+  const options = () => screen.getAllByRole("option").map(item => item.textContent?.trim());
+  expect(options()).toEqual([...BUILTIN_PROVIDERS.map(p => p.name), ...AGENTS.filter(a => !isBuiltinAgent(a)).map(a => a.name)]);
+  const search = screen.getByRole("combobox", { name: "Search providers" });
+  expect(search.parentElement?.firstElementChild).toBe(search);
+  expect(document.activeElement).toBe(search);
   fireEvent.change(search, { target: { value: "herm" } });
-  expect(screen.getAllByRole("option")).toHaveLength(1);
+  expect(options()).toEqual(["Hermes Agent"]);
+  fireEvent.change(search, { target: { value: "OPENROUTER" } });
+  expect(options()).toEqual(["OpenRouter"]);
   fireEvent.keyDown(search, { key: "Escape" });
-  fireEvent.click(screen.getByRole("combobox", { name: "Agent provider" }));
-  expect(screen.getAllByRole("option").map(item => item.textContent?.trim())).toEqual(BUILTIN_PROVIDERS.map(p => p.name));
+  expect(providerList().textContent).toBe("Codex");
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+it("selects pi on Enter ahead of partial provider names and ignores the api: prefix", () => {
+  useStore.getState().newChat();
+  render(chat(new Map()));
+  openPicker();
+  fireEvent.click(providerList());
+  const search = screen.getByRole("combobox", { name: "Search providers" });
+  fireEvent.change(search, { target: { value: "pi" } });
+  const matches = screen.getAllByRole("option").map(item => item.textContent?.trim());
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(providerList().textContent).toBe("pi");
+  expect(useStore.getState().activeConversation()?.agent).toBe("pi");
+  expect(matches).toContain("Anthropic");
+  expect(matches).not.toContain("OpenRouter");
+});
+
+it("distinguishes the Gemini API from Gemini CLI and does not switch chats on API preview", async () => {
+  const id = useStore.getState().newChat();
+  render(chat(new Map()));
+  openPicker();
+  fireEvent.click(providerList());
+  const search = screen.getByRole("combobox", { name: "Search providers" });
+  fireEvent.change(search, { target: { value: "Gemini" } });
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByText("Add your Google Gemini API key to choose a model.")).toBeTruthy();
+  expect(providerList().textContent).toBe("Google Gemini");
+  expect(useStore.getState().activeConversation()).toMatchObject({ id, agent: "codex" });
+  expect(screen.queryByText("Agent connected")).toBeNull();
+  fireEvent.click(providerList());
+  fireEvent.click(screen.getByRole("option", { name: "Gemini CLI" }));
+  expect(screen.queryByRole("button", { name: "Provider settings" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Connect Gemini CLI" })).toBeTruthy();
+  expect(useStore.getState().activeConversation()).toMatchObject({ id, agent: "gemini" });
+});
+
+const choose = (name: string) => {
+  fireEvent.click(providerList());
+  fireEvent.click(screen.getByRole("option", { name }));
+};
+const settings = () => screen.getByRole<HTMLButtonElement>("button", { name: "Provider settings" });
+const statusCalls = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === "builtin_agent_status");
+
+it("keeps an explicit OpenRouter choice when saved NVIDIA settings arrive late", async () => {
+  useStore.setState({ agentId: "nextbrowser" });
+  render(chat(new Map()));
+  let resolveStatus!: (value: unknown) => void;
+  vi.mocked(invoke).mockClear().mockReturnValueOnce(new Promise(resolve => { resolveStatus = resolve; }));
+  openPicker();
+  expect(providerList().textContent).toBe("OpenRouter");
+  expect(settings().disabled).toBe(true);
+  choose("OpenRouter");
+
+  resolveStatus({ settings: { provider: "nvidia" }, keys: {} });
+  await waitFor(() => expect(settings().disabled).toBe(false));
+  expect(providerList().textContent).toBe("OpenRouter");
+  expect(statusCalls()).toHaveLength(1);
+});
+
+it("retries failed built-in settings when OpenRouter is selected again", async () => {
+  useStore.setState({ agentId: "nextbrowser" });
+  render(chat(new Map()));
+  vi.mocked(invoke).mockClear().mockRejectedValueOnce(new Error("Settings unavailable"));
+  openPicker();
+  expect((await screen.findByRole("alert")).textContent).toBe("Settings unavailable");
+  expect(providerList().textContent).toBe("OpenRouter");
+  expect(settings().disabled).toBe(true);
+  expect(statusCalls()).toHaveLength(1);
+
+  choose("OpenRouter");
+  expect(statusCalls()).toHaveLength(2);
+  await waitFor(() => expect(settings().disabled).toBe(false));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(providerList().textContent).toBe("OpenRouter");
+});
+
+it("retries failed settings on API change, keeps the chosen provider and reuses loaded settings", async () => {
+  render(chat(new Map()));
+  openPicker();
+  vi.mocked(invoke).mockClear().mockRejectedValueOnce(new Error("Settings unavailable"));
+  choose("NVIDIA");
+  expect((await screen.findByRole("alert")).textContent).toBe("Settings unavailable");
+  expect(settings().disabled).toBe(true);
+  expect(statusCalls()).toHaveLength(1);
+
+  choose("Anthropic");
+  expect(statusCalls()).toHaveLength(2);
+  expect(await screen.findByText("Add your Anthropic API key to choose a model.")).toBeTruthy();
+  expect(providerList().textContent).toBe("Anthropic");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(settings().disabled).toBe(false);
+
+  choose("Google Gemini");
+  expect(screen.getByText("Add your Google Gemini API key to choose a model.")).toBeTruthy();
+  expect(statusCalls()).toHaveLength(2);
 });
 
 const pickHermes = () => {
-  fireEvent.click(agentList());
+  fireEvent.click(providerList());
   fireEvent.click(screen.getByRole("option", { name: "Hermes Agent" }));
 };
 
@@ -109,7 +214,7 @@ it("can select an agent before the first project without creating an empty chat"
   render(chat(new Map()));
   fireEvent.change(message(), { target: { value: "First draft" } });
   openPicker();
-  expect(agentList().hasAttribute("disabled")).toBe(false);
+  expect(providerList().hasAttribute("disabled")).toBe(false);
   pickHermes();
   expect(useStore.getState().agentId).toBe("hermes");
   expect(useStore.getState().conversations).toHaveLength(0);
@@ -158,8 +263,11 @@ it.each([true, false])("lets an empty chat leave the built-in agent while it rep
   render(chat(new Map()));
   expect(screen.getByRole("button", { name: "Choose agent provider and model" }).hasAttribute("disabled")).toBe(false);
   openPicker();
-  expect(agentList().textContent).toBe("Nextbrowser agent");
-  expect((await screen.findByRole("combobox", { name: "Agent provider" })).hasAttribute("disabled")).toBe(true);
+  expect(await screen.findByText("OpenRouter")).toBeTruthy();
+  expect(providerList().hasAttribute("disabled")).toBe(false);
+  fireEvent.click(providerList());
+  expect(screen.queryByRole("option", { name: "NVIDIA" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Search providers" }), { key: "Escape" });
   expect(screen.getByRole("button", { name: "Provider settings" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Use model" }).hasAttribute("disabled")).toBe(true);
   if (!ready) expect(screen.getByRole("button", { name: "Set up Nextbrowser agent" }).hasAttribute("disabled")).toBe(true);
@@ -167,7 +275,7 @@ it.each([true, false])("lets an empty chat leave the built-in agent while it rep
   expect(useStore.getState().activeConversation()).toMatchObject({ id, agent: "hermes", messages: [] });
   expect(useStore.getState().conversations[0]).toEqual(original);
   expect(useStore.getState().runtime.nextbrowser.runningReplyId).toBe("other");
-  fireEvent.click(agentList());
+  fireEvent.click(providerList());
   expect(screen.queryByRole("option", { name: "Nextbrowser agent" })).toBeNull();
 });
 
@@ -190,7 +298,11 @@ it("keeps local connection available when the API agent is working in a separate
   render(chat(new Map()));
   openPicker();
   const login = await screen.findByRole("button", { name: "Sign in to Codex" });
-  expect(screen.getByRole("combobox", { name: "Agent provider" }).hasAttribute("disabled")).toBe(true);
+  expect(providerList().hasAttribute("disabled")).toBe(false);
+  expect(screen.queryByRole("button", { name: "Provider settings" })).toBeNull();
+  fireEvent.click(providerList());
+  expect(screen.queryByRole("option", { name: "OpenRouter" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Search providers" }), { key: "Escape" });
   fireEvent.click(login);
   expect(useStore.getState().loginAgent).toHaveBeenCalledOnce();
   expect(useStore.getState().authorizeAgent).not.toHaveBeenCalled();
@@ -222,8 +334,9 @@ it("lets a disconnected VPS chat connect its assigned CLI without offering local
   render(chat(new Map()));
   openPicker();
   const connect = await screen.findByRole("button", { name: "Connect Codex" });
-  expect(agentList().hasAttribute("disabled")).toBe(true);
-  expect(screen.queryByRole("combobox", { name: "Agent provider" })).toBeNull();
+  expect(providerList().hasAttribute("disabled")).toBe(true);
+  expect(providerList().textContent).toBe("Codex");
+  expect(screen.queryByText("Agent for this project")).toBeNull();
   expect(screen.queryByRole("button", { name: "Provider settings" })).toBeNull();
   fireEvent.click(connect);
   expect(useStore.getState().authorizeAgent).toHaveBeenCalledWith({ agentId: "codex" });
