@@ -99,8 +99,8 @@ try {
     const { useLearning } = await import("/src/features/learning/model/progress.ts");
     const practice = useLearning.getState().practice;
     const level = LEVELS.find((item) => item.id === practice?.levelId);
-    const target = level?.steps[practice?.stepIndex ?? -1]?.target;
-    return { practice, step: level?.steps[practice?.stepIndex ?? -1]?.id, targets: target === undefined ? [] : [target].flat() };
+    const step = level?.steps[practice?.stepIndex ?? -1];
+    return { practice, step: step?.id, targets: [step?.area ?? step?.target ?? []].flat() };
   });
 
   // How a person carries out each step once the coach points at it.
@@ -112,8 +112,6 @@ try {
       await click('[data-learn="nav-live"]');
       if (await page.locator(".recent-projects[role=dialog]").count()) await click('[data-learn="nav-live"]');
     },
-    "orientation/guide": () => click('[data-learn="nav-guide"]'),
-    "profiles/processes": () => click('[data-learn="nav-live"]'),
     "profiles/creator": () => click('[data-learn="create-profile"]'),
     "profiles/close": () => page.getByRole("button", { name: "Close profile creation" }).click(),
     "agent-chat/chat": () => click('[data-learn="nav-home"]'),
@@ -129,20 +127,19 @@ try {
       });
     },
     "agent-chat/picker": () => click('[data-learn="agent-picker"]'),
-    "agent-chat/draft": async () => {
-      await click('[data-learn="agent-picker"]');
-      await page.locator('[data-learn="composer"]:visible').fill("Open example.com and tell me the page title");
-    },
+    "agent-chat/draft": () => page.locator('[data-learn="composer"]:visible').fill("Open example.com and tell me the page title"),
     "proxies/list": () => click('[data-learn="nav-proxy"]'),
     "proxies/create": () => click('[data-learn="proxy-create"]'),
     "proxies/close": () => page.keyboard.press("Escape").then(async () => {
       if (await page.locator(".manual-proxy-modal").count()) await page.locator(".manual-proxy-modal").getByRole("button", { name: /Close|Back|Cancel/ }).first().click();
     }),
-    "skills/extensions": () => click('[data-learn="nav-extensions"]'),
-    "skills/skills": () => click('[data-learn="nav-skills"]'),
+    "skills/skills": async () => {
+      await click('[data-learn="nav-extensions"]');
+      await click('[data-learn="nav-skills"]');
+    },
     "skills/mine": () => click('[data-learn="skills-tab-my-skills"]'),
+    // The level opens the chat by itself.
     "automation/open": async () => {
-      await click('[data-learn="nav-home"]');
       await click('[data-learn="new-tab"]');
       await click('[data-learn="view-automation"]');
     },
@@ -164,12 +161,21 @@ try {
       const { practice, step, targets } = await levelOf();
       if (!practice || practice.finished) break;
       const title = await coachTitle.textContent();
+      if (step === "draft") {
+        // The model choice still lies over the message field: no shade until it is closed.
+        await coach.getByText("Another window covers the control.").waitFor();
+        assert.equal(await page.locator(".learn-shade").count(), 0);
+        await page.keyboard.press("Escape");
+      }
       if (targets.length) {
         // The coach always has something on screen to point at.
         await page.locator(".learn-spotlight").waitFor({ timeout: 2000 }).catch(async () => {
           await page.screenshot({ path: path.join(out, `fail-${levelId}-${step}.png`) });
           assert.fail(`${levelId}/${step}: none of ${targets.join(", ")} is on screen to highlight`);
         });
+        assert.equal(await page.locator(".learn-shade").count(), 1, `${levelId}/${step}: the rest of the window is dark`);
+        assert.equal(await page.locator(".learn-shade").evaluate((element) => getComputedStyle(element).pointerEvents), "none", "clicks outside the control still work");
+        if (/^(close|draft)$/.test(step)) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, `step-${levelId}-${step}.png`) }); }
         if (steps === 0) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(out, `${String(index + 2).padStart(2, "0")}-${levelId}-coach.png`) }); }
       }
       const action = doStep[`${levelId}/${step}`];
@@ -178,6 +184,7 @@ try {
       // The coach ticks the step, then shows the next one or the reward.
       await page.waitForFunction((title) => {
         const coach = document.querySelector(".learn-coach");
+        if (document.querySelector(".learn-course")) return true;
         return !coach || coach.classList.contains("is-finished") || coach.querySelector("h3")?.textContent !== title;
       }, title, { timeout: 5000 }).catch(async (error) => {
         await page.waitForTimeout(700);
@@ -186,11 +193,38 @@ try {
       });
       steps += 1;
     }
+    if (index === levelIds.length - 1) {
+      // The last level ends the whole path.
+      const course = page.getByRole("dialog", { name: "Learning complete!" });
+      await course.waitFor();
+      assert.equal(await course.locator(".learn-badge").count(), 7);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(out, "09-course-complete.png") });
+      await course.getByRole("button", { name: "Start your first task" }).click();
+      await course.waitFor({ state: "detached" });
+      const composer = page.locator('[data-learn="composer"]:visible');
+      await composer.waitFor();
+      // The task written in the chat level is still there and is not replaced.
+      assert.equal(await composer.inputValue(), "Open example.com and tell me the page title");
+      // With an empty field the example is filled in.
+      await composer.fill("");
+      await page.evaluate(async () => {
+        const { useLearning } = await import("/src/features/learning/model/progress.ts");
+        useLearning.setState({ practice: { levelId: "schedules", stepIndex: 2, finished: true, courseFinished: true } });
+      });
+      await course.getByRole("button", { name: "Start your first task" }).click();
+      await page.getByText("Example loaded.").waitFor();
+      assert.match(await composer.inputValue(), /^Open example\.com in the selected profile/);
+      await page.screenshot({ path: path.join(out, "09-first-task.png") });
+      await page.evaluate(async () => { const { useStore } = await import("/src/store.ts"); useStore.getState().setTab("guide"); });
+      console.log(`ok ${index + 1} - ${levelId}: ${steps} steps, then the final screen and the first task`);
+      break;
+    }
     await coachTitle.filter({ hasText: "Level complete!" }).waitFor();
     await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, `${String(index + 2).padStart(2, "0")}-${levelId}-done.png`) });
     const next = coach.getByRole("button", { name: /^Next level/ });
-    if (index < levelIds.length - 1) assert.ok(await next.count(), `${levelId} offers the next level`);
+    assert.ok(await next.count(), `${levelId} offers the next level`);
     await coach.getByRole("button", { name: "Back to the Guide" }).click();
     await page.locator(".learn-node.is-complete").nth(index).waitFor();
     console.log(`ok ${index + 1} - ${levelId}: ${steps} steps`);
