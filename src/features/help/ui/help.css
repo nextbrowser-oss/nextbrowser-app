@@ -99,6 +99,11 @@
 .faq-suggestions .faq-search > svg { display: none; }
 .faq-suggestions .faq-search input { color: var(--text); font-size: 12px; }
 .faq-suggestions .faq-search input::-webkit-search-cancel-button { margin-left: 6px; cursor: pointer; }
+@property --fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (prefers-reduced-motion: no-preference) {
+  .faq-suggestions-list { transition: --fade-left 0.18s ease, --fade-right 0.18s ease; }
+}
 .faq-suggestions-list {
   flex: 1;
   min-width: 0;
