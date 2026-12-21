@@ -21,7 +21,8 @@ import { LiveBrowserToolbar } from "./LiveBrowserToolbar";
 import "./liveView.css";
 
 type LiveState = "idle" | "needs-download" | "needs-native-restart" | "needs-permission" | "connecting" | "live" | "error";
-type LiveWindowSession = { id: string; attached: boolean };
+// macOS also repeats where the helper placed the browser.
+type LiveWindowSession = { id: string; attached: boolean; visible?: boolean; frame?: LiveWindowFrame | null };
 // macOS: the helper could not move the browser window without Accessibility.
 type LiveWindowPermission = { permission: "accessibility" };
 const nativeWindowPlatform = () => ["win32", "darwin"].includes(window.nextbrowser?.platform ?? "");
@@ -54,12 +55,17 @@ function shouldSendKeyEvent(event: KeyboardEvent) {
 // Hover moves are sent at most this often while no button is pressed.
 const LIVE_HOVER_INTERVAL_MS = 50;
 
-export function LiveView({ active, requestedKey, profileOptions, controlsOpen, onControlsChange, controlsAccessory, onOverview }: {
+// How long the panel may stay empty before offering to attach the browser again.
+const BROWSER_LOST_GRACE_MS = 3000;
+// How long the helper may take to bring the browser back after the user asked.
+const BROWSER_RECOVERY_MS = 4000;
+
+export function LiveView({ active, requestedKey, profileOptions, controlsAnchor, onControlsClose, controlsAccessory, onOverview }: {
   active: boolean;
   requestedKey: string;
   profileOptions: LiveSessionOption[];
-  controlsOpen: boolean;
-  onControlsChange: (open: boolean) => void;
+  controlsAnchor: HTMLElement | null;
+  onControlsClose: () => void;
   controlsAccessory?: ReactNode;
   onOverview: () => void;
 }) {
@@ -70,6 +76,10 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   const liveWindowRef = useRef<LiveWindowSession | null>(null);
   // macOS: whether the helper placed the browser, and its real frame.
   const browserPlacement = useRef<{ visible: boolean; frame: LiveWindowFrame | null }>({ visible: false, frame: null });
+  // macOS: the helper kept the window attached but could not show it in the
+  // panel for a while (another Space, a replaced or closed browser window).
+  const [browserLost, setBrowserLost] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const nativeStage = useRef<HTMLDivElement>(null);
   const nativeLayoutActive = useRef(active);
   nativeLayoutActive.current = active;
@@ -173,7 +183,9 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   };
 
   const updateLiveWindow = (session: LiveWindowSession | null) => {
-    if (session?.id !== liveWindowRef.current?.id) browserPlacement.current = { visible: false, frame: null };
+    if (session?.id !== liveWindowRef.current?.id) {
+      browserPlacement.current = { visible: session?.visible ?? false, frame: session?.frame ?? null };
+    }
     liveWindowRef.current = session;
     setLiveWindow(session);
   };
@@ -539,7 +551,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   useEffect(() => {
     if (!active) {
       autoStarted.current = "";
-      onControlsChange(false);
+      onControlsClose();
       return;
     }
     const previous = liveSelection.current;
@@ -557,7 +569,29 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     void launchAndStream(key);
     // The stream actions use the current render; rerun only when its target or readiness changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsChange]);
+  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsClose]);
+
+  // The same helper tries again: it already knows the browser window, while a
+  // new one has to find it first. If that fails, offer a restart.
+  const recoverLiveWindow = async () => {
+    const session = liveWindowRef.current;
+    if (!session || recovering) return;
+    setRecovering(true);
+    try {
+      const next = await invoke<LiveWindowSession | null>("live_window", {
+        operation: "recover", id: session.id, layout: liveWindowLayout(nativeStage.current, active),
+      }).catch(() => null);
+      const deadline = Date.now() + BROWSER_RECOVERY_MS;
+      while (next && !browserPlacement.current.visible && liveWindowRef.current === session && Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 100));
+      }
+      if (liveWindowRef.current !== session || (next && browserPlacement.current.visible)) return;
+      stop();
+      setState("needs-native-restart");
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const changeLiveWindow = async (operation: "detach" | "embed") => {
     const session = liveWindowRef.current;
@@ -584,9 +618,25 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     let pending = false;
     let dirty = false;
     let lastLayout = "";
+    // Without a placed browser the panel stays opaque and empty. After a
+    // grace period offer to bring the window back. A browser hidden on
+    // purpose (a modal, another tab, a covered app window) is not lost.
+    let lostTimer = 0;
+    const watchPlacement = () => {
+      const lost = window.nextbrowser?.platform === "darwin" && active && liveWindow.attached &&
+        !browserPlacement.current.visible && !document.hidden && !("hidden" in liveWindowLayout(nativeStage.current, active));
+      if (!lost) {
+        if (lostTimer) window.clearTimeout(lostTimer);
+        lostTimer = 0;
+        setBrowserLost(false);
+      } else if (!lostTimer) {
+        lostTimer = window.setTimeout(() => { if (!disposed) setBrowserLost(true); }, BROWSER_LOST_GRACE_MS);
+      }
+    };
     const sync = async (checkStatus = false) => {
       if (disposed) return;
       if (pending) { dirty = true; return; }
+      watchPlacement();
       const layout = liveWindowLayout(nativeStage.current, active);
       if (window.nextbrowser?.platform === "darwin") {
         const { visible, frame } = browserPlacement.current;
@@ -601,7 +651,16 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         const result = await invoke<LiveWindowSession | null>("live_window", {
           operation: changed ? "layout" : "status", id: liveWindow.id, layout,
         });
-        if (!disposed && liveWindowRef.current === liveWindow && !result) stop();
+        if (!disposed && liveWindowRef.current === liveWindow) {
+          if (!result) stop();
+          else if (result.visible !== undefined) {
+            const next = { visible: result.visible, frame: result.frame ?? null };
+            if (JSON.stringify(next) !== JSON.stringify(browserPlacement.current)) {
+              browserPlacement.current = next;
+              dirty = true;
+            }
+          }
+        }
       } catch {
         if (!disposed && liveWindowRef.current === liveWindow) {
           stop();
@@ -625,6 +684,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     });
     const stopVisible = window.nextbrowser?.on?.("live-window:visible", visible => {
       browserPlacement.current.visible = visible === true;
+      watchPlacement();
       void sync(true);
     });
     const resize = new ResizeObserver(schedule);
@@ -632,10 +692,13 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     const mutation = new MutationObserver(schedule);
     mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-modal"] });
     window.addEventListener("resize", schedule);
+    watchPlacement();
     void sync(true);
     const timer = window.setInterval(() => void sync(true), 1000);
     return () => {
       disposed = true;
+      if (lostTimer) window.clearTimeout(lostTimer);
+      setBrowserLost(false);
       stopFrame?.();
       stopVisible?.();
       setLiveWindowHole(null);
@@ -847,6 +910,10 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
           <strong>{translate("The browser is in a separate window")}</strong>
           <button className="btn-bordered-prominent" onClick={() => void changeLiveWindow("embed")}>{translate("Return to Nextbrowser")}</button>
         </div>}
+        {liveWindow?.attached && browserLost && <div className="live-empty-panel" role="status">
+          <strong>{translate("Couldn't show the browser")}</strong>
+          <button className="btn-bordered-prominent" disabled={recovering} onClick={() => void recoverLiveWindow()}>{translate("Show again")}</button>
+        </div>}
         {state === "needs-download" && chosenTarget && chosenTarget.runtime !== "multilogin" && (
           <div className="live-empty-panel">
             <Icon name="arrow.down.circle.fill" size={32} className="muted" />
@@ -900,7 +967,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
             <Icon name="video.fill" size={34} className="muted" />
             <strong>{launchTarget ? translate("Browser view is off") : translate("No browser profile selected")}</strong>
             <p className="muted">
-              {launchTarget ? translate("Resume the browser in Processes.") : translate("Open process controls to manage profiles in this workspace.")}
+              {launchTarget ? translate("Resume the browser in Processes.") : translate("Right-click the Processes tab to choose a profile.")}
             </p>
             {launchTarget && <button
               className="btn-bordered-prominent live-stream-btn"
@@ -966,7 +1033,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         {stage}
         {inputWarning && <div className="live-input-warning" role="status">{inputWarning}</div>}
       </>}
-      {active && <LiveControls open={controlsOpen} onOpenChange={onControlsChange}>
+      {active && <LiveControls anchor={controlsAnchor} onClose={onControlsClose}>
         {controlsAccessory}
         <IconButton appearance="plain" label={translate("All Processes")} text={translate("Processes")} onClick={onOverview}><Glyph name="activity" size={14} /></IconButton>
         <div className="live-controls">

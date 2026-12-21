@@ -1,5 +1,5 @@
 const overlaySelector = [
-  ".live-controls-trigger", ".shared-popover", ".shared-select-flyout:popover-open",
+  ".shared-popover", ".shared-select-flyout:popover-open",
   "[data-tooltip-content]", ".live-input-warning",
 ].join(",");
 

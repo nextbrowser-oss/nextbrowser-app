@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../electronBridge";
 import { showLiveStartPage } from "../lib/liveStartPage";
@@ -23,11 +23,11 @@ vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
 vi.mock("../lib/liveStartPage", () => ({ showLiveStartPage: vi.fn(async () => {}) }));
 
 const session = { id: "native-session", attached: true };
-const onControlsChange = () => {};
+const onControlsClose = () => {};
 const localKey = clawbrowserTargetKey("local");
-const mount = () => render(<TooltipProvider><LiveView active controlsOpen requestedKey={localKey}
+const mount = () => render(<TooltipProvider><LiveView active controlsAnchor={document.body} requestedKey={localKey}
   profileOptions={[{ key: localKey, label: "Local", running: true, target: { runtime: "clawbrowser", profile: "local" } }]}
-  onControlsChange={onControlsChange} onOverview={() => {}} /></TooltipProvider>);
+  onControlsClose={onControlsClose} onOverview={() => {}} /></TooltipProvider>);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -37,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -66,3 +67,63 @@ it("offers a restart when the running profile has no window to attach", async ()
   expect(showLiveStartPage).not.toHaveBeenCalled();
   expect(state.startRemoteStream).not.toHaveBeenCalled();
 });
+
+function mockMac(placement: () => { visible?: boolean }, onRecover = () => {}) {
+  const handlers: Record<string, (value: unknown) => void> = {};
+  vi.stubGlobal("nextbrowser", { platform: "darwin", on: (channel: string, handler: (value: unknown) => void) => {
+    handlers[channel] = handler;
+    return () => {};
+  } });
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  // jsdom has no layout; an empty panel would count as hidden on purpose.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 800, 600));
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "live_window_available") return true;
+    if (command === "live_window_permission") return { trusted: true };
+    if (command !== "live_window") throw new Error(`Unexpected command: ${command}`);
+    if (args?.operation === "release") return null;
+    if (args?.operation === "recover") onRecover();
+    return { ...session, ...placement() };
+  });
+  return handlers;
+}
+const pause = (ms: number) => act(() => new Promise(resolve => setTimeout(resolve, ms)));
+const showAgain = () => screen.queryByRole("button", { name: "Show again" });
+
+it("trusts the placement in the start reply when the first macOS event came too early", async () => {
+  mockMac(() => ({ visible: true }));
+  mount();
+  await screen.findByRole("button", { name: "Open in separate window" });
+  await pause(3500);
+  expect(showAgain()).toBeNull();
+}, 15_000);
+
+it("brings a lost macOS browser back with the same helper", async () => {
+  let visible = false;
+  mockMac(() => ({ visible }), () => { visible = true; });
+  mount();
+  (await screen.findByRole("button", { name: "Show again" }, { timeout: 5000 })).click();
+  await vi.waitFor(() => expect(showAgain()).toBeNull(), { timeout: 3000 });
+  expect(invoke).toHaveBeenCalledWith("live_window", expect.objectContaining({ operation: "recover", id: session.id }));
+  expect(invoke).not.toHaveBeenCalledWith("live_window", expect.objectContaining({ operation: "release" }));
+  expect(screen.queryByRole("button", { name: "Restart in Processes" })).toBeNull();
+}, 15_000);
+
+it("offers a restart when the macOS browser cannot be brought back", async () => {
+  mockMac(() => ({ visible: false }));
+  mount();
+  (await screen.findByRole("button", { name: "Show again" }, { timeout: 5000 })).click();
+  await screen.findByRole("button", { name: "Restart in Processes" }, { timeout: 6000 });
+}, 15_000);
+
+it("does not call the macOS browser lost while a modal covers it", async () => {
+  mockMac(() => ({ visible: false }));
+  const modal = document.body.appendChild(document.createElement("div"));
+  modal.className = "modal-overlay";
+  try {
+    mount();
+    await screen.findByRole("button", { name: "Open in separate window" });
+    await pause(3500);
+    expect(showAgain()).toBeNull();
+  } finally { modal.remove(); }
+}, 15_000);

@@ -233,6 +233,7 @@ const {
   runCommand,
 } = require("./command-runner.cjs");
 const { terminateProcessTree } = require("./process-tree.cjs");
+const { stopLocalBrowsers } = require("./browser-quit.cjs");
 const {
   createPersonalProxy,
   deletePersonalProxy,
@@ -540,6 +541,8 @@ const journeyReporter = require("./journey.cjs").createJourneyReporter({
 let appQuitting = false;
 let quittingForUpdate = false;
 let quitFlushStarted = false;
+let browserStopPromise = null;
+let browsersStopped = false;
 
 function systemVersion() {
   try {
@@ -1299,9 +1302,13 @@ async function executeNextctlRaw(commandArgs, options = {}) {
           accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write, nativeProxyMeters,
         }).catch(() => undefined)
       : undefined;
+    // Quitting cancels commands by request id, so every launch needs one.
+    const launchOptions = requiresBrowserRuntime(adaptedArgs) && !options.requestId
+      ? { ...options, requestId: `launch:${randomUUID()}` } : options;
     try {
+      if (browserStopPromise && requiresBrowserRuntime(adaptedArgs)) throw userError("Nextbrowser is closing.");
       const extraEnv = { ...options.extraEnv, NBC_DESKTOP_PROXY_METER: meter?.token ?? "" };
-      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, options);
+      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, launchOptions);
       if (result.code !== 0) meter?.close();
       return result;
     } catch (error) {
@@ -2756,13 +2763,19 @@ async function invokeCommand(command, args = {}, sender) {
       if (appUpdateStatus.status !== "downloaded" || quittingForUpdate || browserRuntimeInstaller?.isActive()) return false;
       try {
         // The installer takes over on quit; error reports wait for next launch.
+        // Browsers close first: the installer may end this process early.
         quittingForUpdate = true;
         await prepareScheduleQuit(BrowserWindow.getAllWindows().find(window => chromeWindows.has(window)));
+        appQuitting = true;
+        await stopBrowsersForQuit();
         errorReporter.persistSync();
         autoUpdater.quitAndInstall(process.platform === "win32", true);
         return true;
       } catch (error) {
         quittingForUpdate = false;
+        appQuitting = false;
+        browserStopPromise = null;
+        browsersStopped = false;
         reportUpdaterError(error, "install");
         return false;
       }
@@ -4101,7 +4114,16 @@ function createWindow() {
     if (!scheduleWorker) window.webContents.send("schedule:foreground");
   });
   window.on("close", (event) => {
-    if (!nativeWindowCloseReady && liveWindows.hasWork(window)) {
+    // Quitting closes the browsers first; a second click must not skip that.
+    if (browserStopPromise && !browsersStopped) {
+      event.preventDefault();
+      return;
+    }
+    const mainWindows = BrowserWindow.getAllWindows().filter(candidate => chromeWindows.has(candidate));
+    // Outside macOS closing the last window quits the app, and quitting
+    // releases the Live browser itself, after it has been closed.
+    const quits = process.platform !== "darwin" && !appQuitting && mainWindows.length === 1;
+    if (!quits && !nativeWindowCloseReady && liveWindows.hasWork(window)) {
       event.preventDefault();
       if (nativeWindowClosing) return;
       nativeWindowClosing = true;
@@ -4113,7 +4135,6 @@ function createWindow() {
       return;
     }
     if (appQuitting || allowedWindowClose.has(window)) return;
-    const mainWindows = BrowserWindow.getAllWindows().filter(candidate => chromeWindows.has(candidate));
     if (mainWindows.length !== 1) return;
     event.preventDefault();
     if (checkingWindowClose.has(window)) return;
@@ -4538,6 +4559,36 @@ app.on("open-url", (event, url) => {
   event.preventDefault();
   handleDeepLink(url);
 });
+function stopLocalWork() {
+  for (const child of children.values()) child.kill();
+  for (const run of builtinAgentRuns.values()) run.abort();
+  for (const terminal of terminals.values()) terminal.process.kill();
+  terminals.clear();
+  agentControlScopes.clear();
+  agentControlArtifactScopes.clear();
+  agentControlProfileOwners.clear();
+  cancelAllCommands();
+  cancelAllAutomationRecipes();
+  cancelAllAutomationElementPicks();
+  cancelAllAutomationPageRecordings();
+}
+// nextctl starts browsers detached, so they outlive this process unless they
+// are stopped here. Agents and launches stop first: they could open another.
+function stopBrowsersForQuit() {
+  browserStopPromise ??= (async () => {
+    stopLocalWork();
+    const nextctl = verifiedNextctlBin || await resolveNextctl().catch(() => null);
+    await stopLocalBrowsers({
+      runtimeRoot: nextbrowserRuntimeRoot(),
+      nextctl: async (args, timeoutMs) => {
+        if (!nextctl) throw new Error("nextctl not found");
+        return run(nextctl, ["--verify-on-start-only", ...args], {}, { timeoutMs });
+      },
+    });
+    browsersStopped = true;
+  })();
+  return browserStopPromise;
+}
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", (event) => {
   if (gotLock && !scheduleWorker && !quittingForUpdate && !scheduleQuitPrepared) {
@@ -4548,6 +4599,14 @@ app.on("before-quit", (event) => {
     } else {
       void scheduleQuitPreparation.then(() => { if (!appQuitting) app.quit(); });
     }
+    return;
+  }
+  // Browsers close before the app window: detaching a Live browser or hiding
+  // the app first would leave the browser alone on the screen meanwhile.
+  if (gotLock && !browsersStopped) {
+    event.preventDefault();
+    appQuitting = true;
+    void stopBrowsersForQuit().finally(() => { browsersStopped = true; app.quit(); });
     return;
   }
   if (drainingLiveWindows) {
@@ -4579,23 +4638,13 @@ app.on("before-quit", (event) => {
   clientEnvironment.stop();
   for (const socket of remoteSignalSockets.values()) socket.close();
   remoteSignalSockets.clear();
-  for (const child of children.values()) child.kill();
-  for (const run of builtinAgentRuns.values()) run.abort();
-  for (const terminal of terminals.values()) terminal.process.kill();
-  terminals.clear();
-  agentControlScopes.clear();
-  agentControlArtifactScopes.clear();
-  agentControlProfileOwners.clear();
+  stopLocalWork();
   agentControlServer?.close();
   void startPageServer?.close();
   startPageTransports.close();
   for (const pending of startPageRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Nextbrowser is closing.')); }
   startPageRequests.clear();
   agentControlServer = null;
-  cancelAllCommands();
-  cancelAllAutomationRecipes();
-  cancelAllAutomationElementPicks();
-  cancelAllAutomationPageRecordings();
 });
 app.on("will-quit", () => {
   // A scheduler handoff or reset relaunches this executable immediately.

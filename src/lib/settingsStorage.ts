@@ -17,7 +17,6 @@ export const PERSISTENT_SETTINGS: readonly string[] = [
   "nextbrowser.projectsPinned",
   "nextbrowser.projectsDockWidth",
   "nextbrowser.projectSort",
-  "nextbrowser.liveControlsPosition",
   "activeWorkspaceId",
   "activeConversationId:*",
   "lastAgent",

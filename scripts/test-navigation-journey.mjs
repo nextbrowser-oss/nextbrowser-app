@@ -231,7 +231,6 @@ try {
   const liveViewer = page.locator('.remote-live-webview');
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]), [['live-preview'], ['live-preview']]);
-  const liveButton = page.getByRole('button', { name: 'Show process controls', exact: true });
   const sideTabs = page.locator('.live-workspace-tabs');
   const livePill = page.locator('.live-workspace-pill');
   const rename = livePill.getByRole('button', { name: /^Rename session:/ });
@@ -342,19 +341,12 @@ try {
   assert.ok((await browserPane.boundingBox()).x < (await chatPane.boundingBox()).x);
   assert.equal(await liveFrame.evaluate(node => node === document.querySelector('.remote-live-webview')), true);
   assert.notEqual(await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1')), initialLayout);
-  const initial = await liveButton.boundingBox();
   const fullWindow = await liveViewer.boundingBox();
-  assert.ok(initial.x >= fullWindow.x && initial.x <= fullWindow.x+20, 'controls stay inside the browser');
+  assert.equal(await page.locator('.live-controls-trigger').count(), 0, 'no floating button covers the browser');
   assert.equal(await chrome.isVisible(), true);
   assert.equal(await page.locator('#app-sidebar').isVisible(), true);
-  await page.mouse.move(initial.x + initial.width / 2, initial.y + initial.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(340, 630, { steps: 8 });
-  await page.mouse.up();
   assert.equal(await page.getByRole('dialog', { name: 'Process controls', exact: true }).count(), 0);
-  const moved = await liveButton.boundingBox();
-  assert.ok(moved.x > 200 && moved.y < initial.y - 100, 'dragging moves the controls button');
-  await liveButton.click();
+  await liveTab.click({ button: 'right' });
   const liveControls = page.getByRole('dialog', { name: 'Process controls', exact: true });
   await liveControls.waitFor();
   const [processesLabel] = await textContrast(page, [".live-controls-panel .shared-icon-button--plain"]);
@@ -373,6 +365,8 @@ try {
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.streamed), ['live-preview'],
     'returning the viewer does not start another remote session');
+  // Moving to the separate window may have closed the menu.
+  if (!await liveControls.isVisible()) await liveTab.click({ button: 'right' });
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await liveViewer.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: 'Resume browser', exact: true }).isVisible(), true);
@@ -388,7 +382,7 @@ try {
   await card.click();
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), ['live-preview'], 'opening the preview reuses the running profile');
-  await liveButton.click();
+  await liveTab.click({ button: 'right' });
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await chrome.getByRole('button', { name: 'Back to main view' }).click();
   await page.evaluate(async () => {
@@ -420,12 +414,9 @@ try {
   await page.evaluate(() => { window.__liveRuntimeAvailable = true; });
   await page.getByRole('button', { name: 'Retry connection', exact: true }).click();
   await liveViewer.waitFor();
-  const restored = await liveButton.boundingBox();
-  assert.ok(Math.abs(restored.x + restored.width / 2 - 340) <= 1 &&
-    Math.abs(restored.y + restored.height / 2 - 630) <= 1, 'button position survives leaving and reopening Live');
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]),
     [['live-preview', '__default', '__default'], ['live-preview', 'live-preview', '__default']]);
-  await liveButton.click();
+  await liveTab.click({ button: 'right' });
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await chrome.getByRole('button', { name: 'Back to main view' }).click();
   await page.evaluate(async () => {

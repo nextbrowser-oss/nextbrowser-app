@@ -24,13 +24,15 @@ type Gesture = { id: number; capture: HTMLElement; x: number; y: number } & (
 const builtInNames = { live: "Processes", projects: "Projects" };
 const rectStyle = ({ left, top, width, height }: Rect): CSSProperties => ({ left, top, width, height });
 
-export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSessions, onOpenBrowser, projectsRef, chat, children, dock, apps, owner, onGuestReady, automation }: {
+export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSessions, onOpenBrowser, projectsRef, chat, children, dock, apps, owner, onGuestReady, onLiveMenu, automation }: {
   visible: boolean; live: boolean; browserOpen: boolean; onToggle: () => void; automation: boolean;
   liveSessions: LiveSessionOption[]; onOpenBrowser: (key?: string) => void;
   dock: ReturnType<typeof useSessionDock>; projectsRef: RefCallback<HTMLDivElement>;
   chat: (id: string | undefined, active: boolean) => ReactNode; children: ReactNode;
   apps: readonly (AppInfo & { generation: string })[]; owner?: string;
   onGuestReady?: (id: string) => void;
+  /** Opens the process menu at the Processes tab, or closes it with null. */
+  onLiveMenu?: (anchor: HTMLElement | null) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ left: 0, top: 0, width: 0, height: 0 });
@@ -155,6 +157,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
   function place(panel: LivePanel, dest: Drop) {
     dismissMenu();
     if (dest.target === "chat" && dock.mainClosed) dock.showChat();
+    onLiveMenu?.(null);
     setLayout(dockPanel(layout, panel, dest.target, dest.edge));
     if (!browserOpen && (panel === "live" || dest.target === "live")) {
       if (live) onToggle();
@@ -286,20 +289,29 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
             onWheel={e => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }}>
             {group.tabs.map((tab, i) => {
               const session = automation ? undefined : sessions.get(tab);
+              const processMenu = tab === "live" && onLiveMenu;
               const chosen = group.selected === tab;
               return <div className="live-tab-entry" key={tab} data-selected={chosen || undefined} role="presentation"
                 onContextMenu={event => {
                   if ((event.target as HTMLElement).closest(".session-name-form")) return;
                   event.preventDefault();
+                  if (processMenu && !event.shiftKey) {
+                    dismissMenu(); cancel(); processMenu(document.getElementById("live-tab-live")); return;
+                  }
+                  onLiveMenu?.(null);
                   const box = event.currentTarget.getBoundingClientRect();
                   setHoverEdge(undefined);
                   setMenu({ panel: tab, x: event.clientX || box.left, y: box.bottom + 7 });
                 }}>
-                <Tooltip content={translate("Drag %1 to move panel", name(tab))}>
+                <Tooltip content={processMenu ? translate("Drag %1 to move panel. Right-click for options.", name(tab)) : translate("Drag %1 to move panel", name(tab))}>
                   <button type="button" role="tab" id={"live-tab-" + tab} aria-controls={tab === "live" ? "live-browser-pane" : "live-side-" + tab}
                     data-lifted={dragging === tab || undefined} aria-selected={chosen} tabIndex={chosen ? 0 : -1}
-                    onClick={() => activate(tab)} onPointerDown={event => begin(event, tab)}
+                    onClick={() => activate(tab)} aria-haspopup={processMenu ? "dialog" : undefined}
+                    onPointerDown={event => { if (event.button === 0) onLiveMenu?.(null); begin(event, tab); }}
                     onKeyDown={event => {
+                      if (processMenu && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+                        event.preventDefault(); dismissMenu(); cancel(); processMenu(event.currentTarget); return;
+                      }
                       if (dockShortcut(event, tab) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                       event.preventDefault();
                       const tabs = group.tabs;
