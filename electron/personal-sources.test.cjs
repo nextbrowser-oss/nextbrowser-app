@@ -126,7 +126,15 @@ test('Safari bookmarks and history are found and bookmarks import into a profile
   assert.deepEqual(roots.other.children.map(c => c.name),['Menu','Reading List']);
   assert.equal((await call('choose_source')).items.bookmarks.imported,true);
   // Without Full Disk Access macOS refuses to open the files; the scan asks for access instead of listing a broken source.
-  await fs.chmod(path.join(safari.dir,'History.db'),0);
+  const history = path.join(safari.dir, 'History.db');
+  if (process.platform === 'win32') {
+    // Windows chmod does not deny reads. Simulate macOS refusing this file only.
+    const open = fs.open;
+    t.mock.method(fs, 'open', async (file, ...args) => {
+      if (file === history) throw Object.assign(new Error('Access denied'), {code: 'EPERM'});
+      return open(file, ...args);
+    });
+  } else await fs.chmod(history, 0);
   assert.deepEqual(await findSources([safari]),{sources:[],unavailable:[],needsAccess:['Safari']});
   await assert.rejects(call('choose_source'),/Full Disk Access/);
 });

@@ -2,24 +2,24 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readDock } from "../lib/liveDock";
+import { useSessionDock } from "../lib/sessionDock";
 import { TooltipProvider } from "../shared/ui";
 import { ChatLiveWorkspace } from "./ChatLiveWorkspace";
 import { LiveControls } from "./LiveControls";
 
-vi.mock("./SessionTitle", () => ({ SessionTitle: () => null }));
-vi.mock("./SessionMiniApps", () => ({ AddMiniAppTab: () => null }));
-vi.mock("./MainViewNavigation", () => ({ MainViewNavigation: () => null }));
+const empty: never[] = [];
 vi.mock("./MiniAppGuest", () => ({ OpenGuest: () => null }));
 
-beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+beforeEach(() => { HTMLElement.prototype.scrollIntoView = vi.fn(); vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); });
 
 function Fixture({ process = true }: { process?: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [, stableRef] = useState<HTMLDivElement | null>(null);
+  const dock = useSessionDock("owner", "w", undefined, empty);
   return <TooltipProvider>
-    <ChatLiveWorkspace visible live browserOpen onToggle={() => {}} focus={["live"]} onFocusPanel={() => {}}
-      projectsRef={() => {}} chat="Chat content" layout={readDock(null, null)} setLayout={() => {}} apps={[]} onCloseApp={() => {}}
+    <ChatLiveWorkspace visible live browserOpen onToggle={() => {}} automation={false} liveSessions={empty} onOpenBrowser={() => {}}
+      projectsRef={stableRef} chat={() => "Chat content"} dock={dock} apps={empty}
       onLiveMenu={process ? setAnchor : undefined}>
       <p>Browser page</p>
     </ChatLiveWorkspace>
@@ -33,7 +33,7 @@ it("opens only from a right click on the Processes tab", () => {
   render(<Fixture />);
   expect(menu()).toBeNull();
   fireEvent.contextMenu(screen.getByText("Browser page"));
-  fireEvent.contextMenu(tab("Chat"));
+  fireEvent.contextMenu(tab("New session"));
   expect(menu()).toBeNull();
   // fireEvent returns false when the default menu was prevented.
   expect(fireEvent.contextMenu(tab("Processes"))).toBe(false);
