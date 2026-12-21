@@ -213,7 +213,7 @@ try {
   await liveGrid.getByRole('button', { name: 'Settings for live-preview' }).click();
   await profileActions.waitFor();
   await profileActions.getByRole('button', { name: /Managed proxy.*Change connection/ }).click();
-  const connectionEditor = page.getByRole('dialog', { name: 'Change connection', exact: true });
+  const connectionEditor = page.getByRole('dialog', { name: 'Profile settings', exact: true });
   await connectionEditor.waitFor();
   await connectionEditor.press('Escape');
   await profileCard.click({ button: 'right' });
@@ -320,7 +320,11 @@ try {
     await page.mouse.up();
   };
   const projectsTab = sideTabs.getByRole('tab', {name:'Projects'});
-  const liveTab = sideTabs.getByRole('tab', {name:'Processes',exact:true});
+  const liveTab = page.locator('#live-tab-live');
+  const openProcessControls = async () => {
+    await liveTab.click({ button: 'right' });
+    await page.getByRole('menuitem', {name: 'Process controls', exact: true}).click();
+  };
   await dragPanel(projectsTab, chatPane, .5, .95);
   assert.ok((await projectsPane.boundingBox()).y >= (await chatPane.boundingBox()).y + (await chatPane.boundingBox()).height);
   assert.equal(await livePill.count(), 3);
@@ -346,7 +350,7 @@ try {
   assert.equal(await chrome.isVisible(), true);
   assert.equal(await page.locator('#app-sidebar').isVisible(), true);
   assert.equal(await page.getByRole('dialog', { name: 'Process controls', exact: true }).count(), 0);
-  await liveTab.click({ button: 'right' });
+  await openProcessControls();
   const liveControls = page.getByRole('dialog', { name: 'Process controls', exact: true });
   await liveControls.waitFor();
   const [processesLabel] = await textContrast(page, [".live-controls-panel .shared-icon-button--plain"]);
@@ -366,7 +370,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.streamed), ['live-preview'],
     'returning the viewer does not start another remote session');
   // Moving to the separate window may have closed the menu.
-  if (!await liveControls.isVisible()) await liveTab.click({ button: 'right' });
+  if (!await liveControls.isVisible()) await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await liveViewer.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: 'Resume browser', exact: true }).isVisible(), true);
@@ -382,7 +386,7 @@ try {
   await card.click();
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), ['live-preview'], 'opening the preview reuses the running profile');
-  await liveTab.click({ button: 'right' });
+  await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await chrome.getByRole('button', { name: 'Back to main view' }).click();
   await page.evaluate(async () => {
@@ -416,7 +420,7 @@ try {
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]),
     [['live-preview', '__default', '__default'], ['live-preview', 'live-preview', '__default']]);
-  await liveTab.click({ button: 'right' });
+  await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await chrome.getByRole('button', { name: 'Back to main view' }).click();
   await page.evaluate(async () => {

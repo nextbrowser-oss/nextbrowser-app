@@ -1801,7 +1801,7 @@ export function App() {
           <ChatLiveWorkspace visible={chatWorkspace} live={liveWorkspace} browserOpen={browserOpen}
             dock={dock} projectsRef={setLiveProjectsSlot} owner={miniAppOwner} apps={installed}
             onGuestReady={guestReady} automation={automationDock} liveSessions={liveSessions} onOpenBrowser={openBrowserTab}
-            onLiveMenu={focusedLive ? setLiveControlsAnchor : undefined}
+            liveKey={liveKey} onLiveMenu={focusedLive ? setLiveControlsAnchor : undefined}
             onToggle={() => {
               if (browserOpen) closeLiveControls();
               setHiddenBrowser(browserOpen ? liveSession : undefined);

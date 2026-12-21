@@ -11,11 +11,18 @@ function optionLabel(option: SelectOption) {
 }
 
 /** The list stays in the same focus scope in both inline and overlay layouts. */
-export function Select({ label, value, options, onChange, disabled = false, autoFocus = false, searchPlaceholder, triggerContent, filterOptions, overlay = false }: {
-  label: string; value: string; options: readonly SelectOption[]; onChange: (value: string) => void; disabled?: boolean; autoFocus?: boolean; searchPlaceholder?: string; triggerContent?: ReactNode;
+type SelectProps = {
+  label: string; value: string; options: readonly SelectOption[]; onChange: (value: string) => void;
+  disabled?: boolean; autoFocus?: boolean; searchPlaceholder?: string; triggerContent?: ReactNode;
   filterOptions?: (query: string) => readonly SelectOption[];
   overlay?: boolean;
-}) {
+};
+
+export function Select(props: SelectProps) {
+  return <SearchableList {...props} withTrigger />;
+}
+
+export function SearchableList({ withTrigger = false, label, value, options, onChange, disabled = false, autoFocus = false, searchPlaceholder, triggerContent, filterOptions, overlay = false }: SelectProps & { withTrigger?: boolean }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -25,7 +32,7 @@ export function Select({ label, value, options, onChange, disabled = false, auto
   const [active, setActive] = useState(value);
   const [query, setQuery] = useState("");
   const typed = useRef({ text: "", time: 0 });
-  const expanded = open && !disabled && options.length > 0;
+  const expanded = !withTrigger || (open && !disabled && options.length > 0);
   const selected = options.find(option => option.value === value);
   const term = query.trim().toLowerCase();
   const visible = searchPlaceholder && term ? filterOptions?.(term) ?? options.filter(option =>
@@ -41,11 +48,11 @@ export function Select({ label, value, options, onChange, disabled = false, auto
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => { if (expanded && searchPlaceholder) search.current?.focus(); }, [expanded, searchPlaceholder]);
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || !withTrigger) return;
     const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
-  }, [expanded]);
+  }, [expanded, withTrigger]);
   const activeDescendant = expanded && current ? `${id}-${current}` : undefined;
   const menu = expanded && <>
     {searchPlaceholder && <input ref={search} className="shared-select-search" role="combobox" aria-label={searchPlaceholder}
@@ -56,6 +63,7 @@ export function Select({ label, value, options, onChange, disabled = false, auto
   </>;
   return <div ref={root} className={overlay ? "shared-select shared-select-overlay" : "shared-select"} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}
       onKeyDown={event => {
+        if (!withTrigger && event.key === "Escape") return;
         if (disabled || !options.length || event.nativeEvent.isComposing) return;
         const editing = event.target === search.current;
         if (event.key === "Escape" && expanded) { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus(); return; }
@@ -83,13 +91,13 @@ export function Select({ label, value, options, onChange, disabled = false, auto
           if (match) { setActive(match.value); setOpen(true); }
         }
       }}>
-    <button ref={trigger} type="button" className="shared-select-trigger" role={expanded && searchPlaceholder ? undefined : "combobox"}
+    {withTrigger && <button ref={trigger} type="button" className="shared-select-trigger" role={expanded && searchPlaceholder ? undefined : "combobox"}
       aria-label={label} aria-expanded={expanded} aria-haspopup="listbox" aria-controls={expanded ? id : undefined}
       aria-activedescendant={searchPlaceholder ? undefined : activeDescendant}
       data-autofocus={autoFocus || undefined} disabled={disabled || !options.length}
       onClick={() => { setActive(value); setQuery(""); setOpen(!expanded); }}>
       {triggerContent ?? <><span>{selected ? optionLabel(selected) : translate("Choose…")}</span><Glyph name="chevron-down" size={14} /></>}
-    </button>
+    </button>}
     {expanded && (overlay ? <div ref={flyout} className="shared-select-flyout">{menu}</div> : menu)}
   </div>;
 }

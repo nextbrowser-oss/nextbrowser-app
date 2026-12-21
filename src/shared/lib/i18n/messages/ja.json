@@ -1,4 +1,8 @@
 {
+  "Open session": "セッションを開く",
+  "Open process": "プロセスを開く",
+  "Profile settings": "プロファイル設定",
+  "Search sessions": "セッションを検索",
   "Install the Nextbrowser CLI to load Multilogin profiles.": "Multilogin のプロファイルを読み込むには、Nextbrowser CLI をインストールしてください。",
   "Download Multilogin": "Multilogin をダウンロード",
   "Sign in and connect": "サインインして接続",

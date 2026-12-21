@@ -1,4 +1,8 @@
 {
+  "Open session": "Відкрити сесію",
+  "Open process": "Відкрити процес",
+  "Profile settings": "Налаштування профілю",
+  "Search sessions": "Пошук сесій",
   "Install the Nextbrowser CLI to load Multilogin profiles.": "Для завантаження профілів Multilogin потрібна CLI Nextbrowser.",
   "Download Multilogin": "Завантажити Multilogin",
   "Sign in and connect": "Увійти й підключитися",

@@ -1,4 +1,8 @@
 {
+  "Open session": "Oturum aç",
+  "Open process": "İşlem aç",
+  "Profile settings": "Profil ayarları",
+  "Search sessions": "Oturumlarda ara",
   "Install the Nextbrowser CLI to load Multilogin profiles.": "Multilogin profillerini yüklemek için Nextbrowser CLI’yi kurun.",
   "Download Multilogin": "Multilogin’i indir",
   "Sign in and connect": "Oturum aç ve bağlan",

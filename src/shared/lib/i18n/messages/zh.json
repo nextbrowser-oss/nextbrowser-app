@@ -1,4 +1,8 @@
 {
+  "Open session": "打开会话",
+  "Open process": "打开进程",
+  "Profile settings": "配置文件设置",
+  "Search sessions": "搜索会话",
   "Install the Nextbrowser CLI to load Multilogin profiles.": "请安装 Nextbrowser CLI 以加载 Multilogin 配置文件。",
   "Download Multilogin": "下载 Multilogin",
   "Sign in and connect": "登录并连接",
