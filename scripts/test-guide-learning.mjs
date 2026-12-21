@@ -119,7 +119,9 @@ try {
     "agent-chat/chat": () => click('[data-learn="nav-home"]'),
     "agent-chat/connect": async () => {
       // Connecting a real CLI is outside a test; the agent reports ready instead.
-      assert.ok(await page.locator('[data-learn="agent-connect"]:visible').count(), "the coach points at the Connect button");
+      await click('[data-learn="agent-picker"]');
+      await page.locator('.agent-model-picker [data-learn="agent-connect"]:visible').waitFor();
+      await page.keyboard.press("Escape");
       await page.evaluate(async () => {
         const { useStore } = await import("/src/store.ts");
         const state = useStore.getState();
@@ -141,6 +143,7 @@ try {
     "skills/mine": () => click('[data-learn="skills-tab-my-skills"]'),
     "automation/open": async () => {
       await click('[data-learn="nav-home"]');
+      await click('[data-learn="new-tab"]');
       await click('[data-learn="view-automation"]');
     },
     "automation/builder": () => click('[data-learn="automation-workflows"]'),

@@ -29,7 +29,7 @@ export function RecentProjects({ activeId, open: controlledOpen, onOpenChange, b
       setOpen(false);
     }
   }, [docked, open, setOpen]);
-  useEffect(() => { if (!open && !docked && !livePanel) setQuery(""); }, [open, docked, livePanel]);
+  useEffect(() => { if (!open && !docked && !livePanel?.slot) setQuery(""); }, [open, docked, livePanel?.slot]);
   const closeAfterSelect = () => { if (!docked) setOpen(false); };
   const conversations = useStore(state => state.conversations);
   const agentId = useStore(state => state.agentId);

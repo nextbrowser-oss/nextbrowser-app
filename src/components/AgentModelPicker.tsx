@@ -1,6 +1,8 @@
 import { translate } from "../shared/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { agentById, isBuiltinAgent } from "../agents";
+import { AGENTS, agentById, isBuiltinAgent } from "../agents";
+import { AgentInstallLink } from "./AgentInstallLink";
+import { UserFacingError } from "./UserFacingError";
 import { invoke } from "../electronBridge";
 import { DEFAULT_BUILTIN_PROVIDER, BUILTIN_PROVIDERS, builtinAgentSettings, builtinProvider, freeOpenRouterOptions, type BuiltinAgentStatus, type BuiltinModelList, type BuiltinModelOption, type BuiltinProviderId } from "../lib/builtinAgent";
 import { Dialog, Glyph, IconButton, Popover, Select } from "../shared/ui";
@@ -11,7 +13,12 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
   .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
 /** Composer entry point to the same encrypted keys and API settings as Agent settings. */
-export function AgentModelPicker({ agentId, version, disabled, onActivate, onRefresh }: {
+export function AgentModelPicker({ agentId, version, disabled, apiBusy, connectionOnly, connection, onActivate, onRefresh }: {
+  apiBusy?: boolean; connectionOnly?: boolean;
+  connection?: {
+    ready: boolean; busy: boolean; needsLogin: boolean; error?: string; opensSession: boolean;
+    onChoose?: (id: string) => void; onConnect: () => void; onSetup: () => void;
+  };
   agentId: string; version?: string; disabled?: boolean; onActivate: () => void; onRefresh: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -31,10 +38,11 @@ export function AgentModelPicker({ agentId, version, disabled, onActivate, onRef
   const preset = builtinProvider(provider);
   const baseURL = provider === "custom" ? status?.settings.baseURL ?? "" : "";
   const keyReady = !!status && (provider === "nvidia" || !preset.keyRequired || !!status.keys[provider]);
-  const canChoose = keyReady && (provider !== "custom" || !!baseURL);
+  const apiLocked = apiBusy || connection?.busy || saving;
+  const canChoose = !connectionOnly && !apiBusy && keyReady && (provider !== "custom" || !!baseURL);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || connectionOnly) return;
     let active = true;
     setStatus(undefined); setError(undefined); setModels([]); setModel("");
     void invoke<BuiltinAgentStatus>("builtin_agent_status").then(next => {
@@ -45,7 +53,7 @@ export function AgentModelPicker({ agentId, version, disabled, onActivate, onRef
       setProvider(saved.provider); setModel(saved.model);
     }).catch(failure => { if (active) setError(message(failure)); });
     return () => { active = false; };
-  }, [open]);
+  }, [open, connectionOnly]);
 
   useEffect(() => {
     setModels([]); setModelsNote(undefined);
@@ -81,6 +89,7 @@ export function AgentModelPicker({ agentId, version, disabled, onActivate, onRef
     finally { setSaving(false); }
   };
   const label = isBuiltinAgent(agentId) ? (version || "Choose model") : agentById(agentId).name;
+  const agent = agentById(agentId);
   const freeModels = freeOpenRouterOptions(models);
   const managedNvidia = provider === "nvidia" && !status?.keys.nvidia;
   const modelFields = <>
@@ -97,35 +106,75 @@ export function AgentModelPicker({ agentId, version, disabled, onActivate, onRef
   return <>
     <Popover label={translate("Agent provider and model")} open={open && !disabled} onOpenChange={changeOpen} side="top" align="start"
       className="agent-model-picker shared-scrollbarless"
-      trigger={props => <IconButton {...props} label={translate("Choose agent provider and model")} hint={disabled ? translate("Stop the agent to change its model. API providers run locally.") : label}
+      trigger={props => <IconButton {...props} label={translate("Choose agent provider and model")} hint={open ? false : disabled ? translate("Stop the agent to change its model. API providers run locally.") : label}
         appearance="embedded" size="small" className="agent-model-picker-trigger" data-learn="agent-picker" text={label} disabled={disabled}>
         <Glyph name="sparkles" size={14} />
       </IconButton>}>
-      <div className="agent-model-picker-heading"><strong>{translate("Provider & model")}</strong><span>{translate("Nextbrowser agent")}</span></div>
-      <div className="agent-model-picker-field"><span>{translate("Provider")}</span>
-        <Select overlay label={translate("Agent provider")} autoFocus value={provider} disabled={!status || saving} onChange={value => {
-          const next = value as BuiltinProviderId;
-          setProvider(next); setModel(next === status?.settings.provider ? status.settings.model ?? "" : ""); setError(undefined);
-        }} options={BUILTIN_PROVIDERS.map(item => ({ value: item.id, label: item.name }))} />
-      </div>
-      {status && !canChoose ? <div className="agent-model-picker-note">{keyReady ? translate("Add a base URL in provider settings.") : translate("Add your %1 API key to choose a model.", preset.name)}</div> : provider === "openrouter" ? <>
-        <div className="agent-model-picker-field">
-          <span>{translate("Free model")}</span>
-          <Select overlay label={translate("Free OpenRouter model")} searchPlaceholder={translate("Search free models…")} value={model}
-            options={freeModels} onChange={setModel} disabled={!canChoose || loading || saving || !freeModels.length} />
-          {loading && <div role="status">{translate("Loading free models…")}</div>}
+      {connection && <div className="agent-model-connection">
+        <div className="agent-model-picker-heading">
+          <strong>{translate("Agent for this project")}</strong>
+          {connection.ready && <span className="agent-model-ready" role="status">
+            <span className="start-dot running" />{translate("Agent connected")}
+          </span>}
         </div>
-      </> : modelFields}
-      {modelsNote && <div className="agent-model-picker-note" role="status">{modelsNote}</div>}
-      <p className="agent-model-picker-note">{isBuiltinAgent(agentId) ? translate("Applies to your Nextbrowser agent chats.") : translate("Uses the API agent. Your current chat is kept; a new session opens if it has messages.")}{provider === "nvidia" && !status?.keys.nvidia ? translate(" NVIDIA is included with your Nextbrowser account.") : provider !== "openrouter" && translate(" Paid models use your provider balance.")}</p>
-      {error && <div className="agent-model-picker-note" role="alert">{error}</div>}
-      <div className="agent-model-picker-actions">
-        {provider === "openrouter" && modelsNote && <button type="button" disabled={loading || saving} onClick={() => setCatalogAttempt(attempt => attempt + 1)}>{translate("Retry model list")}</button>}
-        <button type="button" disabled={!status || saving} onClick={() => { setOpen(false); setSetup(provider); }}>{translate("Provider settings")}</button>
-        <button type="button" disabled={!canChoose || !model.trim() || saving || disabled || (provider === "openrouter" && !freeModels.some(item => item.value === model))} onClick={() => void activate()}>{saving ? translate("Saving…") : translate("Use model")}</button>
-      </div>
+        <Select overlay autoFocus label={translate("Agent for this project")} searchPlaceholder={translate("Search agents")}
+          value={agentId} options={AGENTS.filter(item => !apiBusy || item.id === agentId || !isBuiltinAgent(item))
+            .map(item => ({ value: item.id, label: item.name }))}
+          disabled={!connection.onChoose || connection.busy || saving} onChange={id => {
+            if (id === agentId) return;
+            try {
+              setError(undefined);
+              connection.onChoose?.(id);
+              if (connection.opensSession) setOpen(false);
+            }
+            catch (failure) { setError(message(failure)); }
+          }} />
+        {connection.onChoose && connection.opensSession && <p className="agent-model-picker-note">{translate("Switching agent creates a new chat.")}</p>}
+        {!connection.ready && <>
+          {connection.error && <div className="agent-model-picker-note" role="status">
+            <UserFacingError message={connection.error} surface="agent_chat" />
+            <AgentInstallLink agent={agent} error={connection.error} surface="agent_chat" />
+          </div>}
+          <button type="button" className="agent-model-connect" data-learn="agent-connect"
+            disabled={connection.busy || saving || (isBuiltinAgent(agentId) && apiBusy)}
+            onClick={() => {
+              if (isBuiltinAgent(agentId)) { setOpen(false); connection.onSetup(); }
+              else connection.onConnect();
+            }}>
+            {connection.busy ? translate("Checking…") : isBuiltinAgent(agentId) ? `${translate("Set up")} ${agent.name}`
+              : connection.needsLogin ? translate("Sign in to %1", agent.name)
+              : connection.error ? translate("Check again") : translate("Connect %1", agent.name)}
+          </button>
+        </>}
+      </div>}
+      {!connectionOnly && <>
+        <div className="agent-model-picker-heading"><strong>{translate("Provider & model")}</strong><span>{translate("Nextbrowser agent")}</span></div>
+        <div className="agent-model-picker-field"><span>{translate("Provider")}</span>
+          <Select overlay label={translate("Agent provider")} autoFocus={!connection?.onChoose} value={provider} disabled={!status || apiLocked} onChange={value => {
+            const next = value as BuiltinProviderId;
+            setProvider(next); setModel(next === status?.settings.provider ? status.settings.model ?? "" : ""); setError(undefined);
+          }} options={BUILTIN_PROVIDERS.map(item => ({ value: item.id, label: item.name }))} />
+        </div>
+        {apiBusy ? <p className="agent-model-picker-note">{translate("Stop the agent to change its model. API providers run locally.")}</p>
+          : status && !canChoose ? <div className="agent-model-picker-note">{keyReady ? translate("Add a base URL in provider settings.") : translate("Add your %1 API key to choose a model.", preset.name)}</div> : provider === "openrouter" ? <>
+          <div className="agent-model-picker-field">
+            <span>{translate("Free model")}</span>
+            <Select overlay label={translate("Free OpenRouter model")} searchPlaceholder={translate("Search free models…")} value={model}
+              options={freeModels} onChange={setModel} disabled={!canChoose || loading || saving || !freeModels.length} />
+            {loading && <div role="status">{translate("Loading free models…")}</div>}
+          </div>
+        </> : modelFields}
+        {modelsNote && <div className="agent-model-picker-note" role="status">{modelsNote}</div>}
+        <p className="agent-model-picker-note">{isBuiltinAgent(agentId) ? translate("Applies to your Nextbrowser agent chats.") : translate("Uses the API agent. Your current chat is kept; a new session opens if it has messages.")}{provider === "nvidia" && !status?.keys.nvidia ? translate(" NVIDIA is included with your Nextbrowser account.") : provider !== "openrouter" && translate(" Paid models use your provider balance.")}</p>
+        {error && <div className="agent-model-picker-note" role="alert">{error}</div>}
+        <div className="agent-model-picker-actions">
+          {provider === "openrouter" && modelsNote && <button type="button" disabled={loading || saving} onClick={() => setCatalogAttempt(attempt => attempt + 1)}>{translate("Retry model list")}</button>}
+          <button type="button" disabled={!status || apiLocked} onClick={() => { setOpen(false); setSetup(provider); }}>{translate("Provider settings")}</button>
+          <button type="button" disabled={!canChoose || !model.trim() || apiLocked || disabled || (provider === "openrouter" && !freeModels.some(item => item.value === model))} onClick={() => void activate()}>{saving ? translate("Saving…") : translate("Use model")}</button>
+        </div>
+      </>}
     </Popover>
-    {setup && <Dialog title={translate("Agent provider settings")} onClose={() => setSetup(undefined)} className="agent-model-setup">
+    {!connectionOnly && setup && <Dialog title={translate("Agent provider settings")} onClose={() => setSetup(undefined)} className="agent-model-setup">
       <BuiltinAgentSetup initialProvider={setup} activateOnSave={false} onReady={() => { onActivate(); setSetup(undefined); }} />
     </Dialog>}
   </>;

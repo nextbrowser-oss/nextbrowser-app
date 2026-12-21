@@ -33,7 +33,7 @@ export function OverlayScrollArea({ children, overlay, className = "", contentCl
   useLayoutEffect(() => {
     pinned.current = autoFollow;
     jumping.current = false;
-    if (autoFollow && content.current) content.current.scrollTop = content.current.scrollHeight;
+    if (content.current) content.current.scrollTop = autoFollow ? content.current.scrollHeight : 0;
     updateEndState();
   }, [resetKey, autoFollow, updateEndState]);
   useLayoutEffect(() => {
@@ -47,7 +47,7 @@ export function OverlayScrollArea({ children, overlay, className = "", contentCl
       const overlayChanged = nextHeight !== dockHeight;
       dockHeight = nextHeight;
       root.current.style.setProperty("--overlay-height", `${nextHeight}px`);
-      if (pinned.current && (autoFollow || overlayChanged)) {
+      if (pinned.current && (autoFollow || (overlayChanged && scroll.scrollTop > 0))) {
         scroll.scrollTop = scroll.scrollHeight;
         jumping.current = false;
       }

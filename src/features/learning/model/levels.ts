@@ -153,8 +153,8 @@ export const LEVELS: Level[] = [
       {
         id: "connect",
         get title() { return translate("Connect the agent"); },
-        get hint() { return translate("The message field stays grey until an agent is connected. Press the Connect or Set up button in the chat and follow the steps."); },
-        target: "agent-connect",
+        get hint() { return translate("Click the agent name below the message field, choose an agent, then click Connect or Set up."); },
+        target: ["agent-connect", "agent-picker"],
         check: ({ state }) => state.agentReady(),
         skip: ({ state }) => state.agentReady(),
       },
@@ -276,9 +276,9 @@ export const LEVELS: Level[] = [
       {
         id: "open",
         get title() { return translate("Open Automation"); },
-        get hint() { return translate("Go to the chat with the logo at the top left, then click “Automation” in the tabs above the chat."); },
+        get hint() { return translate("Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”."); },
         // From anywhere but the chat, the way there starts at the logo.
-        target: ["view-automation", "nav-home"],
+        target: ["view-automation", "new-tab", "nav-home"],
         check: ({ state }) => state.tab === "automation",
       },
       {

@@ -2629,7 +2629,6 @@ body.is-resizing-sidebar {
 .bubble-failed { background: color-mix(in srgb, var(--red) 8%, transparent); }
 .bubble-warn, .bubble-stalled { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .assistant-bubble .msg-body { padding: 0; background: none; white-space: pre-wrap; }
-.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger-mini { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .mode-badge { display: inline-flex; align-items: center; gap: 4px; }
 .target-line { display: flex; align-items: center; gap: 6px; }
@@ -2684,54 +2683,6 @@ body.is-resizing-sidebar {
   padding: 36px 0;
 }
 .empty-state p { margin: 0; }
-.chat-empty-state {
-  align-self: center;
-  margin-top: min(10vh, 72px);
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(180deg, var(--surface-2), transparent),
-    var(--surface-1);
-}
-.empty-state-mark {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  box-shadow: 0 8px 22px var(--shadow);
-}
-.empty-suggestion-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-.empty-suggestion {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  min-height: 62px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  text-align: left;
-}
-.empty-suggestion:hover {
-  background: var(--surface-4);
-  border-color: var(--line-strong);
-}
-.empty-suggestion > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 
 /* Skills — full bleed like SkillsView.swift */
 .skills-root {
@@ -8176,7 +8127,7 @@ pre,
    Pages mount when their section opens, so this runs on every switch.
    "backwards" leaves no transform behind: a lasting one would make the page
    the containing block of its fixed dialogs. */
-.tab-content > :not(.chat-live-workspace, .main-view-anchor),
+.tab-content > :not(.chat-live-workspace),
 .live-sessions-overview {
   animation: page-enter var(--motion-page) var(--motion-page-ease) backwards;
 }
@@ -8198,7 +8149,7 @@ pre,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-content > :not(.chat-live-workspace, .main-view-anchor),
+  .tab-content > :not(.chat-live-workspace),
   .live-sessions-overview,
   .chat-live-workspace:not([hidden]),
   .persistent-tab-panel:not(.is-hidden) { animation: none; }

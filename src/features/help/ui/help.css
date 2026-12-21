@@ -96,6 +96,7 @@
   background: var(--surface-2);
   color: var(--muted);
 }
+.faq-suggestions .faq-search > svg { display: none; }
 .faq-suggestions .faq-search input { color: var(--text); font-size: 12px; }
 .faq-suggestions .faq-search input::-webkit-search-cancel-button { margin-left: 6px; cursor: pointer; }
 .faq-suggestions-list {

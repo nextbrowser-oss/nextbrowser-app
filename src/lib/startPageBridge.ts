@@ -3,17 +3,29 @@ import { useStore } from '../store';
 import { invoke } from '../electronBridge';
 import { agentById } from '../agents';
 import { stageStartPageDraft } from './startPageDraft';
-import { startPageConversations, startScopeWorkspace, type StartScope } from './startPageModel';
+import { startPageConversations, startScopeWorkspace, type StartScope, type StartProfileSummary } from './startPageModel';
+import type { Workspace } from '../types';
+
+type DesktopState = ReturnType<typeof useStore.getState>;
+
+export function chatStartProfile(state: DesktopState, workspace: Workspace) {
+  const profile = state.selectedProfile || '__default';
+  if (!state.authed || state.activeWorkspaceId !== workspace.id || !workspace.profileNames.includes(profile) ||
+      (profile !== '__default' && !state.profiles.some(p => p.name === profile))) return;
+  const scope = { workspaceId: workspace.id, profile, runtime: workspace.profileToolsets[profile] || 'clawbrowser' };
+  const conversations = startPageConversations(scope, state.conversations, state.profileChatOwners);
+  return { scope, data: profileSummary(state, scope, workspace, conversations) };
+}
 
 export async function handleStartPageRequest(scope: StartScope, action: { type: string; text?: string; id?: string }) {
   let state = useStore.getState();
-  const workspace = startScopeWorkspace(scope, state.workspaces, state.profiles);
+  startScopeWorkspace(scope, state.workspaces, state.profiles);
   if (!state.authed) throw new Error('Sign in to Nextbrowser to use this profile.');
   if (action.type === 'authorize') return {};
   if (action.type === 'refresh') await state.refreshProfileStatuses();
   state = useStore.getState();
   if (!state.authed) throw new Error('Sign in to Nextbrowser to use this profile.');
-  startScopeWorkspace(scope, state.workspaces, state.profiles);
+  const workspace = startScopeWorkspace(scope, state.workspaces, state.profiles);
   const conversations = startPageConversations(scope, state.conversations, state.profileChatOwners);
   if (action.type === 'draft' || action.type === 'resume') {
     const text = action.text?.trim();
@@ -38,17 +50,25 @@ export async function handleStartPageRequest(scope: StartScope, action: { type: 
     return { opened: true };
   }
   if (!['state', 'refresh'].includes(action.type)) throw new Error('Unknown start page action.');
+  return {
+    ...profileSummary(state, scope, workspace, conversations),
+    language: getLanguage(), theme: document.documentElement.dataset.theme || 'dark',
+    agent: agentById(conversations[0]?.agent || state.agentId).name,
+  };
+}
+
+function profileSummary(state: DesktopState, scope: StartScope, workspace: Workspace,
+  conversations: DesktopState['conversations']): StartProfileSummary {
   const profile = state.profiles.find(p => p.name === scope.profile);
   const identity = state.profileIdentities[scope.profile];
   return {
-    language: getLanguage(), profile: profile?.display_name || profile?.name || translate('Default browser'), workspace: workspace.name,
+    profile: profile?.display_name || profile?.name || translate('Default browser'), workspace: workspace.name,
     runtime: { clawbrowser: 'ClawBrowser', camoufox: 'Camoufox', dasbrowser: 'DasBrowser' }[scope.runtime],
-    theme: document.documentElement.dataset.theme || 'dark', agent: agentById(conversations[0]?.agent || state.agentId).name,
     connection: profile?.proxy_mode === 'direct' ? translate('Direct connection') : profile?.proxy_mode === 'manual' ? translate('Personal proxy') : translate('Managed proxy'),
     country: identity?.country || profile?.country || undefined, ip: identity?.ip,
     verified: !!identity?.ip && !identity.unverified,
     status: state.statuses[scope.profile] || state.profileSessions[scope.profile]?.status || (scope.profile === '__default' ? state.defaultSession?.status : undefined) || 'unknown',
-    sessions: conversations.filter(c => c.messages.length).slice(0, 3).map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt,
+    sessions: conversations.filter(c => c.messages.length).slice(0, 3).map(c => ({ id: c.id, title: c.sessionTitle || c.title, updatedAt: c.updatedAt,
       preview: [...c.messages].reverse().find(m => m.role === 'user' && m.text)?.text.slice(0, 180) || '', messages: c.messages.length })),
   };
 }

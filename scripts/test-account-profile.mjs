@@ -43,9 +43,10 @@ try {
     useStore.setState({accountOwnerId:'account-ui-fixture'});
   });
   const firstRailButton = page.locator('#app-sidebar').getByRole('button').first();
-  const projectSwitch = page.getByRole('tablist', {name:'Main views'});
-  await projectSwitch.getByRole('tab',{name:'Open Automation'}).click();
-  await projectSwitch.getByRole('tab',{name:'Open Automation', selected:true}).waitFor();
+  const projectSwitch = page.locator('#live-tab-chat');
+  await page.locator('.live-new-session').click();
+  await page.locator('.new-tab-menu').getByRole('button',{name:'Automation', exact:true}).click();
+  await page.locator('.automation-studio').waitFor();
   for (const tab of ['guide','skills','mini-apps','live','usage','account']) {
     await page.evaluate(async tab => {
       (await import('/src/store.ts')).useStore.getState().setTab(tab);

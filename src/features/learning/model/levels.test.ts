@@ -20,7 +20,6 @@ function renderedTargets(): Set<string> {
   const targets = new Set([...source.matchAll(/data-learn="([^"]+)"/g)].map((match) => match[1]));
   const dynamic: Array<[RegExp, string[]]> = [
     [/data-learn=\{`nav-\$\{item\.id\}`\}/, ["scheduled", "guide", "live", "skills", "mini-apps", "connectors", "mcp"].map((id) => `nav-${id}`)],
-    [/data-learn=\{`view-\$\{id\}`\}/, ["chat", "live", "automation"].map((id) => `view-${id}`)],
     [/data-learn=\{`skills-tab-\$\{item\.id\}`\}/, ["skills-tab-my-skills"]],
     [/data-learn=\{`automation-\$\{item\}`\}/, ["recorder", "workflows", "artifacts"].map((id) => `automation-${id}`)],
   ];
@@ -67,4 +66,9 @@ describe("Guide levels", () => {
       .filter((target) => !rendered.has(target)).map((target) => `${level.id}/${step.id}: ${target}`)));
     expect(missing).toEqual([]);
   });
+});
+
+it("guides a disconnected user to the composer while the connect action is inside the picker", () => {
+  const connect = LEVELS.find(level => level.id === "agent-chat")!.steps.find(step => step.id === "connect")!;
+  expect(stepTargets(connect)).toEqual(["agent-connect", "agent-picker"]);
 });

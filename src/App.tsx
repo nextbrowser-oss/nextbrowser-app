@@ -7,12 +7,12 @@ import { addPendingRuntimeInstall, downloadableBrowsers, runtimeInstalling } fro
 import { RuntimeInstallationProgress } from "./components/RuntimeInstallationProgress";
 import { BrowserRuntimeUpdatePrompt, ClawbrowserCloseProfilesPrompt, type BrowserRuntimeUpdateEntry } from "./components/BrowserRuntimeUpdatePrompt";
 import { InstallationProgress, InstallationSpinner } from "./components/InstallationProgress";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "./store";
 import { TitlebarActions } from "./components/DesktopShell";
 import { CommunityControls } from "./components/CommunityControls";
 import { Sidebar } from "./components/Sidebar";
-import { ChatView } from "./components/ChatView";
+import { ChatView, type ChatDrafts } from "./components/ChatView";
 import { SkillsView } from "./components/SkillsView";
 import { MiniAppsPage } from "./pages/mini-apps";
 import { LiveView } from "./components/LiveView";
@@ -79,7 +79,6 @@ import { SettingsDiagnostics } from "./components/SettingsDiagnostics";
 import { availableRuntimeUpdates, latestRuntimeOperation, type AppUpdateStatus, type BrowserRuntimeUpdateStatus, type BrowserRuntimeUpdateInstallStatus } from "./lib/settingsUpdates";
 import { settingsAttention, settingsSectionForUpdates, type SettingsSection } from "./lib/settingsSections";
 import { AutomationStudio } from "./components/AutomationStudio";
-import { MainViewNavigation } from "./components/MainViewNavigation";
 import { FeedbackModal } from "./components/FeedbackModal";
 import { feedbackPromptBlocked, feedbackPromptConfig, markFeedbackSubmitted, shouldPromptForFeedback } from "./lib/feedbackPrompt";
 import { multiloginSelectionForWorkspace } from "./lib/multiloginSelection";
@@ -943,12 +942,17 @@ export function App() {
   const liveWorkspace = tab === "live" && !!liveSession && liveSession.workspaceId === activeWorkspaceId;
   const [hiddenBrowser, setHiddenBrowser] = useState<typeof liveSession>();
   const browserOpen = liveWorkspace && hiddenBrowser !== liveSession;
-  const dock = useSessionDock(miniAppOwner, activeWorkspaceId, selectedConversation);
-  const { focus: liveFocus, focusPanel: focusLivePanel } = dock;
+  const conversations = useStore(s => s.conversations);
+  const dock = useSessionDock(miniAppOwner, activeWorkspaceId, selectedConversation, conversations);
+  const chatDrafts = useMemo<ChatDrafts>(() => new Map(), [miniAppOwner, activeWorkspaceId]);
   const { library } = useMiniAppLibrary(miniAppOwner);
   const installed = library?.installed ?? [];
   const panels = panelIds(dock.layout);
-  const hasSessionApps = installed.some(app => panels.includes(miniPanel(app.id)));
+  function openBrowserTab(key?: string) {
+    setHiddenBrowser(undefined);
+    openLiveSession(key);
+    dock.focusPanel("live");
+  }
   useEffect(() => {
     if (!library) return;
     const removed = panels.filter(panel => isMiniPanel(panel) && !library.installed.some(app => miniPanel(app.id) === panel));
@@ -984,7 +988,7 @@ export function App() {
   useEffect(() => {
     if (!liveWorkspace) setHiddenBrowser(undefined);
   }, [liveWorkspace]);
-  const automationDock = tab === "automation" && hasSessionApps;
+  const automationDock = tab === "automation";
   const chatWorkspace = tab === "chat" || liveWorkspace || automationDock;
   const bootstrap = useStore((s) => s.bootstrap);
   const showOnboarding = useStore((s) => s.showOnboarding);
@@ -1776,7 +1780,10 @@ export function App() {
       >
         <Sidebar
           projectsDock={projectsDock}
-          liveProjects={liveWorkspace ? { slot: liveProjectsSlot, showChat: () => focusLivePanel("chat") } : undefined}
+          liveProjects={liveWorkspace || tab === "chat" ? {
+            slot: liveWorkspace ? liveProjectsSlot : null,
+            showChat: () => dock.showChat(useStore.getState().activeConversation()?.id),
+          } : undefined}
           onOpenSettings={openSettingsFromButton}
           onOpenFaq={() => setFaqOpen(true)}
           onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
@@ -1791,14 +1798,14 @@ export function App() {
           <Spinner size={12} /> {translate("Syncing workspace…")}</div>}
         <div className={"tab-content" + (tab === "skills" ? " tab-content-bleed" : "")}>
           <ChatLiveWorkspace visible={chatWorkspace} live={liveWorkspace} browserOpen={browserOpen}
-            focus={liveFocus} onFocusPanel={focusLivePanel} projectsRef={setLiveProjectsSlot}
-            layout={dock.layout} setLayout={dock.setLayout} owner={miniAppOwner} apps={installed}
-            onCloseApp={panel => dock.remove([panel])} onGuestReady={guestReady}
+            dock={dock} projectsRef={setLiveProjectsSlot} owner={miniAppOwner} apps={installed}
+            onGuestReady={guestReady} automation={automationDock} liveSessions={liveSessions} onOpenBrowser={openBrowserTab}
             onToggle={() => {
               if (browserOpen) setLiveControlsOpen(false);
               setHiddenBrowser(browserOpen ? liveSession : undefined);
             }}
-            chat={automationDock ? <AutomationStudio /> : <ChatView permission={permission} headerAccessory={backgroundTaskPills} showSessionNavigation={tab === "chat" && !hasSessionApps && !settingsOpen} />}>
+            chat={(id, active) => automationDock ? <AutomationStudio /> : <ChatView permission={permission} conversationId={id} drafts={chatDrafts}
+              headerAccessory={active ? backgroundTaskPills : undefined} />}>
             {liveWorkspace && !focusedLive && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
             <div className={"persistent-tab-panel" + (focusedLive ? "" : " is-hidden")}>
               <LiveView active={focusedLive} requestedKey={liveKey ?? ""} profileOptions={liveSessions}
@@ -1807,10 +1814,6 @@ export function App() {
           </ChatLiveWorkspace>
           {tab === "skills" && <SkillsView onOpenAgentSettings={() => openSettings("agent")} />}
           {tab === "mini-apps" && <MiniAppsPage />}
-          {tab === "automation" && !automationDock && <>
-            {!settingsOpen && !utilityDialog && <MainViewNavigation />}
-            <AutomationStudio />
-          </>}
           {tab === "live" && !liveWorkspace && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
           {tab === "account" && <AccountProfileView onDevices={() => openSettings("devices")} />}
           {tab === "usage" && <UsageView />}

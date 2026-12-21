@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { handleStartPageRequest } from './startPageBridge';
+import { chatStartProfile, handleStartPageRequest } from './startPageBridge';
 import { stageStartPageDraft } from './startPageDraft';
 const mocked = vi.hoisted(() => ({ state: {} as any }));
 vi.mock('../store', () => ({ useStore: { getState: () => mocked.state } }));
@@ -14,6 +14,21 @@ beforeEach(() => {
     activeConversation: () => conversation, selectConversation: vi.fn(), selectProfile: vi.fn(), setTerminalChat: vi.fn(), setTab: vi.fn(),
     selectWorkspace: vi.fn(), createProject: vi.fn(() => { mocked.state.conversations.push({ ...conversation, id: 'new' }); return 'new'; }), rememberConversationProfile: vi.fn(),
   };
+});
+it('offers up to three recent nonempty local chats for the selected workspace profile', () => {
+  const state = mocked.state;
+  state.activeWorkspaceId = 'one';
+  state.selectedProfile = 'browser';
+  const first = state.conversations[0];
+  state.conversations.push(...[2, 3, 4].map(updatedAt => ({ ...first, updatedAt, id: String(updatedAt) })),
+    { ...first, id: 'empty', messages: [], updatedAt: 6 }, { ...first, id: 'remote', executionTarget: 'vps', updatedAt: 8 });
+  const summary = chatStartProfile(state, state.workspaces[0]);
+  expect(summary?.scope).toEqual(scope);
+  expect(summary?.data.sessions.map(session => session.id)).toEqual(['4', '3', '2']);
+  expect(summary?.data).toMatchObject({ workspace: 'Work', runtime: 'ClawBrowser', country: 'US', status: 'running' });
+  for (const changed of [{ authed: false }, { selectedProfile: 'other' }, { profiles: [] }, { activeWorkspaceId: 'two' }]) {
+    expect(chatStartProfile({ ...state, ...changed }, state.workspaces[0])).toBeUndefined();
+  }
 });
 it('opens a draft in the owning chat without enqueuing or moving the browser', async () => {
   await handleStartPageRequest(scope, { type: 'draft', text: ' Compare products ' });

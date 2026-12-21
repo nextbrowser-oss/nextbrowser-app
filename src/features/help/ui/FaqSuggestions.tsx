@@ -75,7 +75,7 @@ export function FaqSuggestions({ onAsk, onClose }: FaqSuggestionsProps) {
         size="small"
         onClick={() => setQuery(query === null ? "" : null)}
       >
-        <Glyph name="help" size={17} />
+        <Glyph name="search" size={17} />
       </IconButton>
       {query !== null && <FaqSearch query={query} onChange={setQuery} onKeyDown={handleSearchKey} />}
       <div className="faq-suggestions-list" ref={listRef}>

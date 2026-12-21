@@ -1,4 +1,5 @@
-import { applyLanguage, formattingLocale, getLanguage, matchLanguage, subscribeLanguage, translate } from "../shared/lib/i18n";
+import { applyLanguage, getLanguage, matchLanguage, subscribeLanguage, translate } from "../shared/lib/i18n";
+import { StartProfile, StartSessions, StartSuggestions } from './StartElements';
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Dialog, Glyph, IconButton, Popover } from '../shared/ui';
 import { webDestination, type StartPin, type StartSnapshot } from '../lib/startPageModel';
@@ -20,7 +21,6 @@ export function StartPage() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [details, setDetails] = useState(false);
   const [editor, setEditor] = useState<StartPin>();
   const [editorError, setEditorError] = useState('');
   const [dragged, setDragged] = useState<string>();
@@ -92,11 +92,7 @@ export function StartPage() {
   return <main className="start-shell">
     <header className="start-topline">
       <a className="start-brand" href={location.pathname}><img src="/nextbrowser-logo.svg" alt="" /><span>Nextbrowser</span></a>
-      {data && <Popover label={translate("Profile connection")} open={details} onOpenChange={setDetails} align="end" className="start-status-popover"
-        trigger={props => <button {...props} className="start-profile"><span className={`start-dot ${data.status === 'running' ? 'running' : ''}`} /><span>{data.profile}</span><Glyph name="chevron-down" size={14} /></button>}>
-        <strong>{data.profile}</strong><dl><dt>{translate("Workspace")}</dt><dd>{data.workspace}</dd><dt>{translate("Browser")}</dt><dd>{data.runtime} · {data.status}</dd><dt>{translate("Connection")}</dt><dd>{data.connection}</dd><dt>{data.verified ? translate("Last recorded exit") : translate("Configured country")}</dt><dd>{data.country?.toUpperCase() || translate("Not available")}{data.ip && ` · ${data.ip}`}</dd></dl>
-        <button className="start-soft-button" disabled={busy} onClick={() => void action('refresh')}><Glyph name="refresh" size={14} />{translate("Refresh browser status")}</button>
-      </Popover>}
+      {data && <StartProfile data={data} busy={busy} onRefresh={() => void action('refresh')} />}
     </header>
     <section className="start-hero">
       <p className="start-eyebrow">{data?.workspace || translate("YOUR WORKSPACE")}</p>
@@ -113,7 +109,7 @@ export function StartPage() {
         </div>
         <div className="start-composer-footer"><span>{mode === 'search' ? translate("Google search · links open in this profile") : translate("%1 · review your draft in chat before sending", data?.agent || 'Your agent')}</span><kbd>↵</kbd></div>
       </form>
-      {mode === 'agent' && <div className="start-suggestions">{['Research a topic and collect sources', 'Compare products and prices', 'Extract page data into a table'].map(text => <button key={text} onClick={() => { setQuery(text); input.current?.focus(); }}>{text}</button>)}</div>}
+      {mode === 'agent' && <StartSuggestions onChoose={text => { setQuery(text); input.current?.focus(); }} />}
       {(error || notice) && <p className={`start-message ${error ? 'error' : ''}`} role={error ? 'alert' : 'status'}>{error || notice}</p>}
     </section>
     <section className="start-shortcuts" aria-label={translate("Pinned sites")}>
@@ -133,12 +129,7 @@ export function StartPage() {
         <button className="start-add-pin" onClick={() => edit()} disabled={!data || saving || data.pins.length >= 24}><span className="start-site-icon"><Glyph name="plus" size={21} /></span><strong>{translate("Add a site")}</strong><small>{data?.pins.length ? translate("Pin a shortcut") : translate("Keep your essentials close")}</small></button>
       </div>
     </section>
-    {!!data?.sessions.length && <section className="start-resume" aria-label={translate("Continue working")}><div className="start-section-head"><h2>{translate("Continue where you left off")}</h2><span>{translate("This profile’s sessions")}</span></div>
-      <div className="start-session-grid">{data.sessions.map(session => <button key={session.id} className="start-session" disabled={busy} onClick={() => void action('resume', { id: session.id })}>
-        <span className="start-session-top"><Glyph name="folder" size={18} /><time dateTime={new Date(session.updatedAt).toISOString()}>{new Date(session.updatedAt).toLocaleDateString(formattingLocale(), { month: 'short', day: 'numeric' })}</time><Glyph name="arrow-right" size={16} /></span>
-        <strong>{session.title}</strong><p>{session.preview || translate("Open this conversation")}</p><small>{session.messages} {translate("messages · Open session")}</small>
-      </button>)}</div>
-    </section>}
+    {data && <StartSessions sessions={data.sessions} busy={busy} onResume={id => void action('resume', { id })} />}
     {data && <footer className="start-footnote"><Glyph name="network" size={14} /><span>{data.connection}{data.country ? ` · ${data.country.toUpperCase()}` : ''}</span><span className="start-footnote-separator">·</span><span>{data.runtime}</span><span className="start-footnote-separator">·</span><span>{data.status === 'running' ? translate("Browser running") : translate("Browser %1", data.status)}</span></footer>}
     {editor && <Dialog title={data?.pins.some(p => p.id === editor.id) ? translate("Edit shortcut") : translate("Add a site")} onClose={() => { if (!saving) setEditor(undefined); }} className="start-pin-dialog">
       <form onSubmit={saveEditor}><label>{translate("Name")}<input data-autofocus value={editor.name} maxLength={80} required onChange={e => setEditor({ ...editor, name: e.target.value })} placeholder={translate("My workspace")} /></label>

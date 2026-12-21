@@ -13,7 +13,9 @@ import {createRoot} from 'react-dom/client';
 import {ChatView} from '/src/components/ChatView.tsx';
 import {TooltipProvider} from '/src/shared/ui/index.ts';
 import {useStore} from '/src/store.ts';
+import {applyLanguage} from '/src/shared/lib/i18n/index.ts';
 import '/src/styles.css';
+import '/src/components/liveView.css';
 import '@fontsource/hanken-grotesk/400.css';
 import '@fontsource/hanken-grotesk/500.css';
 import '@fontsource/hanken-grotesk/600.css';
@@ -27,6 +29,7 @@ useStore.setState({agentId:'codex',terminalChat:false,checking:false,authed:true
  activeConversation:()=>useStore.getState().conversations[0],agentReady:()=>true,agentVersion:()=>'1.0.0',agentLoggedIn:()=>true,agentError:()=>undefined,
  enqueue:(...args)=>window.sent.push(args),selectedProfile:undefined,defaultSession:undefined,customScripts:[],appliedScripts:[]});
 window.fixtureStore=useStore;
+window.applyLanguage=applyLanguage;
 createRoot(document.getElementById('root')).render(React.createElement(TooltipProvider,null,React.createElement(ChatView)));
 `;
 const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
@@ -402,6 +405,13 @@ try {
     const providerMenu = page.getByRole('dialog', { name: 'Agent provider and model' });
     const providerSelect = providerMenu.getByRole('combobox', { name: 'Agent provider', exact: true });
     const openOverlay = async trigger => {
+      // The model catalog changes the popover height asynchronously. Let the
+      // ResizeObserver place it above the trigger before measuring the flyout.
+      await page.waitForFunction(() => {
+        const menu = document.querySelector('.agent-model-picker')?.getBoundingClientRect();
+        const anchor = document.querySelector('.agent-model-picker-trigger')?.getBoundingClientRect();
+        return menu && anchor && menu.top >= 0 && menu.bottom <= anchor.top;
+      });
       const before = await providerMenu.boundingBox();
       await trigger.click();
       const flyout = providerMenu.locator('.shared-select-flyout:popover-open');
@@ -472,8 +482,21 @@ try {
     await applySkin.click();
     await send.click();
     assert.equal((await page.evaluate(()=>window.sent.at(-1)))[0], 'Keep this draft while switching providers');
-    await page.evaluate(()=>window.fixtureStore.setState({runtime:{nextbrowser:{ready:true,loggedIn:true,runningReplyId:'other-session'}}}));
-    assert.equal(await providerTrigger.isDisabled(), true);
+    await page.evaluate(() => window.fixtureStore.setState(state => ({
+      runtime: { ...state.runtime, nextbrowser: { ...state.runtime.nextbrowser, ready: true, loggedIn: true, runningReplyId: 'other-session' } },
+    })));
+    assert.equal(await providerTrigger.isEnabled(), true);
+    await providerTrigger.click();
+    const agentSelect = providerMenu.getByRole('combobox', { name: 'Agent for this project', exact: true });
+    assert.equal((await agentSelect.textContent()).trim(), 'Nextbrowser agent');
+    assert.equal(await providerSelect.isDisabled(), true);
+    assert.equal(await providerMenu.getByRole('button', { name: 'Provider settings', exact: true }).isDisabled(), true);
+    assert.equal(await providerMenu.getByRole('button', { name: 'Use model', exact: true }).isDisabled(), true);
+    await agentSelect.click();
+    await providerMenu.getByRole('option', { name: 'Hermes Agent', exact: true }).click();
+    await page.waitForFunction(() => window.fixtureStore.getState().agentId === 'hermes');
+    assert.equal(await page.evaluate(() => window.fixtureStore.getState().activeConversation().id), selected.session.id);
+    assert.equal(await page.evaluate(() => window.fixtureStore.getState().runtime.nextbrowser.runningReplyId), 'other-session');
     console.log(`${theme}: glass inversion, round actions, text entry, send, attachments, menu, growing overlay and compact scrolling passed`);
 
     await page.goto(`${url}?theme=${theme}`);
@@ -512,6 +535,52 @@ try {
     await stop.locator("..").screenshot({ path: resolve(output, `${theme}-compact-stop.png`) });
     await stop.press("Enter");
     assert.equal(await page.evaluate(() => window.stopClicks), 1);
+    await page.setViewportSize({ width: 1100, height: 800 });
+  }
+  for (const theme of ["dark", "light"]) {
+    await page.goto(`${url}?theme=${theme}`);
+    await textarea.waitFor();
+    await page.evaluate(async () => {
+      await window.applyLanguage("ru");
+      const store = window.fixtureStore;
+      const empty = { ...store.getState().activeConversation(), title: "Исследование", sessionTitle: "Новый чат", messages: [] };
+      const previous = { ...empty, id: "recent", sessionTitle: "Сравнение цен", profileNames: ["work"],
+        messages: [{ id: "m1", role: "user", text: "Сравни цены в трёх магазинах" }] };
+      store.setState({
+        conversations: [empty, previous, { ...previous, id: "other", title: "Private", workspaceId: "other" }],
+        workspaces: [{ id: "fixture", name: "Маркетинг", profileNames: ["work"], profileToolsets: {} }],
+        selectedProfile: "work", profiles: [{ name: "work", display_name: "Рабочий", country: "DE" }],
+        statuses: { work: "running" }, proxy: {}, refreshProfileStatuses: async () => { window.refreshed = true; },
+        selectConversation: id => { window.resumed = id; }, selectProfile: () => {}, setTab: () => {}, setTerminalChat: () => {},
+      });
+    });
+    const start = page.locator(".chat-empty-state");
+    await start.getByRole("heading", { name: "Куда дальше?" }).waitFor();
+    assert.equal(await start.getByText("Запустить сеанс").count(), 0);
+    assert.equal(await start.locator(".start-session").count(), 1);
+    assert.equal(await start.locator(".start-suggestions button").count(), 3);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: resolve(output, `${theme}-chat-start.png`) });
+    await start.getByRole("button", { name: "Рабочий" }).click();
+    const connection = page.getByRole("dialog", { name: "Подключение профиля" });
+    await connection.getByText("DE", { exact: true }).waitFor();
+    await connection.getByRole("button", { name: "Обновить статус браузера" }).click();
+    await page.waitForFunction(() => window.refreshed);
+    await page.keyboard.press("Escape");
+    await textarea.fill("Черновик");
+    await start.getByRole("button", { name: "Сравни товары и цены" }).click();
+    assert.equal(await textarea.inputValue(), "Черновик\n\nСравни товары и цены");
+    assert.equal(await page.evaluate(() => window.sent.length), 0);
+    await textarea.fill("");
+    await start.getByText("Сравнение цен").click();
+    assert.equal(await page.evaluate(() => window.resumed), "recent");
+    await page.setViewportSize({ width: 360, height: 620 });
+    await page.waitForFunction(() => document.querySelector(".chat-start-heading").getBoundingClientRect().top >= 50);
+    assert.ok(await start.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await page.screenshot({ path: resolve(output, `${theme}-chat-start-compact.png`) });
+    await page.evaluate(() => window.fixtureStore.setState({ proxy: undefined, selectedProfile: undefined, agentReady: () => false }));
+    await start.getByText("Создать первый профиль").waitFor();
+    assert.equal(await start.locator(".start-session, .start-profile, .start-suggestions").count(), 0);
     await page.setViewportSize({ width: 1100, height: 800 });
   }
   assert.deepEqual(errors, []);

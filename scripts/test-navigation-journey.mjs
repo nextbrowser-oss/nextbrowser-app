@@ -140,39 +140,18 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await chrome.getByRole("button", { name: "Switch to light theme" }).click();
-  const mainViews = page.getByRole('tablist', { name: 'Main views' });
-  const automationTab = page.getByRole('tab', { name: 'Open Automation', exact: true });
-  async function dragMainViewTo(destination) {
-    const tabBox = await automationTab.boundingBox();
-    assert.ok(tabBox && destination);
-    await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(destination.x, destination.y, { steps: 12 });
-    await page.mouse.up();
+  const primaryTab = page.locator("#live-tab-chat");
+  async function openView(name) {
+    await primaryTab.locator('xpath=ancestor::header').locator('.live-new-session').click();
+    await page.locator('.new-tab-menu').getByRole('button', { name, exact: true }).click();
   }
-  const chatSurface = await page.locator('.chat:visible').boundingBox();
-  await dragMainViewTo({ x: chatSurface.x + chatSurface.width * .65, y: chatSurface.y + chatSurface.height * .35 });
-  const floating = page.getByRole('tablist', { name: 'Detached views' });
-  await floating.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  const detachedBox = await floating.boundingBox();
-  await page.reload();
-  await floating.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  const restoredBox = await floating.boundingBox();
-  assert.ok(Math.abs(restoredBox.x - detachedBox.x) < 3 && Math.abs(restoredBox.y - detachedBox.y) < 3);
-  await floating.getByRole('tab', { name: 'Open Automation' }).click();
+  await primaryTab.waitFor();
+  assert.equal(await page.locator('.main-view-navigation,.main-view-floats,.chat-project-title').count(), 0);
+  await openView("Automation");
   await page.locator('.automation-studio').waitFor();
-  assert.equal(await floating.getByRole('tab', { name: 'Open Automation' }).getAttribute('aria-selected'), 'true');
-  const dock = await mainViews.boundingBox();
-  await dragMainViewTo({ x: dock.x + dock.width / 2, y: dock.y + dock.height / 2 });
-  await mainViews.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  assert.equal(await floating.count(), 0);
-  await mainViews.getByRole('tab', { name: 'Open Project', exact: true }).click();
+  assert.equal(await primaryTab.innerText(), 'Automation');
+  await primaryTab.locator('..').locator('.live-tab-close').click();
   await page.locator('.chat:visible').waitFor();
-  const projectName = page.locator('.chat-project-title');
-  const titleBounds = await projectName.boundingBox();
-  const viewBounds = await mainViews.boundingBox();
-  assert.ok(viewBounds.x >= titleBounds.x + titleBounds.width, 'minimal main navigation sits after the project name');
-  assert.ok(Math.abs(viewBounds.y - titleBounds.y) <= 2);
   assert.equal(await page.locator('.content-chat > .tabbar').count(), 0, 'no separate navigation row above the chat');
   await page.evaluate(async () => {
     const { useStore } = await import('/src/store.ts');
@@ -200,7 +179,7 @@ try {
       if (!options?.forLive) throw new Error('Live must request a background browser start');
     }
   });
-  const railLive = page.getByRole('button', { name: 'Open Processes', exact: true });
+  const railLive = page.locator('#app-sidebar').getByRole('button', { name: 'Open Processes', exact: true });
   const liveMenu = page.getByRole('dialog', { name: 'Processes', exact: true });
   const liveGrid = page.getByRole('region', { name: 'Processes', exact: true });
   await railLive.hover();
@@ -248,7 +227,7 @@ try {
   await createBrowser.press('Escape');
   // The session's Live tab must open its browser directly, without passing through the grid.
   await page.evaluate(async () => (await import('/src/store.ts')).useStore.getState().setTab('chat'));
-  await mainViews.getByRole('tab', { name: 'Open Processes', exact: true }).click();
+  await openView("Processes");
   const liveViewer = page.locator('.remote-live-webview');
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]), [['live-preview'], ['live-preview']]);
@@ -256,9 +235,14 @@ try {
   const sideTabs = page.locator('.live-workspace-tabs');
   const livePill = page.locator('.live-workspace-pill');
   const rename = livePill.getByRole('button', { name: /^Rename session:/ });
-  const initialName = await rename.innerText();
+  const rootTab = page.locator('#live-tab-chat');
+  assert.equal(await page.locator('#live-tab-projects').count(), 0);
+  await openView('Projects');
+  await rootTab.click();
+  const initialName = await rootTab.innerText();
+  assert.equal(await rename.getAttribute("aria-label"), "Rename session: " + initialName);
   assert.equal(await livePill.count(), 2);
-  const items = [sideTabs.getByRole('tab', { name: 'Chat' }), sideTabs.getByRole('tab', { name: 'Projects' }), rename];
+  const items = [rootTab.locator('..'), sideTabs.getByRole('tab', { name: 'Projects' }), rootTab.locator('xpath=ancestor::header').locator('.live-new-session')];
   const boxes = await Promise.all(items.map(item => item.boundingBox()));
   for (let i = 1; i < boxes.length; i++) {
     assert.ok(Math.abs(boxes[i].x - boxes[i - 1].x - boxes[i - 1].width - 4) < 1, 'all four items have the same gap');
@@ -266,7 +250,7 @@ try {
   await rename.click();
   await livePill.getByRole('textbox', { name: 'Session name' }).fill('Discard this edit');
   await livePill.getByRole('textbox').press('Escape');
-  assert.equal(await rename.innerText(), initialName);
+  assert.equal(await rootTab.innerText(), initialName);
   await rename.click();
   await livePill.getByRole('textbox').fill('Live session title');
   await livePill.getByRole('button', { name: 'Save session name' }).click();
@@ -296,10 +280,11 @@ try {
   await projectsPopup.getByRole('searchbox').fill('');
   await page.keyboard.press('Escape');
   await projectsPopup.waitFor({state:'hidden'});
+  await rootTab.click();
   await rename.click();
   await livePill.getByRole('textbox').fill(initialName);
   await livePill.getByRole('textbox').press('Enter');
-  await sideTabs.getByRole('tab', { name: 'Chat' }).click();
+  await rootTab.click();
   const browserPane = page.getByRole('region', { name: 'Live browser' });
   const splitter = page.getByRole('separator', { name: 'Resize Live browser' });
   const chatBounds = await page.locator('#live-side-chat').boundingBox();
@@ -309,12 +294,12 @@ try {
   await sideTabs.getByRole('tab', {name:'Projects'}).click();
   assert.deepEqual(await page.locator('#live-side-projects').boundingBox(), chatBounds);
   await page.locator('#live-side-projects').getByRole('searchbox',{name:'Search projects'}).fill('draft');
-  await page.getByRole('button',{name:'Hide browser',exact:true}).click();
+  await page.locator('#live-tab-live').locator('..').locator('.live-tab-close').click();
   assert.equal(await browserPane.count(),0);
   assert.ok((await page.locator('#live-side-projects').boundingBox()).width > chatBounds.width);
-  await page.getByRole('button',{name:'Show browser',exact:true}).click();
+  await openView("Processes");
   assert.equal(await page.locator('#live-side-projects input[type=search]').inputValue(),'draft');
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   const grip = await splitter.boundingBox();
   await page.mouse.move(grip.x+grip.width/2, grip.y+60);
   await page.mouse.down();
@@ -340,10 +325,10 @@ try {
   await dragPanel(projectsTab, chatPane, .5, .95);
   assert.ok((await projectsPane.boundingBox()).y >= (await chatPane.boundingBox()).y + (await chatPane.boundingBox()).height);
   assert.equal(await livePill.count(), 3);
-  await dragPanel(projectsTab, sideTabs.getByRole('tab', {name:'Chat',exact:true}), .5, .5);
+  await dragPanel(projectsTab, rootTab, .5, .5);
   assert.equal(await livePill.count(), 2);
   assert.ok(await projectsPane.isVisible() && !await chatPane.isVisible());
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   await dragPanel(liveTab, chatPane, .95, .5);
   assert.ok((await browserPane.boundingBox()).x > (await chatPane.boundingBox()).x);
   const rightLayout = await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1'));
@@ -351,7 +336,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1')), rightLayout);
   await dragPanel(liveTab, chatPane, .5, .5);
   assert.ok(await liveViewer.isVisible() && !await chatPane.isVisible());
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   assert.ok(await chatPane.isVisible() && !await liveViewer.isVisible());
   await dragPanel(liveTab, chatPane, .05, .5);
   assert.ok((await browserPane.boundingBox()).x < (await chatPane.boundingBox()).x);
@@ -422,7 +407,7 @@ try {
       },
     });
   });
-  await mainViews.getByRole('tab', { name: 'Open Processes', exact: true }).click();
+  await openView("Processes");
   const downloadLive = page.getByRole('button', { name: 'Download & start', exact: true });
   await downloadLive.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), ['live-preview'],
