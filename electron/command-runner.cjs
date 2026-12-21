@@ -20,12 +20,44 @@ function normalizedTimeout(value) {
   return Math.max(MIN_TIMEOUT_MS, Math.min(MAX_TIMEOUT_MS, Math.round(timeout)));
 }
 
+function terminateCommandTree(child, { platform = process.platform, kill = process.kill, spawnProcess = spawn, signal = "SIGTERM" } = {}) {
+  if (!child?.pid || child.pid <= 1) {
+    try { return child?.kill(signal) ?? false; } catch { return false; }
+  }
+  if (platform === "win32") {
+    try {
+      const killer = spawnProcess("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      // Keep the parent alive until taskkill has enumerated its descendants.
+      // Only fall back to terminating the parent if the tree kill fails.
+      const fallback = () => {
+        if (child.exitCode != null || child.signalCode != null || child.killed) return;
+        try { child.kill(signal); } catch { /* already exited */ }
+      };
+      killer.once?.("error", fallback);
+      killer.once?.("exit", (code) => { if (code !== 0) fallback(); });
+      killer.unref?.();
+      return true;
+    } catch {
+      try { return child.kill(signal); } catch { return false; }
+    }
+  }
+  try {
+    kill(-child.pid, signal);
+    return true;
+  } catch {
+    try { return child.kill(signal); } catch { return false; }
+  }
+}
+
 function cancelCommand(requestId) {
   const id = normalizedRequestId(requestId);
   const active = activeCommands.get(id);
-  if (!active) return false;
+  if (!active || active.cancelled || active.timedOut) return false;
   active.cancelled = true;
-  active.child.kill();
+  terminateCommandTree(active.child);
   return true;
 }
 
@@ -36,6 +68,9 @@ function cancelAllCommands() {
 function runCommand(file, args, options = {}) {
   const requestId = normalizedRequestId(options.requestId);
   const timeoutMs = normalizedTimeout(options.timeoutMs);
+  if (options.signal?.aborted) {
+    return Promise.resolve({ code: -1, stdout: "", stderr: "Command cancelled." });
+  }
   if (requestId) cancelCommand(requestId);
 
   return new Promise((resolve) => {
@@ -45,6 +80,7 @@ function runCommand(file, args, options = {}) {
       cwd: options.cwd,
       env: options.env,
       windowsHide: options.windowsHide ?? true,
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     active.child = child;
@@ -56,11 +92,17 @@ function runCommand(file, args, options = {}) {
     let exitSignal = null;
     let exitTimer;
     let timeoutTimer;
+    const abortListener = () => {
+      if (settled || active.cancelled || active.timedOut) return;
+      active.cancelled = true;
+      terminateCommandTree(child);
+    };
     const append = (current, chunk) => {
       const next = current + chunk.toString();
       if (Buffer.byteLength(next) <= maxBuffer) return next;
+      if (active.cancelled || active.timedOut) return current;
       active.cancelled = true;
-      child.kill("SIGTERM");
+      terminateCommandTree(child);
       return next.slice(-maxBuffer);
     };
     const finish = (code, errorMessage = "") => {
@@ -68,6 +110,7 @@ function runCommand(file, args, options = {}) {
       settled = true;
       if (exitTimer) clearTimeout(exitTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      options.signal?.removeEventListener("abort", abortListener);
       if (requestId && activeCommands.get(requestId) === active) activeCommands.delete(requestId);
       let detail = errorMessage || stderr;
       if (active.timedOut && timeoutMs) detail = `Command timed out after ${Math.ceil(timeoutMs / 1_000)} seconds.`;
@@ -101,10 +144,15 @@ function runCommand(file, args, options = {}) {
       exitTimer = setTimeout(() => finish(code ?? -1), EXIT_DRAIN_MS);
     });
     child.once("close", (code) => finish(code ?? -1));
+    if (options.signal) {
+      options.signal.addEventListener("abort", abortListener, { once: true });
+      if (options.signal.aborted) abortListener();
+    }
     if (timeoutMs) {
       timeoutTimer = setTimeout(() => {
+        if (active.cancelled || settled) return;
         active.timedOut = true;
-        child.kill("SIGTERM");
+        terminateCommandTree(child);
       }, timeoutMs);
     }
   });
@@ -114,4 +162,5 @@ module.exports = {
   cancelAllCommands,
   cancelCommand,
   runCommand,
+  terminateCommandTree,
 };

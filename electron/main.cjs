@@ -137,7 +137,6 @@ const { autoUpdater } = require("electron-updater");
 const { createAppUpdateDownload } = require("./app-update-download.cjs");
 const { downloadUpdateFile } = require("./update-transfer.cjs");
 const { createRuntimeInstallCoordinator } = require("./runtime-install-coordinator.cjs");
-const { CAMOUFOX_FETCH_PROGRESS_SCRIPT, camoufoxProgressReader, stripCamoufoxProgress } = require("./camoufox-progress.cjs");
 const { execFileSync, spawn } = require("node:child_process");
 const { nextctlPlatformArchive: platformNextctlArchive, runningUnderRosetta } = require("./nextctl-archive.cjs");
 const { feedbackBuildContext } = require("./app-build-info.cjs");
@@ -208,6 +207,7 @@ const { agentWorkspaceDir } = require("./agent-workspace.cjs");
 const { APP_SETTINGS_FILE, createAppSettings, writeFileAtomic } = require("./app-settings.cjs");
 const { parseAgentControlBody, resolveScopedProfile } = require("./agent-control-scope.cjs");
 const { createCamoufoxVenv } = require("./camoufox-python.cjs");
+const { runCamoufoxFetch, ensureCamoufoxSetup, readyCamoufoxExecutable } = require("./camoufox-setup.cjs");
 const { isAgentIntegrationInstall, newerNbcAtInstallTarget } = require("./nbc-install-guard.cjs");
 const { workspaceProjects, deleteWorkspaceProject } = require("./agent-project-control.cjs");
 const {
@@ -388,7 +388,6 @@ let clawbrowserRuntimeUpdateActive = false;
 let clawbrowserRuntimeLaunches = 0;
 let nextctlInstallPromise = null;
 let verifiedNextctlBin = "";
-let camoufoxInstallPromise = null;
 let dasbrowserInstallPromise = null;
 const browserRuntimeInstallAbortControllers = new Map();
 let agentControlServer = null;
@@ -1037,6 +1036,7 @@ async function run(binary, args, extraEnv = {}, options = {}) {
     maxBuffer: 32 * 1024 * 1024,
     requestId: options.requestId,
     timeoutMs: options.timeoutMs,
+    signal: options.signal,
     onStdout: options.onStdout,
     onStderr: options.onStderr,
     ...(observed ? { onSettled: (settled) => { outcome = settled; } } : {}),
@@ -2154,7 +2154,8 @@ async function checkForBrowserRuntimeUpdates() {
     ...browserRuntimeUpdateStatus,
     status: "checking",
   });
-  browserRuntimeUpdateCheckPromise = installedCamoufoxExecutable().then((camoufox) => checkBrowserRuntimeUpdates({
+  browserRuntimeUpdateCheckPromise = checkBrowserRuntimeUpdates({
+    readCamoufoxExecutable: installedCamoufoxExecutable,
     fetchImpl: systemProxy.fetch,
     runtimeRoot: nextbrowserRuntimeRoot(),
     windowsClawbrowserBuild: require("../package.json").windowsClawbrowserBuild,
@@ -2164,10 +2165,9 @@ async function checkForBrowserRuntimeUpdates() {
     readDasbrowserVersion: installedDasbrowserVersion,
     isRuntimeInstalled: {
       clawbrowser: !!clawbrowserExecutable,
-      camoufox: !!camoufox,
       dasbrowser: !!resolveDasbrowserRuntime(dasbrowserRuntimeOptions()),
     },
-  })).then((status) => {
+  }).then((status) => {
     setBrowserRuntimeUpdateStatus(status);
     return status;
   }).catch((error) => {
@@ -2194,9 +2194,12 @@ function camoufoxVenvPython() {
 async function installedCamoufoxExecutable() {
   const python = camoufoxVenvPython();
   if (!fsSync.existsSync(python)) return null;
-  const result = await run(python, ["-c", "from camoufox.pkgman import camoufox_path, launch_path; print(launch_path(camoufox_path(download_if_missing=False)))"], {}, { timeoutMs: 8_000 }).catch(() => null);
-  const executable = result?.stdout.trim().split(/\r?\n/).at(-1);
-  return result?.code === 0 && executable && path.isAbsolute(executable) && fsSync.existsSync(executable) ? executable : null;
+  const executable = await readyCamoufoxExecutable({
+    python,
+    readProbe: () => fs.readFile(path.join(__dirname, "camoufox-probe.py"), "utf8"),
+    run: (file, args, options) => run(file, args, {}, options),
+  });
+  return executable && fsSync.existsSync(executable) ? executable : null;
 }
 async function findClawbrowserReleaseAsset(root) {
   const expected = process.platform === "darwin" ? "Clawbrowser.app" : process.platform === "win32" ? "clawbrowser.exe" : "clawbrowser";
@@ -2455,57 +2458,45 @@ async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = ()
     clawbrowserRuntimeUpdateActive = false;
   }
 }
-async function fetchCamoufoxBrowser(python, onProgress) {
-  onProgress({ phase: "downloading", percent: undefined, canCancel: false, message: "Downloading Camoufox browser data…" });
-  const result = await run(python, ["-u", "-c", CAMOUFOX_FETCH_PROGRESS_SCRIPT], {}, {
-    timeoutMs: 30 * 60 * 1000, onStderr: camoufoxProgressReader(onProgress),
-  });
-  return { ...result, stderr: stripCamoufoxProgress(result.stderr) };
+async function fetchCamoufoxBrowser(python, onProgress, signal) {
+  return runCamoufoxFetch({ python, run, signal, onProgress });
 }
-async function updateCamoufoxRuntime(latestVersion, onProgress = () => {}) {
-  const python = camoufoxVenvPython();
-  const version = assertRuntimeReleaseVersion(latestVersion);
-  if (!launchable(python) || !(await camoufoxPythonSupported(python))) return installCamoufoxRuntime(version, onProgress);
-  onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Updating the Camoufox Python package…" });
-  const install = await run(python, [
-    "-m", "pip", "install", "--disable-pip-version-check", "--upgrade", `camoufox[geoip]==${version}`,
-  ], {}, { timeoutMs: 30 * 60 * 1000 });
-  if (install.code !== 0) throw new Error((install.stderr || install.stdout || "Camoufox package update failed.").trim());
-  const browser = await fetchCamoufoxBrowser(python, onProgress);
-  if (browser.code !== 0) throw new Error((browser.stderr || browser.stdout || "Camoufox browser download failed.").trim());
-}
-async function installCamoufoxRuntime(latestVersion, onProgress = () => {}) {
-  if (camoufoxInstallPromise) return camoufoxInstallPromise;
-  const version = assertRuntimeReleaseVersion(latestVersion);
+async function updateCamoufoxRuntime(latestVersion, onProgress = () => {}, signal, missingOnly = false) {
   const python = camoufoxVenvPython();
   const venv = path.dirname(path.dirname(python));
-  camoufoxInstallPromise = (async () => {
-    // Replaces any venv an earlier attempt left, including one a Microsoft
-    // Store Python wrote where only that Python can see it.
-    await createCamoufoxVenv({
-      platform: process.platform,
-      venv,
-      venvPython: python,
-      run: (file, args, options) => run(file, args, {}, options),
-      exists: async (file) => launchable(file),
-      remove: (dir) => fs.rm(dir, { recursive: true, force: true }),
-      uvVenv: (args) => runCamoufoxUV(venv, args),
-    });
-    onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Installing the Camoufox Python package…" });
-    const packageInstall = await run(python, [
-      "-m", "pip", "install", "--disable-pip-version-check", `camoufox[geoip]==${version}`,
-    ], {}, { timeoutMs: 30 * 60 * 1000 });
-    if (packageInstall.code !== 0) throw new Error((packageInstall.stderr || packageInstall.stdout || "Camoufox package installation failed.").trim());
-    const browser = await fetchCamoufoxBrowser(python, onProgress);
-    if (browser.code !== 0) throw new Error((browser.stderr || browser.stdout || "Camoufox browser download failed.").trim());
-  })().finally(() => {
-    camoufoxInstallPromise = null;
+  const root = nextbrowserRuntimeRoot();
+  return ensureCamoufoxSetup({
+    python,
+    latestVersion,
+    missingOnly,
+    currentVersion: await installedCamoufoxVersion(root),
+    signal,
+    onProgress,
+    readProbe: () => fs.readFile(path.join(__dirname, "camoufox-probe.py"), "utf8"),
+    run: (file, args, options) => run(file, args, {}, options),
+    ensureVenv: async ({ signal: setupSignal }) => {
+      if (!launchable(python)) {
+        onProgress({ phase: "preparing", percent: undefined, canCancel: false, message: "Preparing the Camoufox Python environment…" });
+      }
+      await createCamoufoxVenv({
+        platform: process.platform,
+        venv,
+        venvPython: python,
+        run: (file, args, options) => run(file, args, {}, options),
+        // A locked interpreter is not a missing one: the latter permits
+        // removal of the venv, so propagate all other filesystem failures.
+        exists: async (file) => {
+          try { return (await fs.stat(file)).isFile(); }
+          catch (error) { if (error?.code === "ENOENT") return false; throw error; }
+        },
+        remove: (dir) => fs.rm(dir, { recursive: true, force: true }),
+        uvVenv: (args, options) => runCamoufoxUV(venv, args, { ...options, onProgress }),
+        signal: setupSignal,
+      });
+      return python;
+    },
+    fetchBrowser: (targetPython, options) => fetchCamoufoxBrowser(targetPython, options.onProgress, options.signal),
   });
-  return camoufoxInstallPromise;
-}
-async function camoufoxPythonSupported(python) {
-  const result = await run(python, ["-c", "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)"], {}, { timeoutMs: 10_000 }).catch(() => null);
-  return !!result && result.code === 0;
 }
 function camoufoxUVRelease() {
   const releases = {
@@ -2520,30 +2511,36 @@ function camoufoxUVRelease() {
   return release;
 }
 // Runs the uv the app keeps beside the Camoufox venv, downloading it first.
-async function runCamoufoxUV(venv, args) {
+async function runCamoufoxUV(venv, args, { signal, onProgress = () => {} } = {}) {
   const release = camoufoxUVRelease();
   const runtimeDir = path.dirname(venv);
   const executable = process.platform === "win32" ? "uv.exe" : "uv";
   const uv = path.join(runtimeDir, "uv", executable);
   if (!launchable(uv)) {
+    onProgress({ phase: "downloading", percent: undefined, canCancel: true, message: "Downloading the Camoufox Python installer…" });
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-camoufox-uv-"));
     try {
       const archive = path.join(tempDir, release.asset);
       const extracted = path.join(tempDir, "extract");
-      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive);
+      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive, { signal });
+      signal?.throwIfAborted();
+      onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Verifying and unpacking the Camoufox Python installer. This step will finish before stopping." });
       const digest = createHash("sha256").update(await fs.readFile(archive)).digest("hex");
       if (digest !== release.digest) throw new Error("Camoufox Python installer checksum verification failed.");
       await extractArchive(archive, release.asset.endsWith(".zip") ? "zip" : "tar", extracted);
+      signal?.throwIfAborted();
       const source = findBinaryUnderRoots(executable, [extracted]);
       if (!source) throw new Error("Camoufox Python installer did not contain uv.");
       await fs.mkdir(path.dirname(uv), { recursive: true });
       await fs.copyFile(source, uv);
       if (process.platform !== "win32") await fs.chmod(uv, 0o700);
+      signal?.throwIfAborted();
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-  return run(uv, args, {}, { timeoutMs: 15 * 60 * 1000 });
+  onProgress({ phase: "downloading", percent: undefined, canCancel: true, message: "Preparing a compatible Camoufox Python environment…" });
+  return run(uv, args, {}, { timeoutMs: 15 * 60 * 1000, signal });
 }
 async function installedBrowserRuntimeVersion(runtime) {
   if (runtime === "clawbrowser") {
@@ -2558,19 +2555,21 @@ async function installedBrowserRuntimeVersion(runtime) {
 function runtimeInstaller() {
   if (!browserRuntimeInstaller) browserRuntimeInstaller = createRuntimeInstallCoordinator({
     checkForUpdates: checkForBrowserRuntimeUpdates,
-    installRuntime: async (update, onProgress, signal) => {
+    installRuntime: async (update, onProgress, signal, { missingOnly } = {}) => {
       try {
         signal.throwIfAborted();
+        let targetVersion = update.latestVersion;
         if (update.runtime === "clawbrowser") await updateClawbrowserRuntime(update.latestVersion, { signal, onProgress, downloadUrl: update.downloadUrl, digest: update.digest, firstInstall: update.status === "not-installed" });
         else if (update.runtime === "camoufox") {
           // Python mutates the environment. It finishes safely if cancellation
           // is requested, independently of the other browser's download.
           onProgress({ phase: "preparing", percent: undefined, canCancel: false, message: "Preparing the Camoufox Python environment…" });
-          await updateCamoufoxRuntime(update.latestVersion, onProgress);
-          if (!(await installedCamoufoxExecutable())) throw new Error("Camoufox setup finished without a browser executable.");
+          const setup = await updateCamoufoxRuntime(update.latestVersion, onProgress, signal, missingOnly);
+          targetVersion = setup.targetVersion;
         } else if (update.runtime === "dasbrowser") await ensureDasbrowserRuntime({ force: true, reportStatus: false, signal, onProgress });
+        signal.throwIfAborted();
         onProgress({ phase: "verifying", percent: undefined, canCancel: false, message: `Verifying installed ${update.name} version…` });
-        const expected = assertRuntimeReleaseVersion(update.latestVersion);
+        const expected = assertRuntimeReleaseVersion(targetVersion);
         const installed = await installedBrowserRuntimeVersion(update.runtime);
         if (!installed || compareVersions(installed, expected) < 0) throw new Error(`${update.name} was downloaded, but its installed version is still ${installed || "unknown"}.`);
       } catch (error) {

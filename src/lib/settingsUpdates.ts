@@ -93,7 +93,7 @@ export function browserRuntimeUpdateLabel(runtime: BrowserRuntimeUpdateEntry): s
 export function runtimeUpdateAction(runtime: BrowserRuntimeUpdateEntry, operation: BrowserRuntimeUpdateInstallStatus): string | undefined {
   const item = runtimeInstallation(operation, runtime.runtime);
   if (item?.status === "installing") return "Installing…";
-  if (item?.status === "failed" || item?.status === "partial") return "Retry";
+  if (item?.status === "failed" || item?.status === "partial" || item?.status === "cancelled") return "Retry";
   if (!operation.items && operation.status === "installing" && operation.runtimes?.includes(runtime.runtime)) {
     if (operation.completed?.includes(runtime.runtime)) return "Updated";
     return operation.currentRuntime === runtime.runtime ? "Updating…" : "Queued";

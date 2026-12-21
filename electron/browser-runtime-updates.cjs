@@ -15,7 +15,7 @@ const RUNTIME_UPDATE_SOURCES = Object.freeze([
   {
     runtime: "camoufox",
     name: "Camoufox",
-    releasePage: "https://pypi.org/project/camoufox/",
+    releasePage: "https://pypi.org/project/camoucat/",
   },
   {
     runtime: "dasbrowser",
@@ -243,8 +243,9 @@ async function installSelectedRuntimeUpdates({ requestedRuntimes, retryRuntimes 
     try {
       await installRuntime(update, (patch) => onStatus({ ...currentStatus, ...patch }));
       completed.push(update.runtime);
+      if (signal?.aborted) break;
     } catch (error) {
-      if (signal?.aborted && (error?.name === "AbortError" || error?.code === "ABORT_ERR")) break;
+      if (signal?.aborted && (error === signal.reason || error?.name === "AbortError" || error?.code === "ABORT_ERR")) break;
       errors.push({
         runtime: update.runtime,
         name: update.name,
@@ -257,7 +258,7 @@ async function installSelectedRuntimeUpdates({ requestedRuntimes, retryRuntimes 
   // A transient refresh failure must not turn completed updates into a failed
   // operation. The next hourly check will refresh the available versions.
   await checkForUpdates().catch(() => undefined);
-  if (signal?.aborted && completed.length + errors.length < updates.length) return cancelled(completed, runtimes, errors);
+  if (signal?.aborted && !errors.length) return cancelled(completed, runtimes, errors);
   const result = {
     status: errors.length ? (completed.length ? "partial" : "failed") : "ready",
     runtimes,
@@ -405,6 +406,8 @@ async function installedClawbrowserVersion(runtimeRoot, executablePath = "", pla
 async function installedCamoufoxVersion(runtimeRoot) {
   const venv = path.join(runtimeRoot, "sessions", "_camoufox", "venv");
   const candidates = [path.join(venv, "Lib", "site-packages")];
+  let camoucatVersion = "";
+  let camoufoxVersion = "";
   try {
     const libEntries = await fs.readdir(path.join(venv, "lib"), { withFileTypes: true });
     for (const entry of libEntries) {
@@ -418,14 +421,22 @@ async function installedCamoufoxVersion(runtimeRoot) {
   for (const sitePackages of candidates) {
     try {
       const entries = await fs.readdir(sitePackages, { withFileTypes: true });
-      const metadataDir = entries.find((entry) => entry.isDirectory() && /^camoufox-(.+)\.dist-info$/i.test(entry.name));
-      const match = metadataDir?.name.match(/^camoufox-(.+)\.dist-info$/i);
-      if (match) return normalizeVersion(match[1]);
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const cat = entry.name.match(/^camoucat-(.+)\.dist-info$/i);
+        const fox = entry.name.match(/^camoufox-(.+)\.dist-info$/i);
+        if (cat && !camoucatVersion) camoucatVersion = normalizeVersion(cat[1]);
+        if (fox && !camoufoxVersion) camoufoxVersion = normalizeVersion(fox[1]);
+      }
     } catch {
       // Try the next platform-specific site-packages directory.
     }
   }
-  return "";
+  // camoufox 0.5.11+ is only a compatibility shim. The installed browser
+  // version is camoucat's version when the shim is present; older standalone
+  // camoufox installations retain their own package version.
+  if (camoufoxVersion && compareVersions(camoufoxVersion, "0.5.11") < 0) return camoufoxVersion;
+  return camoucatVersion || camoufoxVersion;
 }
 
 async function fetchJSON(fetchImpl, url) {
@@ -578,9 +589,10 @@ async function latestClawbrowserRelease(fetchImpl, platform, arch) {
 }
 
 async function latestCamoufoxVersion(fetchImpl) {
-  const release = await fetchJSON(fetchImpl, "https://pypi.org/pypi/camoufox/json");
+  const release = await fetchJSON(fetchImpl, "https://pypi.org/pypi/camoucat/json");
   const version = normalizeVersion(release?.info?.version);
   if (!version) throw new Error("Latest Camoufox package did not include a version");
+  if (compareVersions(version, "0.5.12") < 0) throw new Error("Latest Camoucat package is older than the supported 0.5.12 release");
   return version;
 }
 
@@ -635,7 +647,7 @@ async function clawbrowserReleaseForDesktop(fetchImpl, platform, arch, windowsBu
   };
 }
 
-async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, clawbrowserExecutable = "", windowsClawbrowserBuild, readDasbrowserVersion = async () => "", isRuntimeInstalled = {}, platform = process.platform, arch = process.arch }) {
+async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, clawbrowserExecutable = "", windowsClawbrowserBuild, readCamoufoxExecutable, readDasbrowserVersion = async () => "", isRuntimeInstalled = {}, platform = process.platform, arch = process.arch }) {
   const installed = {
     clawbrowser: await installedClawbrowserVersion(runtimeRoot, clawbrowserExecutable, platform),
     camoufox: await installedCamoufoxVersion(runtimeRoot),
@@ -647,10 +659,17 @@ async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, claw
     dasbrowser: () => latestDasbrowserVersion(fetchImpl),
   };
   const runtimes = await Promise.all(RUNTIME_UPDATE_SOURCES.map(async (source) => {
+    let isInstalled = isRuntimeInstalled[source.runtime] ?? !!installed[source.runtime];
+    if (source.runtime === "camoufox" && readCamoufoxExecutable) {
+      try { isInstalled = !!(await readCamoufoxExecutable()); }
+      catch (error) {
+        // An inconclusive local check is not evidence of a missing runtime.
+        return { ...source, status: "error", error: error?.message || String(error) };
+      }
+    }
     try {
       const latest = await latestReaders[source.runtime]();
       if (source.runtime === "clawbrowser" && latest.availability === "unavailable") {
-        const isInstalled = isRuntimeInstalled[source.runtime] ?? !!installed[source.runtime];
         return {
           ...runtimeResult(source, installed[source.runtime], "", "", isInstalled),
           status: isInstalled ? "unknown" : "unavailable",
@@ -659,11 +678,11 @@ async function checkBrowserRuntimeUpdates({ fetchImpl = fetch, runtimeRoot, claw
         };
       }
       return {
-        ...runtimeResult(source, installed[source.runtime], source.runtime === "clawbrowser" ? latest.version : latest, "", isRuntimeInstalled[source.runtime] ?? !!installed[source.runtime]),
+        ...runtimeResult(source, installed[source.runtime], source.runtime === "clawbrowser" ? latest.version : latest, "", isInstalled),
         ...(source.runtime === "clawbrowser" ? { availabilityMessage: latest.availabilityMessage, downloadUrl: latest.downloadUrl, digest: latest.digest, releasePage: latest.releasePage || source.releasePage } : {}),
       };
     } catch (error) {
-      return runtimeResult(source, installed[source.runtime], "", error?.message || String(error), isRuntimeInstalled[source.runtime] ?? !!installed[source.runtime]);
+      return runtimeResult(source, installed[source.runtime], "", error?.message || String(error), isInstalled);
     }
   }));
   return {
@@ -683,6 +702,7 @@ module.exports = {
   compareVersions,
   compatibleClawbrowserRelease,
   installedCamoufoxVersion,
+  latestCamoufoxVersion,
   installedClawbrowserVersion,
   installSelectedRuntimeUpdates,
   missingDefaultBrowsers,

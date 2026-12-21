@@ -252,7 +252,7 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
         <Icon name="xmark" size={12} />
       </button></Tooltip>
       {!!progressItems?.length && <div className="runtime-install-items">{progressItems.map(item =>
-        <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} />)}</div>}
+        <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} onRetry={onRetry} />)}</div>}
       {installing && !status.items?.length && <InstallationProgress label={translate("Updating %1", status.currentName ?? "browser toolsets")} percent={status.percent} />}
     </div>
   );

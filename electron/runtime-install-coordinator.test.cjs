@@ -149,6 +149,32 @@ test("cancelling one browser leaves the other running and completed installs sur
   assert.deepEqual(result.completed, ["camoufox"]);
 });
 
+test("stopping during the final mutation cannot publish ready", async () => {
+  const { coordinator, controls } = fixture();
+  const pending = coordinator.install(["camoufox"]);
+  await tick();
+  coordinator.cancel("camoufox");
+  controls.get("camoufox").resolve();
+  const result = await pending;
+  assert.equal(result.status, "cancelled");
+  assert.deepEqual(result.completed, []);
+});
+
+test("retry after stopping rechecks a runtime whose package version is already current", async () => {
+  const { coordinator, started, controls, state } = fixture();
+  const pending = coordinator.install(["camoufox"]);
+  await tick();
+  coordinator.cancel("camoufox");
+  controls.get("camoufox").resolve();
+  await pending;
+  state.runtimes[1].status = "up-to-date";
+  const retry = coordinator.install(["camoufox"]);
+  await tick();
+  assert.deepEqual(started, ["camoufox", "camoufox"]);
+  controls.get("camoufox").resolve();
+  assert.equal((await retry).status, "ready");
+});
+
 test("already installed browsers are not installed again and check failures stay visible", async () => {
   const { coordinator, state, started } = fixture();
   state.runtimes[0].status = "up-to-date";

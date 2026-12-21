@@ -12,6 +12,7 @@ const {
   classifyRuntimeUpdateFailure,
   compareVersions,
   installedCamoufoxVersion,
+  latestCamoufoxVersion,
   installedClawbrowserVersion,
   installSelectedRuntimeUpdates,
   installRuntimeUpdateWithVerification,
@@ -206,6 +207,80 @@ test("detects a Camoufox package in Unix site-packages", async (t) => {
   const root = fixture(t);
   fs.mkdirSync(path.join(root, "sessions", "_camoufox", "venv", "lib", "python3.13", "site-packages", "camoufox-0.5.4.dist-info"), { recursive: true });
   assert.equal(await installedCamoufoxVersion(root), "0.5.4");
+});
+
+test("reports camoucat as the installed version when the camoufox shim is present", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nextbrowser-camoucat-version-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const site = path.join(root, "sessions", "_camoufox", "venv", "Lib", "site-packages");
+  fs.mkdirSync(path.join(site, "camoufox-0.5.11.dist-info"), { recursive: true });
+  fs.mkdirSync(path.join(site, "camoucat-0.5.12.dist-info"), { recursive: true });
+  assert.equal(await installedCamoufoxVersion(root), "0.5.12");
+});
+
+test("keeps the legacy Camoufox version when camoucat metadata is present beside it", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nextbrowser-legacy-camoufox-version-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const site = path.join(root, "sessions", "_camoufox", "venv", "Lib", "site-packages");
+  fs.mkdirSync(path.join(site, "camoufox-0.5.9.dist-info"), { recursive: true });
+  fs.mkdirSync(path.join(site, "camoucat-0.5.12.dist-info"), { recursive: true });
+  assert.equal(await installedCamoufoxVersion(root), "0.5.9");
+});
+
+test("checks the Camoucat release on PyPI rather than the retired Camoufox wrapper", async () => {
+  const urls = [];
+  const version = await latestCamoufoxVersion(async (url) => {
+    urls.push(url);
+    return { ok: true, json: async () => ({ info: { version: "0.5.12" } }) };
+  });
+  assert.equal(version, "0.5.12");
+  assert.deepEqual(urls, ["https://pypi.org/pypi/camoucat/json"]);
+  await assert.rejects(latestCamoufoxVersion(async () => ({ ok: true, json: async () => ({ info: { version: "0.5.11" } }) })), /supported 0\.5\.12/);
+});
+
+test("a package error during deferred Stop is still actionable", async () => {
+  const controller = new AbortController();
+  const result = await installSelectedRuntimeUpdates({
+    requestedRuntimes: ["camoufox"], signal: controller.signal,
+    checkForUpdates: async () => ({ runtimes: [
+      { runtime: "camoufox", name: "Camoufox", status: "available", latestVersion: "0.5.12" },
+    ] }),
+    installRuntime: async () => { controller.abort(); throw new Error("pip failed: disk full"); },
+  });
+  assert.equal(result.status, "failed");
+  assert.match(result.errors[0].message, /disk full/);
+});
+
+test("a temporary Camoufox probe failure only blocks its own runtime", async (t) => {
+  const result = await checkBrowserRuntimeUpdates({
+    runtimeRoot: fixture(t), platform: "linux", arch: "x64",
+    readCamoufoxExecutable: async () => { throw new Error("temporary Python failure"); },
+    fetchImpl: async () => ({ ok: true, json: async () => ({ info: { version: "0.5.12" } }),
+      text: async () => '<a href="https://cdn.dasbrowser.com/144.32/DasbrowserSetup.exe">Download</a>' }),
+  });
+  const item = result.runtimes.find(runtime => runtime.runtime === "camoufox");
+  assert.equal(item.status, "error");
+  assert.match(item.error, /temporary Python failure/);
+  assert.equal(result.runtimes.find(runtime => runtime.runtime === "dasbrowser").status, "not-installed");
+});
+
+test("a stop requested during the last safe mutation does not mark it ready", async () => {
+  const controller = new AbortController();
+  let checks = 0;
+  const result = await installSelectedRuntimeUpdates({
+    requestedRuntimes: ["camoufox"],
+    signal: controller.signal,
+    checkForUpdates: async () => {
+      checks += 1;
+      return { status: "ready", runtimes: [
+        { runtime: "camoufox", name: "Camoufox", status: "available", latestVersion: "0.5.12" },
+      ] };
+    },
+    installRuntime: async () => { controller.abort(); },
+  });
+  assert.equal(result.status, "cancelled");
+  assert.deepEqual(result.completed, ["camoufox"]);
+  assert.equal(checks, 2, "the final version refresh should still run after cancellation");
 });
 
 test("marks only older installed runtimes as updateable", () => {

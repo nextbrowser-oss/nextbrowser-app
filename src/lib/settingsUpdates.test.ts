@@ -19,6 +19,14 @@ describe("settings update actions", () => {
     expect(runtimeUpdateAction(runtime, { ...result, items: [{ runtime: "camoufox", name: "Camoufox", status: "failed" }] })).toBe("Retry");
     expect(runtimeUpdateAction(runtime, { status: "ready", items: [{ runtime: "camoufox", name: "Camoufox", status: "ready" }] })).toBe("Update");
   });
+  it("offers retry for the stopped runtime while a different one keeps installing", () => {
+    const operation = { status: "installing" as const, items: [
+      { ...runtime, status: "cancelled" as const },
+      { runtime: "clawbrowser" as const, name: "Clawbrowser", status: "installing" as const },
+    ] };
+    expect(runtimeUpdateAction({ ...runtime, status: "error" }, operation)).toBe("Retry");
+    expect(runtimeUpdateAction({ ...runtime, runtime: "clawbrowser" }, operation)).toBe("Installing…");
+  });
   it("ignores stale initial snapshots and out-of-order operation events", () => {
     const current = { status: "installing" as const, updatedAt: 20 };
     expect(latestRuntimeOperation(current, { status: "idle" })).toBe(current);
