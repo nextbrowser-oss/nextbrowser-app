@@ -158,6 +158,7 @@
 .session-mini-picker > span { padding: 7px 9px; font-size: 12px; }
 .session-mini-picker .mini-app-brand-icon { width: 18px; height: 18px; }
 .shared-popover.new-tab-menu {
+  overflow: visible;
   width: 228px;
   padding: 6px;
   gap: 2px;
@@ -205,7 +206,10 @@
 }
 .dock-tab-actions { width: max-content; max-width: calc(100vw - 16px); }
 .dock-tab-actions button { padding: 7px 8px; }
-.dock-tab-choices.dock-tab-search {
+.new-tab-rows { display: grid; gap: 2px; overflow: auto; max-height: min(386px, calc(100dvh - 30px)); }
+.new-tab-rows button[aria-expanded="true"] { background: var(--glass-inverse-control); }
+.new-tab-search { position: absolute; z-index: 1; display: grid; padding: 6px; border-radius: 14px; }
+.new-tab-search, .dock-tab-choices.dock-tab-search {
   grid-template-columns: minmax(0, 1fr); width: min(246px, calc(100vw - 24px)); box-sizing: border-box;
   --field-surface: var(--glass-inverse-control); --field-text: var(--glass-inverse-text);
 }

@@ -94,16 +94,16 @@ try {
       statuses: {'hiko-profile': 'stopped'}, loadProxyCountries: async () => {}, loadPersonalProxies: async () => {},
       workspaces: s.workspaces.map(w => ({...w, profileNames:['hiko-profile'], profileToolsets:{'hiko-profile':'camoufox'}})) });
   });
-  await root.click({button:'right'});
-  await menu.locator('[data-picker=session]').hover();
-  await menu.getByRole('combobox').fill('план');
-  assert.equal(await menu.getByRole('option').count(), 1);
-  await menu.getByRole('combobox').press('Enter');
-  await menu.waitFor({state:'hidden'});
-  await root.click({button:'right'});
-  await menu.locator('[data-picker=process]').hover();
-  await menu.getByRole('combobox').fill('demo');
-  await menu.getByRole('option', {name:'Hiko Demo'}).click();
+  await add.click();
+    await picker.locator('[data-picker=session]').hover();
+    await picker.getByRole('combobox').fill('план');
+    assert.equal(await picker.getByRole('option').count(), 1);
+    await picker.getByRole('combobox').press('Enter');
+    await picker.waitFor({state:'hidden'});
+    await add.click();
+    await picker.locator('[data-picker=process]').hover();
+    await picker.getByRole('combobox').fill('demo');
+    await picker.getByRole('option', {name:'Hiko Demo'}).click();
   const profileTab = page.locator('#live-tab-live');
   await profileTab.getByText('Hiko Demo').waitFor();
   await profileTab.click({button:'right'});

@@ -152,13 +152,20 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     }
     onOpenBrowser(session?.key);
   }
+  function pickers() {
+    return {
+      sessions: { options: Array.from(sessions.values(), item => ({ value: item.id, label: sessionName(item) })), choose: openSession },
+      processes: { options: liveSessions.map(item => ({ value: item.key, label: item.label })),
+        choose: (key: string) => { dismissMenu(); onOpenBrowser(key); } },
+    };
+  }
   function newTab(target: LivePanel) {
     if (!visible) return null;
     const restore = () => {
       if (active !== "chat") activate("chat");
       else dock.showChat();
     };
-    return <NewTabMenu onSession={() => newSession(target)} automation={automation}
+    return <NewTabMenu {...pickers()} onSession={() => newSession(target)} automation={automation}
       onRestore={dock.mainClosed && !automation ? { name: name("chat"), open: restore } : undefined}
       onProjects={live && projectsClosed && !projectsPinned ? () => { setProjectsClosed(false); activate("projects"); } : undefined}
       onProcesses={!browserOpen ? () => openProcesses(target) : undefined}
@@ -366,9 +373,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
       </section>;
     })}
     {menu && <TabContextMenu anchor={menu} name={name(menu.panel)} group={!!destination(menu.panel, "center")}
-      sessions={{ options: Array.from(sessions.values(), item => ({ value: item.id, label: sessionName(item) })), choose: openSession }}
-      processes={{ options: liveSessions.map(item => ({ value: item.key, label: item.label })),
-        choose: key => { dismissMenu(); onOpenBrowser(key); } }}
+      {...pickers()}
       settings={editableProfile && editableProfile !== "__default" ? () => {
         dismissMenu(); window.dispatchEvent(new CustomEvent(EDIT_LIVE_PROFILE_EVENT, { detail: editableProfile }));
       } : undefined}

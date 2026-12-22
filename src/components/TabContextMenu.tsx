@@ -5,7 +5,7 @@ import type { Edge, LivePanel } from "../lib/liveDock";
 import { translate } from "../shared/lib/i18n";
 import { glassSurfaceClassName, SearchableList, type SelectOption } from "../shared/ui";
 
-type Picker = { options: SelectOption[]; choose: (id: string) => void };
+export type Picker = { options: SelectOption[]; choose: (id: string) => void };
 type Submenu = "layout" | "session" | "process";
 export type TabMenuAnchor = { x: number; y: number; panel: LivePanel };
 const positions = ["left", "right", "top", "bottom"] as const;
