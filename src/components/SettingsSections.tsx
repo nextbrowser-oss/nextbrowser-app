@@ -37,7 +37,9 @@ export function SettingsRail({
         const selected = item.id === section;
         const note = attention[item.id];
         return (
-          <Tooltip key={item.id} content={note ? `${item.label}: ${note}` : item.label}><button
+          // The label is always visible in full (it wraps), so a hint repeating it
+          // would only cover the item above; only an attention note needs one.
+          <Tooltip key={item.id} side="right" content={note ? `${item.label}: ${note}` : null}><button
             ref={(node) => { tabs.current[item.id] = node; }}
             id={settingsTabId(item.id)}
             type="button"

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyLanguage, getLanguage, isLanguage, languageNames, matchLanguage, translate } from "./index";
 
@@ -30,6 +31,17 @@ describe("interface language", () => {
       const invalid = keys.filter(k => !messages[k].trim() || slots(k) !== slots(messages[k]));
       expect(invalid, file).toEqual([]);
     }
+  });
+
+  // The main process sends these in English and the renderer translates them
+  // (App.tsx, RuntimeInstallationProgress.tsx), so no translate() call names
+  // them and a missing key only shows up as English text in a translated UI.
+  it("translates every browser update error the main process can send", async () => {
+    const source = readFileSync(new URL("../../../../electron/browser-runtime-updates.cjs", import.meta.url), "utf8");
+    const sent = [...new Set([...source.matchAll(/\b(?:category|recovery): "([^"]+)"/g)].map(m => m[1]))];
+    expect(sent.length).toBeGreaterThan(10);
+    const reference = (await import("./messages/ru.json")).default as Record<string, string>;
+    expect(sent.filter(text => !Object.prototype.hasOwnProperty.call(reference, text))).toEqual([]);
   });
 
   it("keeps user input literal, including dollar signs and strings that resemble placeholders", async () => {

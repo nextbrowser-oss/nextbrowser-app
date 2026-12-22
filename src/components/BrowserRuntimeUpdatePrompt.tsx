@@ -74,7 +74,9 @@ export function ClawbrowserCloseProfilesPrompt({ profileNames, onCancel, onConfi
       <div className="modal-card runtime-update-prompt" role="dialog" aria-modal="true" aria-labelledby="close-profiles-title">
         <div className="modal-title-row">
           <Icon name="exclamationmark.triangle.fill" size={19} className="warn" />
-          <strong id="close-profiles-title">{translate("You have")} {profileNames.length === 1 ? translate("an open session") : translate("open sessions")} {translate("in this toolset. We'll close")} {profileNames.length === 1 ? translate("it") : translate("them all")} {translate("before updating.")}</strong>
+          <strong id="close-profiles-title">{profileNames.length === 1
+            ? translate("You have an open session in this toolset. We'll close it before updating.")
+            : translate("You have open sessions in this toolset. We'll close them all before updating.")}</strong>
         </div>
         <div className="row settings-actions">
           <button className="secondary" autoFocus onClick={onCancel}>{translate("Cancel")}</button>
