@@ -29,11 +29,14 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
   const [error, setError] = useState("");
   const wallpaper = appearance.wallpaper ?? "glow";
   const radius = appearance.radius ?? 20;
+  const [glassDefault, setGlassDefault] = useState("");
+  const blur = appearance.glassBlur ?? 18;
   const name = mode === "light" ? "Light" : "Dark";
 
   useLayoutEffect(() => {
     if (!sample.current) return;
     const palette = getComputedStyle(sample.current);
+    setGlassDefault(palette.getPropertyValue("--glass-inverse-solid").trim());
     setDefaults(Object.fromEntries(fields.map(key => [key, palette.getPropertyValue(colorFields[key].token).trim()])));
   }, [mode]);
   useEffect(() => () => { request.current++; }, []);
@@ -59,6 +62,20 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
       <ThemeColorFields control={key => defaults[key] && <input type="color"
         value={appearance[key] ?? (key === "outgoing" ? appearance.accent : undefined) ?? defaults[key]}
         onChange={event => updateAppearance({ [key]: event.target.value })} />} />
+    </fieldset>
+    <fieldset className="theme-editor-section">
+      <legend>{translate("Glass panels and menus")}</legend>
+      <label className="theme-color-field">
+        <span>{translate("Glass tint")}</span>
+        {glassDefault && <input type="color" value={appearance.glassColor ?? glassDefault}
+          onChange={event => updateAppearance({ glassColor: event.target.value })} />}
+      </label>
+      <label className="theme-radius">
+        <span>{translate("Background blur")}</span>
+        <input type="range" min="0" max="60" value={blur} aria-valuetext={`${blur} ${translate("px")}`}
+          onChange={event => updateAppearance({ glassBlur: event.target.valueAsNumber })} />
+        <output>{blur} {translate("px")}</output>
+      </label>
     </fieldset>
     <fieldset className="theme-editor-section">
       <legend>{translate("Wallpaper")}</legend>

@@ -150,10 +150,7 @@
   --glass-inverse-control-hover: rgba(255, 255, 255, 0.14);
   --glass-inverse-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
   --glass-filter: blur(18px) saturate(110%);
-  --glass-menu-solid: #11141c;
-  --glass-menu-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 0 8px 24px rgb(0 0 0 / 24%);
-  --glass-menu-bg: linear-gradient(160deg, rgb(23 27 36 / 94%), rgb(9 12 19 / 92%));
-  --glass-menu-filter: blur(26px) saturate(115%);
+  --glass-opacity: 84%;
   --glass-radius: 12px;
   --composer-glass-bg: var(--glass-inverse-bg);
   --composer-control-bg: var(--glass-inverse-control);
@@ -284,6 +281,7 @@
   --section-text: #4d475f;
   --glass-inverse-bg: rgba(25, 28, 35, 0.78);
   --glass-inverse-solid: #191c23;
+  --glass-opacity: 78%;
   --glass-inverse-text: #ffffff;
   --glass-inverse-muted: #c4c4cf;
   --glass-inverse-control: rgba(255, 255, 255, 0.1);

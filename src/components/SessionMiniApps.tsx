@@ -54,7 +54,7 @@ export function NewTabMenu({ sessions, processes, onSession, onProcesses, onAuto
     } else create();
   }
   return <Popover label={translate("New tab")} open={opened} onOpenChange={change} align="start"
-    className="session-mini-picker new-tab-menu" trigger={props =>
+    className="session-mini-picker new-tab-menu glass-backplate" trigger={props =>
       <IconButton {...props} data-learn="new-tab" className="live-new-session" label={translate("New tab")} appearance="plain" size="small">
         <Plus size={15} strokeWidth={2.5} />
       </IconButton>}>

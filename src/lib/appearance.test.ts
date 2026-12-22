@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { appearanceTokens, parseAppearance } from "./appearance";
 
 describe("saved appearance", () => {
+  it("restores glass tint, contrasting text and zero blur without accepting invalid settings", () => {
+    const saved = parseAppearance('{"glassColor":"#fafafa","glassBlur":0}');
+    expect(appearanceTokens(saved)).toMatchObject({
+      "--glass-inverse-solid": "#fafafa", "--glass-inverse-text": "var(--black)",
+      "--glass-filter": "blur(0px) saturate(110%)",
+    });
+    expect(parseAppearance('{"glassColor":"red","glassBlur":61}')).toEqual({});
+  });
   it("recovers valid settings independently of malformed colors, photos and sizes", () => {
     expect(parseAppearance("{")).toEqual({});
     expect(parseAppearance(JSON.stringify({

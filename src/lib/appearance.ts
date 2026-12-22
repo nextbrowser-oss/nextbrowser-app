@@ -13,6 +13,8 @@ export interface Appearance extends Partial<Record<ColorField, string>> {
   gradientEnd?: string;
   photo?: string;
   radius?: number;
+  glassColor?: string;
+  glassBlur?: number;
 }
 export type UpdateAppearance = (patch: Partial<Appearance> | null) => void;
 
@@ -24,10 +26,11 @@ export function parseAppearance(raw: string | null): Appearance {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== "object") return {};
     const clean: Appearance = {};
-    const colors: (ColorField | "gradientEnd")[] = [...Object.keys(colorFields) as ColorField[], "gradientEnd"];
+    const colors: (ColorField | "gradientEnd" | "glassColor")[] = [...Object.keys(colorFields) as ColorField[], "gradientEnd", "glassColor"];
     for (const key of colors) {
       if (typeof saved[key] === "string" && /^#[a-f\d]{6}$/i.test(saved[key])) clean[key] = saved[key];
     }
+    if (Number.isInteger(saved.glassBlur) && saved.glassBlur >= 0 && saved.glassBlur <= 60) clean.glassBlur = saved.glassBlur;
     if (Number.isInteger(saved.radius) && saved.radius >= 4 && saved.radius <= 28) clean.radius = saved.radius;
     if (typeof saved.photo === "string" && saved.photo.length <= maxPhotoLength && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(saved.photo)) clean.photo = saved.photo;
     if (["glow", "solid", "gradient", "dots"].includes(saved.wallpaper) || (saved.wallpaper === "photo" && clean.photo)) clean.wallpaper = saved.wallpaper;
@@ -48,6 +51,16 @@ export function contrastingInk(hex: string): string {
 
 export function appearanceTokens(style: Appearance): Record<string, string> {
   const tokens: Record<string, string> = {};
+  if (style.glassBlur !== undefined) tokens["--glass-filter"] = `blur(${style.glassBlur}px) saturate(110%)`;
+  if (style.glassColor) {
+    const ink = contrastingInk(style.glassColor);
+    tokens["--glass-inverse-solid"] = style.glassColor;
+    tokens["--glass-inverse-bg"] = "color-mix(in srgb, var(--glass-inverse-solid) var(--glass-opacity), transparent)";
+    tokens["--glass-inverse-text"] = ink;
+    tokens["--glass-inverse-muted"] = `color-mix(in srgb, ${ink} 82%, transparent)`;
+    tokens["--glass-inverse-control"] = `color-mix(in srgb, ${ink} 9%, transparent)`;
+    tokens["--glass-inverse-control-hover"] = `color-mix(in srgb, ${ink} 17%, transparent)`;
+  }
   if (style.accent) {
     tokens["--accent"] = tokens["--primary-action"] = style.accent;
     tokens["--on-accent"] = tokens["--on-primary-action"] = contrastingInk(style.accent);

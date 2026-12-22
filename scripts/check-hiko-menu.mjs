@@ -43,7 +43,8 @@ try {
       async invoke(command) {
         if (command === "app_platform") return { platform: "win32", arch: "x64" };
         if (command === "app_update_status") return { status: "not-available" };
-        if (command === "browser_runtime_update_status") return { status: "idle", runtimes: [] };
+        if (command === "browser_runtime_update_install_status") return { status: "idle" };
+        if (command === "browser_runtime_check_for_updates" || command === "browser_runtime_update_status") return { status: "idle", runtimes: [] };
         if (command.endsWith("_list") || command.endsWith("_active_sessions")) return [];
         if (command === "github_star_status") return { eligible: false };
         return {};
@@ -53,6 +54,14 @@ try {
   await page.goto(url + "/?preview=main");
   const root = page.locator("#live-tab-chat");
   await root.waitFor({ timeout: 15000 });
+  await page.getByRole('button', {name: /^Настройки(?:,|$)/}).first().click();
+  await page.getByRole('tab', {name: 'Темы', exact:true}).click();
+  await page.getByLabel('Цвет стекла', {exact:true}).fill('#20382e');
+  const blur = page.getByRole('slider', {name:/Размытие фона/});
+  await blur.press('End');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await root.waitFor({timeout:15000});
   const first = await page.evaluate(async () => {
     const { useStore } = await import('/src/store.ts');
     const s = useStore.getState();
@@ -102,6 +111,15 @@ try {
       panel: getComputedStyle(el).backdropFilter,
       base: getComputedStyle(el.parentElement, '::before').backdropFilter,
     }));
+    const styles = await picker.locator('.new-tab-search').evaluate(el => {
+      const surface = css => [css.backgroundColor, css.backdropFilter, css.boxShadow];
+      return [surface(getComputedStyle(el)), surface(getComputedStyle(el.parentElement, '::before')),
+        surface(getComputedStyle(document.querySelector('.chat-composer-dock .composer')))];
+    });
+    assert.deepEqual(styles[0], styles[2]);
+    assert.deepEqual(styles[1], styles[2]);
+    assert.match(glass.panel, /blur\(60px\)/);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--glass-inverse-solid')), '#20382e');
     assert.equal(glass.parent, 'none');
     assert.match(glass.panel, /blur\(/);
     assert.match(glass.base, /blur\(/);
