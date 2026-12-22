@@ -2371,5 +2371,17 @@
   "Guide mode": "Режим посібника",
   "Learning": "Навчання",
   "Documentation": "Документація",
-  "Settings and Sign out are at the bottom.": "Налаштування й вихід — унизу."
+  "Settings and Sign out are at the bottom.": "Налаштування й вихід — унизу.",
+  "Reward: the “%1” badge": "Нагорода: значок «%1»",
+  "Learning complete!": "Навчання пройдено!",
+  "Click “Automation” in the tabs above the chat.": "Натисніть «Автоматизація» у вкладках над чатом.",
+  "Another window covers the control. Finish with it or close it to go on.": "Потрібну кнопку закриває інше вікно. Завершіть роботу з ним або закрийте його, щоб продовжити.",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "Натисніть іконку пазла на лівій панелі, потім виберіть «Навички».",
+  "You earned the “%1” badge.": "Ви отримали значок «%1».",
+  "Start your first task": "Запустити перше завдання",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "Відкриється чат із готовим завданням. Нічого не надішлеться, доки ви не натиснете «Надіслати».",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "Тепер ви знаєте, що де є в Nextbrowser. Дайте агентові справжнє завдання.",
+  "Level “%1” walks you through it in the app.": "Рівень «%1» проведе вас кроками прямо в застосунку.",
+  "Levels to “%2”: %1": "До «%2» залишилося рівнів: %1",
+  "You will know where to find projects and running browsers.": "Ви знатимете, де знайти проєкти й запущені браузери."
 }

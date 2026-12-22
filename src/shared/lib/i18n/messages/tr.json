@@ -2371,5 +2371,17 @@
   "Guide mode": "Kılavuz modu",
   "Learning": "Öğrenme",
   "Documentation": "Belgeler",
-  "Settings and Sign out are at the bottom.": "Ayarlar ve Oturumu kapat en alttadır."
+  "Settings and Sign out are at the bottom.": "Ayarlar ve Oturumu kapat en alttadır.",
+  "Reward: the “%1” badge": "Ödül: “%1” rozeti",
+  "Learning complete!": "Eğitim tamamlandı!",
+  "Click “Automation” in the tabs above the chat.": "Sohbetin üstündeki sekmelerde “Otomasyon”a tıklayın.",
+  "Another window covers the control. Finish with it or close it to go on.": "Başka bir pencere bu öğeyi kapatıyor. Devam etmek için o penceredeki işi bitirin veya pencereyi kapatın.",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "Sol çubuktaki yapboz simgesine tıklayın, ardından “Beceriler”i seçin.",
+  "You earned the “%1” badge.": "“%1” rozetini kazandınız.",
+  "Start your first task": "İlk görevi başlat",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "Sohbet hazır bir görevle açılır. Siz Gönder’e basana kadar hiçbir şey gönderilmez.",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "Artık Nextbrowser’ı tanıyorsunuz. Şimdi ajana gerçek bir görev verin.",
+  "Level “%1” walks you through it in the app.": "“%1” seviyesi sizi uygulamada adım adım yönlendirir.",
+  "Levels to “%2”: %1": "“%2” için kalan seviye: %1",
+  "You will know where to find projects and running browsers.": "Projeleri ve çalışan tarayıcıları nerede bulacağınızı bileceksiniz."
 }

@@ -2371,5 +2371,17 @@
   "Guide mode": "ガイドのモード",
   "Learning": "学習",
   "Documentation": "ドキュメント",
-  "Settings and Sign out are at the bottom.": "設定とログアウトは一番下にあります。"
+  "Settings and Sign out are at the bottom.": "設定とログアウトは一番下にあります。",
+  "Reward: the “%1” badge": "報酬: 「%1」バッジ",
+  "Learning complete!": "学習が完了しました!",
+  "Click “Automation” in the tabs above the chat.": "チャット上部のタブで「自動化」をクリックします。",
+  "Another window covers the control. Finish with it or close it to go on.": "別のウィンドウが重なっています。操作を終えるか、閉じてから続けてください。",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "左のバーのパズルアイコンをクリックし、「スキル」を選びます。",
+  "You earned the “%1” badge.": "「%1」バッジを獲得しました。",
+  "Start your first task": "最初のタスクを始める",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "タスクが入力されたチャットが開きます。送信を押すまで何も送信されません。",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "Nextbrowser の使い方がわかりました。次はエージェントに実際のタスクを任せましょう。",
+  "Level “%1” walks you through it in the app.": "レベル「%1」でアプリ内を案内します。",
+  "Levels to “%2”: %1": "「%2」まであと %1 レベル",
+  "You will know where to find projects and running browsers.": "プロジェクトと実行中のブラウザの場所がわかります。"
 }

@@ -2371,5 +2371,17 @@
   "Guide mode": "Chế độ Hướng dẫn",
   "Learning": "Học",
   "Documentation": "Tài liệu",
-  "Settings and Sign out are at the bottom.": "Cài đặt và Đăng xuất nằm ở dưới cùng."
+  "Settings and Sign out are at the bottom.": "Cài đặt và Đăng xuất nằm ở dưới cùng.",
+  "Reward: the “%1” badge": "Phần thưởng: huy hiệu “%1”",
+  "Learning complete!": "Đã hoàn thành khóa học!",
+  "Click “Automation” in the tabs above the chat.": "Nhấn “Tự động hóa” trong các thẻ phía trên trò chuyện.",
+  "Another window covers the control. Finish with it or close it to go on.": "Một cửa sổ khác đang che nút này. Hãy hoàn tất hoặc đóng cửa sổ đó để tiếp tục.",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "Nhấn biểu tượng mảnh ghép ở thanh bên trái, rồi chọn “Kỹ năng”.",
+  "You earned the “%1” badge.": "Bạn đã nhận huy hiệu “%1”.",
+  "Start your first task": "Bắt đầu nhiệm vụ đầu tiên",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "Trò chuyện sẽ mở với một nhiệm vụ có sẵn. Không có gì được gửi cho đến khi bạn nhấn Gửi.",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "Bạn đã quen với Nextbrowser. Giờ hãy giao cho tác nhân một nhiệm vụ thật.",
+  "Level “%1” walks you through it in the app.": "Cấp độ “%1” hướng dẫn bạn từng bước trong ứng dụng.",
+  "Levels to “%2”: %1": "Số cấp độ còn lại để đạt “%2”: %1",
+  "You will know where to find projects and running browsers.": "Bạn sẽ biết tìm dự án và trình duyệt đang chạy ở đâu."
 }

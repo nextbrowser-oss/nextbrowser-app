@@ -2371,5 +2371,17 @@
   "Guide mode": "指南模式",
   "Learning": "学习",
   "Documentation": "文档",
-  "Settings and Sign out are at the bottom.": "设置和退出登录在最下方。"
+  "Settings and Sign out are at the bottom.": "设置和退出登录在最下方。",
+  "Reward: the “%1” badge": "奖励：“%1”徽章",
+  "Learning complete!": "学习完成！",
+  "Click “Automation” in the tabs above the chat.": "点击聊天上方标签中的“自动化”。",
+  "Another window covers the control. Finish with it or close it to go on.": "其他窗口挡住了该控件。请完成操作或关闭该窗口后继续。",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "点击左侧栏的拼图图标，然后选择“技能”。",
+  "You earned the “%1” badge.": "你获得了“%1”徽章。",
+  "Start your first task": "开始第一个任务",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "聊天会打开并填好任务。在你点击发送之前，不会发送任何内容。",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "你已经熟悉 Nextbrowser 了。现在给智能体一个真正的任务吧。",
+  "Level “%1” walks you through it in the app.": "关卡“%1”会在应用中一步步带你操作。",
+  "Levels to “%2”: %1": "距“%2”还差 %1 关",
+  "You will know where to find projects and running browsers.": "你会知道在哪里找到项目和运行中的浏览器。"
 }

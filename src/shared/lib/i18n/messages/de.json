@@ -2371,5 +2371,17 @@
   "Guide mode": "Anleitungsmodus",
   "Learning": "Lernen",
   "Documentation": "Dokumentation",
-  "Settings and Sign out are at the bottom.": "Einstellungen und Abmelden sind ganz unten."
+  "Settings and Sign out are at the bottom.": "Einstellungen und Abmelden sind ganz unten.",
+  "Reward: the “%1” badge": "Belohnung: das Abzeichen „%1“",
+  "Learning complete!": "Training abgeschlossen!",
+  "Click “Automation” in the tabs above the chat.": "Klicke in den Tabs über dem Chat auf „Automatisierung“.",
+  "Another window covers the control. Finish with it or close it to go on.": "Ein anderes Fenster verdeckt das Element. Beende den Vorgang dort oder schließe es, um fortzufahren.",
+  "Click the puzzle icon in the left bar, then choose “Skills”.": "Klicke links auf das Puzzlesymbol und wähle dann „Skills“.",
+  "You earned the “%1” badge.": "Du hast das Abzeichen „%1“ erhalten.",
+  "Start your first task": "Erste Aufgabe starten",
+  "The chat opens with a task ready. Nothing is sent until you press Send.": "Der Chat öffnet sich mit einer fertigen Aufgabe. Nichts wird gesendet, bevor du auf „Senden“ klickst.",
+  "You know your way around Nextbrowser. Now give the agent a real task.": "Du kennst dich jetzt in Nextbrowser aus. Gib dem Agenten eine echte Aufgabe.",
+  "Level “%1” walks you through it in the app.": "Das Level „%1“ führt dich in der App durch.",
+  "Levels to “%2”: %1": "Level bis „%2“: %1",
+  "You will know where to find projects and running browsers.": "Du weißt, wo Projekte und laufende Browser zu finden sind."
 }
