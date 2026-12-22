@@ -10,6 +10,7 @@ import { AccountPreferences } from "./AccountPreferences";
 vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
 vi.mock("./PersonalProfiles", () => ({ PersonalProfiles: () => null }));
 vi.mock("./AgentImport", () => ({ AgentImport: () => null }));
+vi.mock("./MultiloginConnector", () => ({ MultiloginConnector: () => null }));
 
 afterEach(() => { cleanup(); useStore.setState({ githubStar: undefined }); localStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 

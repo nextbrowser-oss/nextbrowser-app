@@ -4398,9 +4398,18 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .connector-download { align-self: flex-start; }
 .multilogin-password-form { display: grid; gap: 12px; margin-block: 16px; }
 .multilogin-password-form .row { flex-wrap: wrap; gap: 14px; }
-.multilogin-other-methods { margin-top: 18px; }
-.multilogin-other-methods summary { cursor: pointer; color: var(--muted); }
-.multilogin-other-methods[open] summary { margin-bottom: 14px; }
+/* Email and password, or the other methods: one at a time, sliding in. */
+.multilogin-method-panel { animation: multilogin-method-in 220ms cubic-bezier(.2, .8, .2, 1) both; }
+.multilogin-method-panel--back { animation-name: multilogin-method-back; }
+.multilogin-method-toggle { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.multilogin-method-toggle:hover:not(:disabled) { color: var(--text); }
+@keyframes multilogin-method-in { from { opacity: 0; transform: translateY(18px); } }
+@keyframes multilogin-method-back { from { opacity: 0; transform: translateY(-18px); } }
+@media (prefers-reduced-motion: reduce) { .multilogin-method-panel { animation: none; } }
+.multilogin-account-row-icon { width: 16px; height: 16px; border-radius: 4px; }
+.multilogin-account-row-copy { display: grid; gap: 2px; min-width: 0; }
+.multilogin-account-row .connector-status { display: flex; min-width: 0; font-size: 12px; }
+.multilogin-account-row-account { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .connector-text-link {
   display: inline-flex;
   align-items: center;

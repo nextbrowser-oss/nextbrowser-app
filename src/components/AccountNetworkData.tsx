@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { translate } from "../shared/lib/i18n";
 import { GitHubConnectButton, GitHubUnlinkButton } from "./GitHubConnectButton";
-import { Monitor, Network, RefreshCw } from "lucide-react";
+import { Monitor, RefreshCw } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
 import { GITHUB_STAR_OPENED, GITHUB_STAR_RETRY, type StarWatchState } from "../lib/githubStarWatcher";
@@ -9,6 +9,7 @@ import { useStore } from "../store";
 import { Button, IconButton } from "../shared/ui";
 import { AgentImport } from "./AgentImport";
 import { PersonalProfiles } from "./PersonalProfiles";
+import { MultiloginConnector } from "./MultiloginConnector";
 
 function starWatchLabel(state: StarWatchState) {
   switch (state) {
@@ -52,6 +53,16 @@ function RewardGitHub({ owner }: { owner: string }) {
   </div>;
 }
 
+// Multilogin is the only integration: its status and dialog live right here.
+function MultiloginAccountRow() {
+  const workspace = useStore((state) => state.workspaces.find((item) => item.id === state.activeWorkspaceId));
+  return <MultiloginConnector
+    variant="row"
+    workspace={workspace && { id: workspace.id, name: workspace.name }}
+    onSelectAsAgentDefault={() => useStore.getState().selectProfile(undefined)}
+  />;
+}
+
 export function AccountNetworkData({ owner, onDevices }: { owner: string; onDevices: () => void }) {
   return <section className="account-network-data claw-card" aria-label={translate("Control my network data")}>
     <h2>{translate("Control my network data")}</h2>
@@ -59,8 +70,7 @@ export function AccountNetworkData({ owner, onDevices }: { owner: string; onDevi
     <PersonalProfiles owner={owner} />
     <AgentImport owner={owner} />
     <RewardGitHub key={owner} owner={owner} />
-    <div className="account-network-row"><Network size={16} /><strong>Multilogin</strong>
-      <Button onClick={() => useStore.getState().openConnectorPrompt("multilogin")}>{translate("Manage connection")}</Button></div>
+    <MultiloginAccountRow />
     <div className="account-network-row"><Monitor size={16}/><strong>{translate("Signed-in devices")}</strong><Button onClick={onDevices}>{translate("View devices")}</Button></div>
   </section>;
 }
