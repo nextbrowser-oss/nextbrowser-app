@@ -30,8 +30,8 @@
 .studio-pair { height: 30px; }
 .studio-pair span { border-radius: 0; }
 .studio-pair button:hover { outline: 1px solid currentColor; outline-offset: -1px; }
-.color-studio .studio-hex, .studio-channel, .studio-books { background: var(--glass-inverse-control); border-radius: 5px; }
-.color-studio .studio-hex, .studio-channel input { box-sizing: border-box; font: 600 12px monospace; color: inherit; width: 100%; min-width: 0; border: 0; padding: 0; text-align: center; height: 22px; }
+.studio-entry, .studio-channel, .studio-books { background: var(--glass-inverse-control); border-radius: 5px; }
+.studio-entry input, .studio-channel input { box-sizing: border-box; font: 600 12px monospace; color: inherit; width: 100%; min-width: 0; border: 0; padding: 0; text-align: center; height: 22px; }
 .studio-channel { display: grid; grid-template-columns: 14px 1fr 11px; align-items: center; padding: 0 5px; font-size: 10px; color: var(--glass-inverse-muted); }
 .studio-channel input { background: none; color: var(--glass-inverse-text); }
 .studio-channel input::-webkit-inner-spin-button { appearance: none; }
@@ -40,13 +40,23 @@
 .studio-alpha input[type=range] { appearance: none; width: 100%; padding: 0; margin: 0; display: block; height: 12px; border: 0; border-radius: inherit; cursor: pointer; }
 .studio-alpha input::-webkit-slider-thumb { appearance: none; background: var(--white); }
 .studio-alpha output { font-variant-numeric: tabular-nums; width: 36px; text-align: center; }
-.studio-history, .studio-swatches { display: grid; gap: 0; overflow: hidden; border-radius: 6px; }
-.studio-history { grid-template-columns: 24px repeat(8,minmax(0,1fr)); grid-auto-rows: 22px; background: var(--glass-inverse-control); }
-.studio-history > span { display: grid; place-items: center; color: var(--glass-inverse-muted); }
+.studio-history, .studio-suggested, .studio-swatches { display: grid; gap: 0; overflow: hidden; border-radius: 6px; }
+.studio-history, .studio-suggested { grid-template-columns: 24px repeat(8,minmax(0,1fr)); grid-auto-rows: 22px; background: var(--glass-inverse-control); }
+.studio-history > span, .studio-suggested > span { display: grid; place-items: center; color: var(--glass-inverse-muted); }
+.studio-content :is(.studio-history, .studio-suggested) button { position: relative; }
+.studio-content :is(.studio-history, .studio-suggested) button > span { box-shadow: inset 0 0 0 1px var(--line); }
+.studio-content :is(.studio-history, .studio-suggested) button > svg { position: absolute; color: var(--white); filter: drop-shadow(0 0 2px var(--black)); pointer-events: none; }
+.studio-entry { display: grid; grid-template-columns: 42px 42px minmax(0,1fr); align-items: center; }
+.studio-entry button { height: 26px; background: none; border-radius: 5px; font-weight: 600; font-size: 11px; color: var(--glass-inverse-muted); }
+.studio-entry button[aria-pressed=true], .studio-entry button:hover { background: var(--glass-inverse-control-hover); color: inherit; }
+.color-studio .studio-entry input { height: 26px; padding: 0 7px; background: transparent; border-radius: 5px; color: inherit; letter-spacing: .03em; }
+.studio-entry input:focus { outline: 1px solid var(--glass-inverse-muted); outline-offset: -1px; }
+.studio-entry input[aria-invalid=true] { outline: 1px solid var(--glass-inverse-warn); outline-offset: -1px; }
+.studio-content .studio-apply:disabled { opacity: .45; cursor: default; }
 .studio-books { display: flex; }
 .studio-books button { flex: 1; height: 24px; background: none; color: var(--glass-inverse-muted); font-size: 11px; font-weight: 600; border-radius: 5px; }
 .studio-books button[aria-pressed=true] { color: inherit; background: var(--glass-inverse-control-hover); }
 .studio-swatches { grid-template-columns: repeat(8, minmax(0,1fr)); grid-auto-rows: 25px; }
-.studio-swatches button:hover, .studio-history button:hover { outline: 2px solid var(--white); outline-offset: -2px; z-index: 1; }
+.studio-swatches button:hover, .studio-history button:hover, .studio-suggested button:hover { outline: 2px solid var(--white); outline-offset: -2px; z-index: 1; }
 .studio-content .studio-apply { display: flex; align-items: center; justify-content: center; gap: 4px; height: 26px; border-radius: 6px; background: var(--primary-action); color: var(--on-primary-action); font-weight: 600; }
 .studio-apply:hover { filter: brightness(1.08); }
