@@ -126,6 +126,29 @@ try {
     await page.screenshot({path:path.join(out, `${label}-${width}.png`)});
     await pathBox.evaluate(el => { el.scrollTop = 0; });
   }
+  const awardsButton = page.getByRole('button', {name:'Achievements', exact:true});
+  async function checkAwards(done) {
+    const rank = page.locator('.learn-rank');
+    assert.equal(await rank.locator('.learn-badge').count(), 0);
+    assert.equal(await rank.locator('.learn-rank-count').textContent(), `${done} of 7 levels`);
+    assert.ok(await rank.evaluate(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const counter = rect('.learn-rank-count'), meter = rect('.learn-meter'), icon = rect('.learn-trophy');
+      return Math.abs(counter.right - meter.right) < 1 && counter.bottom <= meter.top &&
+        icon.bottom <= counter.top + 1 && Math.abs(icon.right - counter.right) < 1;
+    }), 'trophy and count are aligned above the right end of the meter');
+    await awardsButton.click();
+    const gallery = page.getByRole('dialog', { name:'Achievements', exact:true });
+    await gallery.waitFor();
+    assert.equal(await gallery.locator('li.is-earned').count(), done);
+    assert.equal(await gallery.locator('li svg.level-art').count(), 7);
+    assert.ok(await gallery.locator('li p').evaluateAll(nodes => nodes.length === 7 && nodes.every(n => n.textContent.trim())));
+    await gallery.locator('li').last().scrollIntoViewIfNeeded();
+    await page.keyboard.press('Escape');
+    await gallery.waitFor({state:'detached'});
+    assert.ok(await awardsButton.evaluate(el => document.activeElement === el));
+  }
+  await checkAwards(0);
   await checkLevels(960, 640, 'levels');
   await checkLevels(540, 700, 'stacked');
   await page.setViewportSize({width:1440,height:900});
@@ -272,6 +295,7 @@ try {
     assert.ok(await next.count(), `${levelId} offers the next level`);
     await coach.getByRole("button", { name: "Back to the Guide" }).click();
     await page.locator(".learn-node.is-complete").nth(index).waitFor();
+    if (index === 1) await checkAwards(2);
     console.log(`ok ${index + 1} - ${levelId}: ${steps} steps`);
   }
   assert.equal(await page.locator(".learn-node.is-complete").count(), 7);
@@ -282,6 +306,7 @@ try {
   // After earning all badges the list is still bounded and restores the selected level.
   assert.ok(await levelButtons.last().evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.learn-path-scroll').getBoundingClientRect().bottom + 1));
   await checkLevels(960, 640, 'completed');
+  await checkAwards(7);
   await page.setViewportSize({width:1440, height:900});
   await settle();
   await pathBox.evaluate(el => { el.scrollTop = 0; });

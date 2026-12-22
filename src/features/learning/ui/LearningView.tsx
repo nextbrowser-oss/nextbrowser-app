@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Icon } from "../../../components/Icon";
 import { trackEvent } from "../../../lib/analytics";
 import { translate } from "../../../shared/lib/i18n";
-import { Button } from "../../../shared/ui";
+import { Trophy } from "lucide-react";
+import { Button, Dialog, IconButton } from "../../../shared/ui";
 import { useStore } from "../../../store";
 import { LEVELS, levelStates, rankFor, type Level, type LevelState } from "../model/levels";
 import { useLearning } from "../model/progress";
@@ -10,8 +11,8 @@ import { LevelArt } from "./LevelArt";
 import "./learning.css";
 
 function RankCard({ completed }: { completed: ReadonlySet<string> }) {
-  const earned = LEVELS.filter((level) => completed.has(level.id));
-  const done = earned.length;
+  const [showAchievements, setShowAchievements] = useState(false);
+  const done = LEVELS.filter(level => completed.has(level.id)).length;
   const { current, next } = rankFor(done);
   const from = next ? current.minLevels : 0;
   const to = next?.minLevels ?? LEVELS.length;
@@ -24,23 +25,43 @@ function RankCard({ completed }: { completed: ReadonlySet<string> }) {
           <span className="muted small">{translate("Your rank")}</span>
           <strong>{current.title}</strong>
         </span>
+        <IconButton label={translate("Achievements")} size="small" appearance="plain" className="learn-trophy"
+          aria-haspopup="dialog" aria-expanded={showAchievements} onClick={() => setShowAchievements(true)}>
+          <Trophy size={17} aria-hidden="true" />
+        </IconButton>
+        <span className="learn-rank-count muted small">{translate("%1 of %2 levels", done, LEVELS.length)}</span>
       </div>
       <div className="learn-meter" role="progressbar" aria-label={translate("Progress to the next rank")}
         aria-valuemin={from} aria-valuemax={to} aria-valuenow={done}>
         <span style={{ width: `${percent}%` }} />
       </div>
       <div className="learn-rank-foot muted small">
-        <span>{next ? translate("Levels to “%2”: %1", to - done, next.title) : translate("Every level is complete")}</span>
-        <span>{translate("%1 of %2 levels", done, LEVELS.length)}</span>
+        {next ? translate("Levels to “%2”: %1", to - done, next.title) : translate("Every level is complete")}
       </div>
-      {earned.length > 0 && (
-        <ul className="learn-badges shared-scrollbarless" aria-label={translate("Badges")}>
-          {earned.map((level) => (
-            <li key={level.id} className="learn-badge" style={{ "--level-tint": level.tint } as CSSProperties}>
-              <Icon name="checkmark.seal.fill" size={13} />{level.badge}
-            </li>
-          ))}
-        </ul>
+      {showAchievements && (
+        <Dialog title={translate("Achievements")} className="learn-achievements" onClose={() => setShowAchievements(false)}>
+          <ul className="learn-awards">
+            {LEVELS.map((level, index) => {
+              const earned = completed.has(level.id);
+              return (
+                <li key={level.id} className={earned ? "is-earned" : undefined}>
+                  <LevelArt illustration={level.illustration} tint={level.tint} />
+                  <div>
+                    <div className="learn-award-meta">
+                      <span>{translate("Level %1", index + 1)}</span>
+                      <span className="learn-award-state">
+                        <Icon name={earned ? "checkmark.seal.fill" : "lock.fill"} size={13} />
+                        {earned ? translate("Earned") : translate("Not earned yet")}
+                      </span>
+                    </div>
+                    <h3>{level.badge}</h3>
+                    <p>{level.badgeDescription}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Dialog>
       )}
     </div>
   );

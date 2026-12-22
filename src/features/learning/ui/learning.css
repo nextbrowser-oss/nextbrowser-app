@@ -66,8 +66,7 @@
   overscroll-behavior: contain;
 }
 .learn-path-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
-.learn-tree .learn-rank { max-height: 50%; flex: none; }
-.learn-rank .learn-badges { overflow-y: auto; overscroll-behavior: contain; }
+.learn-tree .learn-rank { flex: none; }
 @container (max-width: 660px) {
   .learn-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -76,17 +75,24 @@
   }
   .learn-tree { gap: 6px; }
   .learn-tree .learn-rank { gap: 4px; padding: 6px 10px; }
-  .learn-rank .learn-rank-copy { flex-direction: row; align-items: baseline; gap: 8px; }
   .learn-rank .learn-rank-medal { height: 24px; width: 24px; }
-  .learn-rank .learn-badges { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
   .learn-layout .learn-level-actions { padding: 8px; gap: 4px; }
   .learn-layout .learn-level-art { max-height: 84px; margin-bottom: 8px; }
 }
 
 /* ---------- Rank ---------- */
 .learn-rank { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; }
-.learn-rank-head { display: flex; align-items: center; gap: 10px; }
+.learn-rank-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.learn-rank-head .learn-trophy { grid-area: 1 / 3; justify-self: end; color: var(--warn); }
+.learn-rank-count { grid-area: 2 / 3; justify-self: end; align-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .learn-rank-medal {
+  grid-row: 1 / 3;
   display: grid;
   place-items: center;
   width: 36px;
@@ -96,7 +102,7 @@
   color: var(--on-primary-action);
   flex: none;
 }
-.learn-rank-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.learn-rank-copy { grid-area: 1 / 2 / 3; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .learn-rank-copy strong { font-size: 15px; }
 .learn-meter { height: 8px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }
 .learn-meter > span {
@@ -106,7 +112,29 @@
   background: var(--brand-gradient);
   transition: width 400ms ease;
 }
-.learn-rank-foot { display: flex; justify-content: space-between; gap: 8px; }
+/* Achievements are shown separately so the rank card never grows with progress. */
+.shared-dialog.learn-achievements { width: min(620px, calc(100vw - 24px)); }
+.learn-awards { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.learn-awards li {
+  display: grid;
+  grid-template-columns: clamp(88px, 22vw, 142px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.learn-awards .level-art { display: block; width: 100%; height: auto; }
+.learn-awards li:not(.is-earned) .level-art { filter: saturate(.35); opacity: .75; }
+.learn-awards h3 { font-size: 15px; line-height: 1.3; margin: 5px 0 3px; }
+.learn-awards p { font-size: 13px; line-height: 1.4; color: var(--dialog-muted); margin: 0; }
+.learn-award-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.learn-award-state { display: inline-flex; align-items: center; gap: 4px; }
+.is-earned .learn-award-state { color: var(--success); }
+@media (max-width: 480px) {
+  .learn-awards li { padding: 8px; gap: 8px; grid-template-columns: 76px minmax(0, 1fr); }
+}
 .learn-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .learn-badge {
   display: inline-flex;

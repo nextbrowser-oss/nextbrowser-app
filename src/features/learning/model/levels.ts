@@ -39,6 +39,7 @@ export interface Level {
   description: string;
   outcome: string;
   badge: string;
+  badgeDescription: string;
   /** Opens the section the level starts in, when an earlier level already taught the way there. */
   open?: (state: AppState) => void;
   steps: LevelStep[];
@@ -58,6 +59,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("The narrow bar on the left is your map. Every icon opens one place: projects, proxies, extensions, schedules, this Guide and Processes."); },
     get outcome() { return translate("You will know where to find projects and running browsers."); },
     get badge() { return translate("Navigator"); },
+    get badgeDescription() { return translate("Find your projects and open the list of running browsers."); },
     steps: [
       {
         id: "projects",
@@ -86,6 +88,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("A profile is a separate browser with its own cookies, logins and country. Profiles don’t share them, so you can keep several accounts apart."); },
     get outcome() { return translate("You will know how to create a profile and pick its country and proxy."); },
     get badge() { return translate("Profile keeper"); },
+    get badgeDescription() { return translate("Open the profile creator and explore the country and proxy settings."); },
     open: (state) => state.showLiveOverview(),
     steps: [
       {
@@ -115,6 +118,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("A proxy sends the browser’s traffic through another computer, so websites see that computer’s country and IP address."); },
     get outcome() { return translate("You will know where to add your own proxy."); },
     get badge() { return translate("Globetrotter"); },
+    get badgeDescription() { return translate("Find your personal proxies and open the form to add one."); },
     steps: [
       {
         id: "list",
@@ -150,6 +154,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("The agent is an AI that uses the browser for you. You write what you need, it opens pages, clicks and collects the result."); },
     get outcome() { return translate("You will know how to choose an agent and write your first task."); },
     get badge() { return translate("Commander"); },
+    get badgeDescription() { return translate("Choose a model and draft your first task for the agent."); },
     steps: [
       {
         id: "chat",
@@ -193,6 +198,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("A skill is a saved instruction the agent can follow: log in with a password manager, reply on social networks, collect data."); },
     get outcome() { return translate("You will know where to find skills and your own saved ones."); },
     get badge() { return translate("Skill collector"); },
+    get badgeDescription() { return translate("Find your saved skills in My skills."); },
     steps: [
       {
         id: "skills",
@@ -221,6 +227,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("Automation remembers what was done in the browser and repeats it step by step. A replay does not use AI, so it is fast and always the same."); },
     get outcome() { return translate("You will know the three parts of Automation."); },
     get badge() { return translate("Automator"); },
+    get badgeDescription() { return translate("Explore the workflow builder and find the results of automation runs."); },
     open: (state) => state.setTab("chat"),
     steps: [
       {
@@ -258,6 +265,7 @@ export const LEVELS: Level[] = [
     get description() { return translate("A schedule runs a task again and again: every morning, every hour or on chosen days."); },
     get outcome() { return translate("You will know how to set up a recurring task."); },
     get badge() { return translate("Timekeeper"); },
+    get badgeDescription() { return translate("Open the schedule editor for a recurring task."); },
     steps: [
       {
         id: "open",

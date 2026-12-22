@@ -42,6 +42,26 @@ afterEach(() => {
 });
 
 describe("Learning mode", () => {
+  it.each([0, 2, 7])("moves badges into an illustrated gallery with %i earned", done => {
+    useLearning.setState({ completed: new Set(LEVELS.slice(0, done).map(level => level.id)) });
+    render(<LearningView onReadArticle={vi.fn()} />);
+    const rank = document.querySelector(".learn-rank")!;
+    expect(rank.querySelector(".learn-badges")).toBeNull();
+    expect(rank.querySelector(".learn-rank-count")?.textContent).toBe(`${done} of ${LEVELS.length} levels`);
+    fireEvent.click(screen.getByRole("button", { name: "Achievements" }));
+    const gallery = screen.getByRole("dialog", { name: "Achievements" });
+    expect(gallery.querySelectorAll("li.is-earned")).toHaveLength(done);
+    expect(gallery.querySelectorAll("li:not(.is-earned)")).toHaveLength(LEVELS.length - done);
+    for (const [index, item] of [...gallery.querySelectorAll("li")].entries()) {
+      expect(item.querySelector("svg.level-art")).toBeTruthy();
+      expect(item.querySelector("h3")?.textContent).toBe(LEVELS[index].badge);
+      expect(item.querySelector("p")?.textContent).toBeTruthy();
+    }
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Achievements" })).toBeNull();
+    expect(useLearning.getState().completed.size).toBe(done);
+  });
+
   it("shows the path with only the first level open", () => {
     render(<LearningView onReadArticle={vi.fn()} />);
     const nodes = screen.getAllByRole("button", { name: /^Level \d/ });
