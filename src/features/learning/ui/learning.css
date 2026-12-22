@@ -4,7 +4,10 @@
 .article-card, .article-reader { --article-tint: var(--accent); }
 
 /* ---------- Guide mode switch ---------- */
+.guide-page { container-type: inline-size; --guide-rail: clamp(250px, 36%, 340px); }
+.guide-page .guide-toolbar { width: var(--guide-rail); }
 .guide-mode-switch {
+  width: 100%;
   display: inline-flex;
   gap: 4px;
   padding: 4px;
@@ -15,9 +18,11 @@
 .guide-mode-switch button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   min-height: 34px;
-  padding: 0 16px;
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 4px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -44,13 +49,29 @@
   overflow: clip;
   padding-bottom: 16px;
 }
-.guide-learning > [role="tabpanel"] { min-height: 0; container-type: inline-size; }
+.guide-learning > [role="tabpanel"] { min-height: 0; }
 .learn-layout {
   display: grid;
   height: 100%;
-  grid-template-columns: clamp(250px, 36%, 340px) minmax(0, 1fr);
+  grid-template-columns: var(--guide-rail) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 24px;
+}
+/* Share the toolbar row with the detail pane without fixing the toolbar height. */
+@container (width > 660px) {
+  .guide-learning > .guide-toolbar { grid-area: 1 / 1; z-index: 1; }
+  .guide-learning > [role="tabpanel"], .guide-learning .learn-layout {
+    grid-area: 1 / 1 / 3 / 2;
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    height: auto;
+  }
+  .guide-learning .learn-tree { grid-area: 2 / 1; }
+  .guide-learning .learn-level { grid-area: 1 / 2 / 3 / 3; }
+}
+@container (max-width: 660px) {
+  .guide-page .guide-toolbar { width: 100%; }
 }
 .learn-tree {
   display: flex;
@@ -113,28 +134,26 @@
   transition: width 400ms ease;
 }
 /* Achievements are shown separately so the rank card never grows with progress. */
-.shared-dialog.learn-achievements { width: min(620px, calc(100vw - 24px)); }
-.learn-awards { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.shared-dialog.learn-achievements { width: min(1000px, calc(100vw - 32px)); }
+.learn-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr)); gap: 12px; list-style: none; padding: 0; margin: 0; }
 .learn-awards li {
-  display: grid;
-  grid-template-columns: clamp(88px, 22vw, 142px) minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  gap: 10px;
   padding: 12px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 14px;
 }
-.learn-awards .level-art { display: block; width: 100%; height: auto; }
+.learn-awards li.is-earned { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); }
+.learn-awards .level-art { max-height: 110px; display: block; width: 100%; height: auto; }
 .learn-awards li:not(.is-earned) .level-art { filter: saturate(.35); opacity: .75; }
 .learn-awards h3 { font-size: 15px; line-height: 1.3; margin: 5px 0 3px; }
 .learn-awards p { font-size: 13px; line-height: 1.4; color: var(--dialog-muted); margin: 0; }
 .learn-award-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .learn-award-state { display: inline-flex; align-items: center; gap: 4px; }
 .is-earned .learn-award-state { color: var(--success); }
-@media (max-width: 480px) {
-  .learn-awards li { padding: 8px; gap: 8px; grid-template-columns: 76px minmax(0, 1fr); }
-}
 .learn-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .learn-badge {
   display: inline-flex;

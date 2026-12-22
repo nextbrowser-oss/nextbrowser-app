@@ -93,6 +93,10 @@ try {
   async function checkLevels(width, height, label) {
     await page.setViewportSize({width, height});
     await settle();
+    const [tabs, rank, detail] = await Promise.all(['.guide-mode-switch', '.learn-rank', '.learn-level'].map(s => page.locator(s).boundingBox()));
+    assert.ok(Math.abs(tabs.x - rank.x) < 1 && Math.abs(tabs.width - rank.width) < 1, 'tabs span the rank card');
+    if (width > 660) assert.ok(Math.abs(tabs.y - detail.y) < 1, 'detail starts at the tabs');
+    assert.equal(await page.getByRole('button', {name:'Replay tour'}).count(), 0);
     const layout = await pageBox.evaluate(el => ({
       page: el.scrollHeight - el.clientHeight, horizontal: el.scrollWidth - el.clientWidth,
       outer: el.closest('.tab-content').scrollHeight - el.closest('.tab-content').clientHeight,
@@ -140,6 +144,10 @@ try {
     await awardsButton.click();
     const gallery = page.getByRole('dialog', { name:'Achievements', exact:true });
     await gallery.waitFor();
+    assert.ok(await gallery.locator('li').evaluateAll(cards => {
+      const [first, second] = cards.map(card => card.getBoundingClientRect());
+      return first.top === second.top && second.left > first.left;
+    }), 'achievements form a card grid');
     assert.equal(await gallery.locator('li.is-earned').count(), done);
     assert.equal(await gallery.locator('li svg.level-art').count(), 7);
     assert.ok(await gallery.locator('li p').evaluateAll(nodes => nodes.length === 7 && nodes.every(n => n.textContent.trim())));
