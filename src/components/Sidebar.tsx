@@ -2,7 +2,7 @@ import { translate } from "../shared/lib/i18n";
 import { Button, Dialog, Popover, Select, Tooltip } from "../shared/ui";
 import { AccountAvatar } from "./AccountAvatar";
 import { PersonalProxyNavigation } from "./PersonalProxyNavigation";
-import { PROFILE_ACTIONS_EVENT } from "../lib/profileNavigation";
+import { EDIT_LIVE_PROFILE_EVENT, PROFILE_ACTIONS_EVENT } from "../lib/profileNavigation";
 import { RecentProjects, type LiveProjectsPanel } from "./RecentProjects";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -694,6 +694,31 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
     if (toolset === "multilogin" || !multiloginStatus) void refreshMultiloginStatus();
   };
 
+  function editProfileConnection(name: string) {
+    const profile = s.profiles.find(item => item.name === name);
+    const workspace = activeWorkspace?.profileNames.includes(name) ? activeWorkspace : s.workspaces.find(item => item.profileNames.includes(name));
+    if (!profile || !workspace || profileConnectionSaving) return;
+    setProfileConnectionError(null);
+    setProfileConnectionEditor({ name,
+      connection: profile.proxy_mode === "manual" ? "personal" : profile.proxy_mode === "direct" ? "direct" : "managed",
+      country: (profile.country || s.profileIdentities[name]?.country || "US").toUpperCase(),
+      proxyId: workspace.profileProxyIds?.[name] || "",
+    });
+    void s.loadPersonalProxies().catch(() => undefined);
+    void s.loadProxyCountries().catch(() => undefined);
+    setMenuProfile(null);
+  }
+  useEffect(() => {
+    const edit = (event: Event) => {
+      const name = (event as CustomEvent<string>).detail;
+      if (activeWorkspace?.profileNames.includes(name)) editProfileConnection(name);
+    };
+    window.addEventListener(EDIT_LIVE_PROFILE_EVENT, edit);
+    return () => window.removeEventListener(EDIT_LIVE_PROFILE_EVENT, edit);
+  });
+  const editingName = profileConnectionEditor?.name;
+  const editingBusy = !!editingName && (s.profileSessions[editingName]?.status === "running" ||
+    ["starting", "running", "stopping", "rotating"].includes(s.statuses[editingName] ?? ""));
   const openProfileCreatorRef = useRef(openProfileCreator);
   useEffect(() => { openProfileCreatorRef.current = openProfileCreator; });
   useEffect(() => {
@@ -1914,17 +1939,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
                     type="button"
                     className="profile-connection-edit-button"
                     disabled={profileBusy}
-                    onClick={() => {
-                      setProfileConnectionError(null);
-                      setProfileConnectionEditor({
-                        name: menuProfile,
-                        connection: manual ? "personal" : direct ? "direct" : "managed",
-                        country: (activeCountry || "US").toUpperCase(),
-                        proxyId: profileWorkspace.profileProxyIds?.[menuProfile] || "",
-                      });
-                      void s.loadPersonalProxies().catch(() => undefined);
-                      setMenuProfile(null);
-                    }}
+                    onClick={() => editProfileConnection(menuProfile)}
                   >
                     <span className="profile-connection-edit-icon"><Icon name={manual ? "network" : direct ? "lock.open" : "globe"} size={14} /></span>
                     <span><strong>{manual ? translate("Personal proxy") : direct ? translate("No proxy") : translate("Managed proxy")}</strong><small>{profileBusy ? translate("Stop profile to change") : translate("Change connection")}</small></span>
@@ -2000,7 +2015,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
             onMouseDown={(event) => event.stopPropagation()}
             onSubmit={(event) => {
               event.preventDefault();
-              if (profileConnectionSaving) return;
+              if (profileConnectionSaving || editingBusy) return;
               setProfileConnectionSaving(true);
               setProfileConnectionError(null);
               void s.updateProfileConnection(profileConnectionEditor.name, profileConnectionEditor.connection, {
@@ -2013,32 +2028,33 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
           >
             <div className="profile-menu-head">
               <Icon name="network" size={15} className="accent-icon" />
-              <span id="profile-connection-editor-title" className="profile-menu-name">{translate("Change connection")}</span>
+              <span id="profile-connection-editor-title" className="profile-menu-name">{translate("Profile settings")}</span>
               <span className="spacer" />
               <Tooltip content={translate("Close")}><button type="button" className="plain-icon-btn" disabled={profileConnectionSaving} onClick={() => setProfileConnectionEditor(null)}><Icon name="xmark.circle.fill" size={18} /></button></Tooltip>
             </div>
-            <p className="muted personal-proxy-note">{translate("Profile")} <strong>{profileConnectionEditor.name}</strong> {translate("keeps its browser data and identity. The new connection is used on its next start.")}</p>
-            <fieldset className="project-mode-field profile-connection-field">
+            <p className="muted personal-proxy-note">{translate("Profile")} <strong>{s.profiles.find(p => p.name === profileConnectionEditor.name)?.display_name || profileConnectionEditor.name}</strong> {translate("keeps its browser data and identity. The new connection is used on its next start.")}</p>
+            <div className="modal-field"><span>{translate("Browser")}</span>
+              <strong>{toolsetOptions.find(item => item.value === (activeWorkspace?.profileToolsets[profileConnectionEditor.name] ?? "clawbrowser"))?.label}</strong>
+            </div>
+            {editingBusy && <p role="status" className="muted small">{translate("Stop the profile before changing its connection")}</p>}
+            <fieldset className="project-mode-field profile-connection-field" disabled={editingBusy || profileConnectionSaving}>
               <legend>{translate("Connection")}</legend>
-              {([
-                ["direct", "network", "No proxy", "Use your direct internet connection"],
-                ["managed", "globe", "Managed proxy", "Choose a country and rotate IP later"],
-                ["personal", "network", "Personal proxy", "Use one of your saved proxies"],
-              ] as const).filter(([connection]) => connection !== "direct" || s.profiles.find((p) => p.name === profileConnectionEditor.name)?.proxy_mode === "direct").map(([connection, icon, title, description], index) => (
-                <label key={connection} className={"project-mode-option" + (profileConnectionEditor.connection === connection ? " is-selected" : "")}>
-                  <input type="radio" name="existing-profile-connection" autoFocus={index === 0} checked={profileConnectionEditor.connection === connection} onChange={() => setProfileConnectionEditor({ ...profileConnectionEditor, connection })} />
-                  <Icon name={icon} size={16} />
-                  <span><strong>{title}</strong><small>{description}</small></span>
-                </label>
-              ))}
+              <Select overlay label={translate("Connection")} value={profileConnectionEditor.connection}
+                options={connectionOptions.filter(item => item.value !== "direct" || s.profiles.find(p => p.name === profileConnectionEditor.name)?.proxy_mode === "direct")
+                  .map(item => ({ ...item, label: translate(item.label), description: undefined }))}
+                disabled={editingBusy || profileConnectionSaving}
+                onChange={value => {
+                  const option = connectionOptions.find(item => item.value === value);
+                  if (option) setProfileConnectionEditor({ ...profileConnectionEditor, connection: option.value });
+                }} />
             </fieldset>
-            {profileConnectionEditor.connection === "managed" && <div className="modal-field profile-proxy-country-field"><span>{translate("Proxy country")}</span><CountrySelect countries={proxyCountries} value={profileConnectionEditor.country} disabled={profileConnectionSaving} ariaLabel="Proxy country" onChange={(country) => setProfileConnectionEditor({ ...profileConnectionEditor, country })} /></div>}
+            {profileConnectionEditor.connection === "managed" && <div className="modal-field profile-proxy-country-field"><span>{translate("Proxy country")}</span><CountrySelect countries={proxyCountries} value={profileConnectionEditor.country} disabled={editingBusy || profileConnectionSaving} ariaLabel="Proxy country" onChange={(country) => setProfileConnectionEditor({ ...profileConnectionEditor, country })} /></div>}
             {profileConnectionEditor.connection === "personal" && <div className="modal-field profile-personal-proxy-field">
               <span className="profile-field-heading"><span>{translate("Personal proxy")}</span><button type="button" className="link" onClick={() => { resetManualProxyForm(); setManualProxyDeleting(null); setManualProxyEditing(s.personalProxies.length === 0); setManualProxyOpen(true); }}>{translate("Manage")}</button></span>
-              {s.personalProxies.length ? <PersonalProxySelect value={profileConnectionEditor.proxyId} proxies={s.personalProxies} disabled={profileConnectionSaving} onChange={(proxyId) => setProfileConnectionEditor({ ...profileConnectionEditor, proxyId })} onAdd={() => { resetManualProxyForm(); setManualProxyDeleting(null); setManualProxyEditing(true); setManualProxyOpen(true); }} /> : <button type="button" className="personal-proxy-empty-action" onClick={() => { resetManualProxyForm(); setManualProxyDeleting(null); setManualProxyEditing(true); setManualProxyOpen(true); }}><Icon name="plus" size={13} /> {translate("Create your first proxy")}</button>}
+              {s.personalProxies.length ? <PersonalProxySelect value={profileConnectionEditor.proxyId} proxies={s.personalProxies} disabled={editingBusy || profileConnectionSaving} onChange={(proxyId) => setProfileConnectionEditor({ ...profileConnectionEditor, proxyId })} onAdd={() => { resetManualProxyForm(); setManualProxyDeleting(null); setManualProxyEditing(true); setManualProxyOpen(true); }} /> : <button type="button" className="personal-proxy-empty-action" onClick={() => { resetManualProxyForm(); setManualProxyDeleting(null); setManualProxyEditing(true); setManualProxyOpen(true); }}><Icon name="plus" size={13} /> {translate("Create your first proxy")}</button>}
             </div>}
             {profileConnectionError && <div className="error small" role="alert">{profileConnectionError}</div>}
-            <div className="modal-actions"><button type="button" className="secondary" disabled={profileConnectionSaving} onClick={() => setProfileConnectionEditor(null)}>{translate("Cancel")}</button><button type="submit" className="primary" disabled={profileConnectionSaving || (profileConnectionEditor.connection === "personal" && !profileConnectionEditor.proxyId)}>{profileConnectionSaving ? <Spinner size={13} /> : <Icon name="checkmark" size={13} />}{profileConnectionSaving ? translate("Saving…") : translate("Save connection")}</button></div>
+            <div className="modal-actions"><button type="button" className="secondary" disabled={profileConnectionSaving} onClick={() => setProfileConnectionEditor(null)}>{translate("Cancel")}</button><button type="submit" className="primary" disabled={editingBusy || profileConnectionSaving || (profileConnectionEditor.connection === "personal" && !profileConnectionEditor.proxyId)}>{profileConnectionSaving ? <Spinner size={13} /> : <Icon name="checkmark" size={13} />}{profileConnectionSaving ? translate("Saving…") : translate("Save connection")}</button></div>
           </form>
         </div>
       ), document.body)}

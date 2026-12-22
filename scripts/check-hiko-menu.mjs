@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { _electron } from "playwright-core";
+import { createServer } from "vite";
+
+// Render the real workspace in an isolated, hidden Electron window. No system
+// browser, user profile, real IPC credentials or external network is involved.
+const rootDir = fileURLToPath(new URL('../', import.meta.url));
+const data = await mkdtemp(path.join(tmpdir(), 'nextbrowser-tabs-'));
+let host, vite, page;
+// Hidden native windows may not get compositor frames on Windows. Screenshots
+// are optional artifacts; every interaction below has its own DOM assertion.
+const capture = async (options) => {
+  if (process.env.NEXTBROWSER_TABS_SCREENSHOTS === '1') await page.screenshot(options);
+};
+try {
+  vite = await createServer({ root: rootDir, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } });
+  await vite.listen();
+  const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
+  const env = { ...process.env, NB_TABS_TEST_ORIGIN: url };
+  delete env.ELECTRON_RUN_AS_NODE;
+  host = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'),
+    args: [path.join(rootDir, 'e2e/fixtures/session-tabs-window.cjs'), '--user-data-dir=' + data], env });
+  page = await host.firstWindow();
+  await page.setViewportSize({ width: 1536, height: 920 });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", (route) => route.request().url().startsWith(url) || route.request().url().startsWith("data:") ? route.continue() : route.abort());
+  page.setDefaultTimeout(15000);
+  await mkdir("e2e-out", { recursive: true });
+  await page.addInitScript(() => {
+    localStorage.setItem("nextbrowser.theme", "dark");
+    localStorage.setItem("nextbrowser.appearance.liveDock.v1", JSON.stringify({
+      axis: "x", percent: 50, first: { tabs: ["chat", "projects"] }, second: { tabs: ["live"] },
+    }));
+    localStorage.setItem("nextbrowser.interfaceLanguage", "ru");
+    window.nextbrowser = {
+      customWindowControls: true, on() { return () => {}; },
+      async invoke(command) {
+        if (command === "app_platform") return { platform: "win32", arch: "x64" };
+        if (command === "app_update_status") return { status: "not-available" };
+        if (command === "browser_runtime_update_status") return { status: "idle", runtimes: [] };
+        if (command.endsWith("_list") || command.endsWith("_active_sessions")) return [];
+        if (command === "github_star_status") return { eligible: false };
+        return {};
+      },
+    };
+  });
+  await page.goto(url + "/?preview=main");
+  const root = page.locator("#live-tab-chat");
+  await root.waitFor({ timeout: 15000 });
+  const first = await page.evaluate(async () => {
+    const { useStore } = await import('/src/store.ts');
+    const s = useStore.getState();
+    const current = s.activeConversation();
+    window.sent = [];
+    useStore.setState({
+      runtime: { ...s.runtime, [current.agent]: { ...s.runtime[current.agent], ready: true, loggedIn: true } },
+      enqueue: (text, chip, id) => window.sent.push({ text, id }),
+      recheckLogin: async () => {},
+    });
+    s.renameSession(current.id, "План поездки");
+    s.openLiveSession();
+    return current.id;
+  });
+  const pill = root.locator('xpath=ancestor::header');
+  const add = pill.locator('.live-new-session');
+  const picker = page.locator('.new-tab-menu');
+  async function createSession(button = add) {
+    await button.click();
+    await picker.getByRole('button', { name: 'Новый сеанс', exact: true }).click();
+  }
+  const primary = page.locator("#live-side-chat .composer textarea");
+  const secondary = page.locator('[id^="live-side-session:"] .composer textarea');
+  const extra = page.locator('[id^="live-tab-session:"]');
+  const menu = page.locator('.dock-tab-menu');
+  const positions = menu.locator('.dock-tab-choices');
+  const choose = pos => positions.locator('[data-position="' + pos + '"]');
+  async function popup(tab) {
+    await tab.click({button:"right"});
+    await menu.locator('[aria-haspopup=menu]').hover();
+    await positions.waitFor();
+  }
+  await page.locator("#live-tab-live").waitFor();
+  assert.equal(await root.innerText(), "План поездки");
+  await page.evaluate(async () => {
+    const {useStore} = await import('/src/store.ts');
+    const s = useStore.getState();
+    useStore.setState({ profiles: [{name: 'hiko-profile', display_name: 'Hiko Demo', country: 'DE', proxy_mode: 'managed'}],
+      statuses: {'hiko-profile': 'stopped'}, loadProxyCountries: async () => {}, loadPersonalProxies: async () => {},
+      workspaces: s.workspaces.map(w => ({...w, profileNames:['hiko-profile'], profileToolsets:{'hiko-profile':'camoufox'}})) });
+  });
+  await root.click({button:'right'});
+  await menu.locator('[data-picker=session]').hover();
+  await menu.getByRole('combobox').fill('план');
+  assert.equal(await menu.getByRole('option').count(), 1);
+  await menu.getByRole('combobox').press('Enter');
+  await menu.waitFor({state:'hidden'});
+  await root.click({button:'right'});
+  await menu.locator('[data-picker=process]').hover();
+  await menu.getByRole('combobox').fill('demo');
+  await menu.getByRole('option', {name:'Hiko Demo'}).click();
+  const profileTab = page.locator('#live-tab-live');
+  await profileTab.getByText('Hiko Demo').waitFor();
+  await profileTab.click({button:'right'});
+  await menu.getByText('Настройки профиля').click();
+  const editor = page.locator('.profile-connection-editor');
+  await editor.waitFor();
+  assert.match(await editor.innerText(), /Camoufox/);
+  assert.match(await editor.innerText(), /Hiko Demo/);
+  assert.match(await editor.innerText(), /Germany/);
+  assert.match(await editor.innerText(), /Управляемый прокси/);
+  console.log('Named process, picker search, profile settings and country OK');
+  await page.keyboard.press('Escape');
+  await editor.waitFor({state:'hidden'});
+  assert.deepEqual(errors, []);
+} catch (error) {
+  if (page) {
+    await capture({ path: "e2e-out/tabs-failed.png" }).catch(() => {});
+    console.error((await page.locator("body").innerText()).slice(0, 800));
+  }
+  throw error;
+} finally {
+  try { await host?.close(); }
+  finally {
+    await vite?.close();
+    await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+  }
+}

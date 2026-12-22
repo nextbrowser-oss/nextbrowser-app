@@ -94,6 +94,8 @@ Preflight establishes a starting context. It does not guarantee that the page re
 
 A scheduled run stores a prompt, selected agent, time, weekday selection, and enabled state. Enabled schedules keep running locally in a background process after you close Nextbrowser. Keep the device awake and the account and agent signed in. Reopen Nextbrowser to see the results. Disable all schedules before closing the app to stop the background process.
 
+Quitting Nextbrowser closes the ClawBrowser, Camoufox and DasBrowser profiles it has open on this computer, including before a background process for schedules takes over. On macOS, closing only the window keeps Nextbrowser and its browsers running.
+
 ### Live View and diagnostics
 
 Live View exposes the running browser page inside the desktop console. It complements, rather than replaces, structured diagnostics such as status, tabs, page state, screenshots, and identity verification.

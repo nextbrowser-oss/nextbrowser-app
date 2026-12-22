@@ -846,7 +846,8 @@ export function App() {
     return Number.isFinite(saved) && saved >= UI_SCALE_MIN && saved <= UI_SCALE_MAX ? saved : 1;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [liveControlsOpen, setLiveControlsOpen] = useState(false);
+  const [liveControlsAnchor, setLiveControlsAnchor] = useState<HTMLElement | null>(null);
+  const closeLiveControls = useCallback(() => setLiveControlsAnchor(null), []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateStatus>({ status: "idle" });
   const [browserRuntimeUpdates, setBrowserRuntimeUpdates] = useState<BrowserRuntimeUpdateStatus>({ status: "idle", runtimes: [] });
@@ -1800,8 +1801,9 @@ export function App() {
           <ChatLiveWorkspace visible={chatWorkspace} live={liveWorkspace} browserOpen={browserOpen}
             dock={dock} projectsRef={setLiveProjectsSlot} owner={miniAppOwner} apps={installed}
             onGuestReady={guestReady} automation={automationDock} liveSessions={liveSessions} onOpenBrowser={openBrowserTab}
+            liveKey={liveKey} onLiveMenu={focusedLive ? setLiveControlsAnchor : undefined}
             onToggle={() => {
-              if (browserOpen) setLiveControlsOpen(false);
+              if (browserOpen) closeLiveControls();
               setHiddenBrowser(browserOpen ? liveSession : undefined);
             }}
             chat={(id, active) => automationDock ? <AutomationStudio /> : <ChatView permission={permission} conversationId={id} drafts={chatDrafts}
@@ -1809,7 +1811,7 @@ export function App() {
             {liveWorkspace && !focusedLive && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
             <div className={"persistent-tab-panel" + (focusedLive ? "" : " is-hidden")}>
               <LiveView active={focusedLive} requestedKey={liveKey ?? ""} profileOptions={liveSessions}
-                controlsOpen={liveControlsOpen} onControlsChange={setLiveControlsOpen} onOverview={showLiveOverview} />
+                controlsAnchor={liveControlsAnchor} onControlsClose={closeLiveControls} onOverview={showLiveOverview} />
             </div>
           </ChatLiveWorkspace>
           {tab === "skills" && <SkillsView onOpenAgentSettings={() => openSettings("agent")} />}

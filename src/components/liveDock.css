@@ -203,7 +203,21 @@
   background: transparent;
   cursor: pointer;
 }
-.dock-tab-actions { min-width: 166px; }
+.dock-tab-actions { width: max-content; max-width: calc(100vw - 16px); }
+.dock-tab-actions button { padding: 7px 8px; }
+.dock-tab-choices.dock-tab-search {
+  grid-template-columns: minmax(0, 1fr); width: min(246px, calc(100vw - 24px)); box-sizing: border-box;
+  --field-surface: var(--glass-inverse-control); --field-text: var(--glass-inverse-text);
+}
+.dock-tab-search .shared-select .shared-command-list {
+  max-height: min(230px, 45vh); padding: 0; background: transparent; box-shadow: none; backdrop-filter: none;
+}
+.dock-tab-search .shared-select-search { margin: 0; width: 100%; box-sizing: border-box; }
+.dock-tab-search .shared-command-list__option strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 470px) {
+  .dock-tab-menu .dock-tab-choices { inset: calc(100% + 4px) auto auto 0; }
+  .dock-tab-menu[data-side] .dock-tab-choices { right: auto; left: 0; }
+}
 .dock-tab-actions button[aria-expanded] svg:last-child { margin-left: auto; }
 .dock-tab-menu button:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--glass-inverse-control); }
 .dock-tab-choices {

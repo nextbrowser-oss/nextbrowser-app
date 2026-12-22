@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useStore } from "../store";
 import type { useSessionDock } from "../lib/sessionDock";
 import type { LiveSessionOption } from "../lib/liveSessions";
-import { chatLiveSession } from "../lib/profileNavigation";
+import { chatLiveSession, EDIT_LIVE_PROFILE_EVENT } from "../lib/profileNavigation";
 import { sessionName } from "../lib/sessionTitle";
 import { TabContextMenu, type TabMenuAnchor } from "./TabContextMenu";
 import type { AppInfo } from "../lib/miniAppLibrary";
@@ -24,13 +24,16 @@ type Gesture = { id: number; capture: HTMLElement; x: number; y: number } & (
 const builtInNames = { live: "Processes", projects: "Projects" };
 const rectStyle = ({ left, top, width, height }: Rect): CSSProperties => ({ left, top, width, height });
 
-export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSessions, onOpenBrowser, projectsRef, chat, children, dock, apps, owner, onGuestReady, automation }: {
+export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSessions, onOpenBrowser, projectsRef, chat, children, dock, apps, owner, onGuestReady, onLiveMenu, liveKey, automation }: {
   visible: boolean; live: boolean; browserOpen: boolean; onToggle: () => void; automation: boolean;
   liveSessions: LiveSessionOption[]; onOpenBrowser: (key?: string) => void;
   dock: ReturnType<typeof useSessionDock>; projectsRef: RefCallback<HTMLDivElement>;
   chat: (id: string | undefined, active: boolean) => ReactNode; children: ReactNode;
   apps: readonly (AppInfo & { generation: string })[]; owner?: string;
   onGuestReady?: (id: string) => void;
+  /** Opens the process menu at the Processes tab, or closes it with null. */
+  liveKey?: string;
+  onLiveMenu?: (anchor: HTMLElement | null) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ left: 0, top: 0, width: 0, height: 0 });
@@ -41,8 +44,10 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
   const [hoverEdge, setHoverEdge] = useState<Edge>();
   const appByPanel = new Map(apps.map(app => [miniPanel(app.id), app]));
   const opened = panelIds(layout).filter(isMiniPanel).filter(panel => appByPanel.has(panel));
+  const currentProfile = liveSessions.find(item => item.key === liveKey);
   const name = (panel: LivePanel) => {
     if (isMiniPanel(panel)) return appByPanel.get(panel)?.name ?? panel.slice(5);
+    if (panel === "live" && currentProfile) return currentProfile.label;
     if (!isChatPanel(panel)) return translate(builtInNames[panel]);
     if (automation) return translate("Automation");
     const session = sessions.get(panel);
@@ -88,7 +93,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     });
   }, [selected, visible, membership]);
   function dismissMenu() { setMenu(undefined); setHoverEdge(undefined); }
-  useEffect(dismissMenu, [visible, membership, sessions.get("chat")?.id]);
+  useEffect(dismissMenu, [visible, membership, liveKey, sessions.get("chat")?.id]);
   const groupOf = (panel: LivePanel) => groups.find(group => group.selected === panel);
   const shownBrowser = Boolean(groupOf("live"));
   function contentStyle(panel: LivePanel) {
@@ -104,6 +109,13 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     const store = useStore.getState();
     if (session && session.id !== store.activeConversation()?.id) store.selectConversation(session.id);
     dock.focusPanel(panel);
+  }
+  function openSession(id: string) {
+    dismissMenu();
+    const state = useStore.getState();
+    if (automation) state.setTab("chat");
+    if (state.activeConversation()?.id === id) dock.showChat(id);
+    else state.selectConversation(id);
   }
   function newSession(target: LivePanel) {
     const store = useStore.getState();
@@ -155,6 +167,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
   function place(panel: LivePanel, dest: Drop) {
     dismissMenu();
     if (dest.target === "chat" && dock.mainClosed) dock.showChat();
+    onLiveMenu?.(null);
     setLayout(dockPanel(layout, panel, dest.target, dest.edge));
     if (!browserOpen && (panel === "live" || dest.target === "live")) {
       if (live) onToggle();
@@ -243,6 +256,10 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     return true;
   }
   const moving = dragging ?? menu?.panel;
+  const menuChat = menu && sessions.get(menu.panel);
+  const menuProfile = menu?.panel === "live" ? currentProfile : menuChat && liveSessions.find(item =>
+    item.target.runtime !== "multilogin" && item.target.profile && menuChat.profileNames?.includes(item.target.profile));
+  const editableProfile = menuProfile && menuProfile.target.runtime !== "multilogin" ? menuProfile.target.profile : undefined;
   const dest = drop ?? (menu && hoverEdge && destination(menu.panel, hoverEdge));
   const preview = moving && dest ? dockFrames(dockPanel(layout, moving, dest.target, dest.edge), bounds,
     browserOpen || moving === "live" || dest.target === "live", [moving, ...focus], projectsPinned || !live,
@@ -286,20 +303,27 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
             onWheel={e => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }}>
             {group.tabs.map((tab, i) => {
               const session = automation ? undefined : sessions.get(tab);
+              const openMenu = (anchor: HTMLElement, x?: number) => {
+                cancel(); onLiveMenu?.(null); setHoverEdge(undefined);
+                const box = anchor.getBoundingClientRect();
+                setMenu({ panel: tab, x: x || box.left, y: box.bottom + 7 });
+              };
               const chosen = group.selected === tab;
               return <div className="live-tab-entry" key={tab} data-selected={chosen || undefined} role="presentation"
                 onContextMenu={event => {
                   if ((event.target as HTMLElement).closest(".session-name-form")) return;
                   event.preventDefault();
-                  const box = event.currentTarget.getBoundingClientRect();
-                  setHoverEdge(undefined);
-                  setMenu({ panel: tab, x: event.clientX || box.left, y: box.bottom + 7 });
+                  openMenu(event.currentTarget, event.clientX);
                 }}>
-                <Tooltip content={translate("Drag %1 to move panel", name(tab))}>
+                <Tooltip content={translate("Drag %1 to move panel. Right-click for options.", name(tab))}>
                   <button type="button" role="tab" id={"live-tab-" + tab} aria-controls={tab === "live" ? "live-browser-pane" : "live-side-" + tab}
                     data-lifted={dragging === tab || undefined} aria-selected={chosen} tabIndex={chosen ? 0 : -1}
-                    onClick={() => activate(tab)} onPointerDown={event => begin(event, tab)}
+                    onClick={() => activate(tab)} aria-haspopup="menu"
+                    onPointerDown={event => { if (event.button === 0) onLiveMenu?.(null); begin(event, tab); }}
                     onKeyDown={event => {
+                      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                        event.preventDefault(); openMenu(event.currentTarget); return;
+                      }
                       if (dockShortcut(event, tab) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                       event.preventDefault();
                       const tabs = group.tabs;
@@ -342,6 +366,15 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
       </section>;
     })}
     {menu && <TabContextMenu anchor={menu} name={name(menu.panel)} group={!!destination(menu.panel, "center")}
+      sessions={{ options: Array.from(sessions.values(), item => ({ value: item.id, label: sessionName(item) })), choose: openSession }}
+      processes={{ options: liveSessions.map(item => ({ value: item.key, label: item.label })),
+        choose: key => { dismissMenu(); onOpenBrowser(key); } }}
+      settings={editableProfile && editableProfile !== "__default" ? () => {
+        dismissMenu(); window.dispatchEvent(new CustomEvent(EDIT_LIVE_PROFILE_EVENT, { detail: editableProfile }));
+      } : undefined}
+      controls={menu.panel === "live" && onLiveMenu ? () => {
+        dismissMenu(); dock.focusPanel("live"); onLiveMenu(document.getElementById("live-tab-live"));
+      } : undefined}
       dismiss={dismissMenu} onPreview={setHoverEdge}
       onCloseTab={() => closeTab(menu.panel)}
       onPlace={edge => { const target = destination(menu.panel, edge); if (target) place(menu.panel, target); }} />}
