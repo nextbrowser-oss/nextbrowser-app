@@ -34,7 +34,7 @@ function RankCard({ completed }: { completed: ReadonlySet<string> }) {
         <span>{translate("%1 of %2 levels", done, LEVELS.length)}</span>
       </div>
       {earned.length > 0 && (
-        <ul className="learn-badges" aria-label={translate("Badges")}>
+        <ul className="learn-badges shared-scrollbarless" aria-label={translate("Badges")}>
           {earned.map((level) => (
             <li key={level.id} className="learn-badge" style={{ "--level-tint": level.tint } as CSSProperties}>
               <Icon name="checkmark.seal.fill" size={13} />{level.badge}
@@ -72,22 +72,9 @@ function LevelNode({ level, index, state, selected, onSelect }: {
   );
 }
 
-function LevelDetail({ level, index, state, onReadTheory }: {
-  level: Level;
-  index: number;
-  state: LevelState;
-  onReadTheory: () => void;
-}) {
-  const startPractice = useLearning((s) => s.startPractice);
-  const celebrate = useLearning((s) => s.celebrate);
-  const clearCelebration = useLearning((s) => s.clearCelebration);
+function useScrollEdges(content: string) {
   const scroller = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ more: false, scrolled: false });
-
-  // Every level starts at the top of its description.
-  useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [level.id]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -104,6 +91,26 @@ function LevelDetail({ level, index, state, onReadTheory }: {
       element.removeEventListener("scroll", update);
       observer?.disconnect();
     };
+  }, [content]);
+
+  const edges = `${overflow.more ? " has-more" : ""}${overflow.scrolled ? " is-scrolled" : ""}`;
+  return { scroller, edges, more: overflow.more };
+}
+
+function LevelDetail({ level, index, state, onReadTheory }: {
+  level: Level;
+  index: number;
+  state: LevelState;
+  onReadTheory: () => void;
+}) {
+  const startPractice = useLearning((s) => s.startPractice);
+  const celebrate = useLearning((s) => s.celebrate);
+  const clearCelebration = useLearning((s) => s.clearCelebration);
+  const { scroller, edges, more } = useScrollEdges(level.id);
+
+  // Every level starts at the top of its description.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
   }, [level.id]);
 
   const previous = LEVELS[index - 1];
@@ -123,7 +130,7 @@ function LevelDetail({ level, index, state, onReadTheory }: {
           <Button className="learn-celebration-close" aria-label={translate("Close")} onClick={clearCelebration}><Icon name="xmark" size={12} /></Button>
         </div>
       )}
-      <div ref={scroller} className={`learn-level-scroll${overflow.more ? " has-more" : ""}${overflow.scrolled ? " is-scrolled" : ""}`}
+      <div ref={scroller} className={`learn-level-scroll shared-scrollbarless${edges}`}
         tabIndex={0} aria-label={translate("Level description")}>
         <LevelArt illustration={level.illustration} tint={level.tint} className="learn-level-art" />
         <div className="learn-level-kicker">
@@ -147,7 +154,7 @@ function LevelDetail({ level, index, state, onReadTheory }: {
           <Icon name="checkmark.seal.fill" size={16} />{translate("Reward: the “%1” badge", level.badge)}
         </p>
       </div>
-      {overflow.more && <span className="learn-scroll-cue" aria-hidden="true"><Icon name="chevron.down" size={14} /></span>}
+      {more && <span className="learn-scroll-cue" aria-hidden="true"><Icon name="chevron.down" size={14} /></span>}
       <footer className="learn-level-actions">
         {state === "locked" ? (
           <Button className="learn-play" disabled>
@@ -166,50 +173,7 @@ function LevelDetail({ level, index, state, onReadTheory }: {
   );
 }
 
-/**
- * Height for the level card: the whole column, but never past the bottom of the
- * window, so its buttons stay in sight wherever the page is scrolled.
- */
-function useFittedHeight() {
-  const frame = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number>();
-  useLayoutEffect(() => {
-    const element = frame.current;
-    if (!element) return undefined;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const rect = element.getBoundingClientRect();
-      if (!rect.height || getComputedStyle(element).position !== "absolute") {
-        setHeight(undefined);
-        return;
-      }
-      const top = Math.max(rect.top, STICKY_TOP);
-      const fitted = Math.round(Math.min(rect.bottom, window.innerHeight - BOTTOM_GAP) - top);
-      setHeight(Math.max(MIN_CARD_HEIGHT, fitted));
-    };
-    const schedule = () => { if (!raf) raf = window.requestAnimationFrame(update); };
-    update();
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
-    observer?.observe(element);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
-      observer?.disconnect();
-    };
-  }, []);
-  return { frame, height };
-}
-
-const STICKY_TOP = 12;
-const BOTTOM_GAP = 16;
-const MIN_CARD_HEIGHT = 360;
-
 export function LearningView({ onReadArticle }: { onReadArticle: (articleId: string) => void }) {
-  const { frame, height } = useFittedHeight();
   const accountOwnerId = useStore((s) => s.accountOwnerId);
   const load = useLearning((s) => s.load);
   const completed = useLearning((s) => s.completed);
@@ -220,23 +184,40 @@ export function LearningView({ onReadArticle }: { onReadArticle: (articleId: str
   const states = levelStates(completed);
   const selectedIndex = Math.max(0, LEVELS.findIndex((level) => level.id === selectedLevelId));
   const level = LEVELS[selectedIndex];
+  const { scroller: path, edges } = useScrollEdges(level.id);
+
+  // Restoring a later level (or shrinking the window) must reveal it inside the list only.
+  useLayoutEffect(() => {
+    const list = path.current;
+    const selected = list?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!list || !selected) return;
+    const reveal = () => {
+      const bounds = list.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+      else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [path, selectedIndex]);
 
   return (
     <div className="learn-layout">
       <aside className="learn-tree" aria-label={translate("Levels")}>
         <RankCard completed={completed} />
-        <ol className="learn-path">
-          {LEVELS.map((item, index) => (
-            <LevelNode key={item.id} level={item} index={index} state={states[index]} selected={index === selectedIndex}
-              onSelect={() => selectLevel(item.id)} />
-          ))}
-        </ol>
-      </aside>
-      <div className="learn-detail">
-        <div ref={frame} className="learn-level-frame" style={height ? { "--level-card-height": `${height}px` } as CSSProperties : undefined}>
-          <LevelDetail level={level} index={selectedIndex} state={states[selectedIndex]} onReadTheory={() => onReadArticle(level.articleId)} />
+        <div ref={path} className={`learn-path-scroll shared-scrollbarless${edges}`} tabIndex={0} aria-label={translate("Levels")}>
+          <ol className="learn-path">
+            {LEVELS.map((item, index) => (
+              <LevelNode key={item.id} level={item} index={index} state={states[index]} selected={index === selectedIndex}
+                onSelect={() => selectLevel(item.id)} />
+            ))}
+          </ol>
         </div>
-      </div>
+      </aside>
+      <LevelDetail level={level} index={selectedIndex} state={states[selectedIndex]} onReadTheory={() => onReadArticle(level.articleId)} />
     </div>
   );
 }

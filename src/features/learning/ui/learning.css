@@ -36,24 +36,52 @@
 .guide-mode-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Layout ---------- */
+/* The documentation tab keeps its normal page scroll. Learning has two independent panes. */
+.guide-page.guide-learning {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+  padding-bottom: 16px;
+}
+.guide-learning > [role="tabpanel"] { min-height: 0; container-type: inline-size; }
 .learn-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  height: 100%;
+  grid-template-columns: clamp(250px, 36%, 340px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 24px;
-  /* The level card runs the full height of the level path. */
-  align-items: stretch;
-}
-@media (max-width: 900px) {
-  .learn-layout { grid-template-columns: 1fr; }
 }
 .learn-tree {
-  position: sticky;
-  top: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   gap: 16px;
 }
-.learn-detail { position: relative; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 520px; }
+.learn-path-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.learn-path-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.learn-tree .learn-rank { max-height: 50%; flex: none; }
+.learn-rank .learn-badges { overflow-y: auto; overscroll-behavior: contain; }
+@container (max-width: 660px) {
+  .learn-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .learn-tree { gap: 6px; }
+  .learn-tree .learn-rank { gap: 4px; padding: 6px 10px; }
+  .learn-rank .learn-rank-copy { flex-direction: row; align-items: baseline; gap: 8px; }
+  .learn-rank .learn-rank-medal { height: 24px; width: 24px; }
+  .learn-rank .learn-badges { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
+  .learn-layout .learn-level-actions { padding: 8px; gap: 4px; }
+  .learn-layout .learn-level-art { max-height: 84px; margin-bottom: 8px; }
+}
 
 /* ---------- Rank ---------- */
 .learn-rank { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; }
@@ -146,7 +174,7 @@
   border-color: color-mix(in srgb, var(--level-tint) 55%, var(--line));
   background: color-mix(in srgb, var(--level-tint) 9%, var(--card));
 }
-.learn-node-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.learn-node-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .learn-node-orb {
   position: relative;
   z-index: 1;
@@ -201,24 +229,15 @@
 .learn-node-done { flex: none; color: var(--success); }
 
 /* ---------- Level card ---------- */
-/* The frame fills the column without adding to its height; the card inside
-   stays in view while the path scrolls, never taller than the window. */
-.learn-level-frame { position: absolute; inset: 0; --level-card-height: 100%; }
-.learn-level {
-  position: sticky;
-  top: 12px;
-  height: var(--level-card-height, 100%);
+.learn-layout .learn-level {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   padding: 0;
   overflow: hidden;
   border-radius: 16px;
-}
-/* Stacked under the path, the card keeps a height of its own. */
-@media (max-width: 900px) {
-  .learn-detail { min-height: 0; }
-  .learn-level-frame { position: static; }
-  .learn-level { position: relative; top: auto; height: min(70vh, 640px); }
 }
 .learn-level-scroll {
   flex: 1 1 auto;
@@ -229,15 +248,13 @@
   overscroll-behavior: contain;
 }
 .learn-level-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Fades hint that there is more above or below. */
-.learn-level-scroll.has-more {
-  mask-image: linear-gradient(to bottom, var(--bg) calc(100% - 48px), transparent);
-}
-.learn-level-scroll.has-more.is-scrolled {
-  mask-image: linear-gradient(to bottom, transparent, var(--bg) 32px, var(--bg) calc(100% - 48px), transparent);
-}
-.learn-level-scroll.is-scrolled:not(.has-more) {
-  mask-image: linear-gradient(to bottom, transparent, var(--bg) 32px);
+/* Fade only edges that have more content beyond them. */
+.learn-path-scroll { --fade-top: 18px; --fade-bottom: 18px; }
+.learn-level-scroll { --fade-top: 32px; --fade-bottom: 48px; }
+:is(.learn-path-scroll, .learn-level-scroll).has-more { --end-fade: var(--fade-bottom); }
+:is(.learn-path-scroll, .learn-level-scroll).is-scrolled { --start-fade: var(--fade-top); }
+:is(.learn-path-scroll, .learn-level-scroll):is(.has-more, .is-scrolled) {
+  mask-image: linear-gradient(to bottom, transparent, var(--bg) var(--start-fade, 0px), var(--bg) calc(100% - var(--end-fade, 0px)), transparent);
 }
 .learn-scroll-cue {
   position: absolute;

@@ -337,7 +337,7 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
   };
 
   return (
-    <div className="page guide-page">
+    <div className={"page guide-page" + (mode === "learn" ? " guide-learning" : "")}>
       <div className="guide-toolbar">
         <div className="guide-mode-switch" role="tablist" aria-label={translate("Guide mode")}>
           {([

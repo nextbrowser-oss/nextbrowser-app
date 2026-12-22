@@ -86,6 +86,51 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "01-learning.png") });
 
+  // Only the list should move. In particular the Guide itself must not just hide an overflowing page.
+  const pageBox = page.locator('.guide-page');
+  const pathBox = page.locator('.learn-path-scroll');
+  const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  async function checkLevels(width, height, label) {
+    await page.setViewportSize({width, height});
+    await settle();
+    const layout = await pageBox.evaluate(el => ({
+      page: el.scrollHeight - el.clientHeight, horizontal: el.scrollWidth - el.clientWidth,
+      outer: el.closest('.tab-content').scrollHeight - el.closest('.tab-content').clientHeight,
+      path: el.querySelector('.learn-path').clientHeight,
+      detailBottom: el.querySelector('.learn-level-actions').getBoundingClientRect().bottom,
+      detailSpace: el.querySelector('.learn-level-scroll').clientHeight,
+    }));
+    assert.ok(layout.page <= 1 && layout.horizontal <= 1 && layout.outer <= 1, `Guide overflows at ${width}×${height}: ${JSON.stringify(layout)}`);
+    assert.ok(layout.detailBottom <= height + 1 && layout.detailSpace > 40, `level actions and description fit at ${width}×${height}`);
+    const fixed = () => page.evaluate(() => ['.guide-toolbar','.learn-rank','.learn-level','.learn-level-actions'].map(s => document.querySelector(s).getBoundingClientRect().top));
+    const initial = await fixed();
+    const range = await pathBox.evaluate(el => {
+      el.scrollTop = 0;
+      return el.scrollHeight - el.clientHeight;
+    });
+    assert.ok(range > 0, `levels should scroll inside their own panel at ${width}×${height}`);
+    await pathBox.hover();
+    await page.mouse.wheel(0, range + 300);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.learn-path-scroll');
+      return el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+    }, undefined, {timeout:3500});
+    await page.mouse.wheel(0, 400);
+    await settle();
+    assert.equal(await pageBox.evaluate(el => el.scrollTop), 0);
+    assert.deepEqual(await fixed(), initial);
+    assert.equal(await pathBox.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+    assert.ok(await pathBox.evaluate(el => getComputedStyle(el).maskImage !== 'none'), 'top fade indicates previous levels');
+    assert.equal(await page.locator('.learn-level-scroll').evaluate(el => el.scrollTop), 0);
+    assert.ok(await levelButtons.last().evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.learn-path-scroll').getBoundingClientRect().bottom + 1));
+    await page.screenshot({path:path.join(out, `${label}-${width}.png`)});
+    await pathBox.evaluate(el => { el.scrollTop = 0; });
+  }
+  await checkLevels(960, 640, 'levels');
+  await checkLevels(540, 700, 'stacked');
+  await page.setViewportSize({width:1440,height:900});
+  await settle();
+
   // A long description scrolls inside its own box and starts at the top.
   const scroller = page.locator(".learn-level-scroll");
   assert.equal(await scroller.evaluate((element) => element.scrollTop), 0);
@@ -234,17 +279,22 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "09-all-complete.png") });
 
-  // The level card fills the column up to the window, and its buttons stay on screen,
-  // scrolled or not.
-  await page.locator(".learn-tree").evaluate((element) => element.closest(".tab-content, .guide-page")?.scrollTo?.({ top: 0 }));
+  // After earning all badges the list is still bounded and restores the selected level.
+  assert.ok(await levelButtons.last().evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.learn-path-scroll').getBoundingClientRect().bottom + 1));
+  await checkLevels(960, 640, 'completed');
+  await page.setViewportSize({width:1440, height:900});
+  await settle();
+  await pathBox.evaluate(el => { el.scrollTop = 0; });
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(out, "09a-top.png") });
   const playTop = await page.getByRole("button", { name: "Play again" }).boundingBox();
   assert.ok(playTop.y + playTop.height <= 900, "the level's buttons are on screen at the top of the page");
   // Scrolled to the end, the card reaches the bottom of the level path.
-  await page.locator(".learn-tree").evaluate((element) => {
-    const scroller = element.closest(".tab-content, .guide-page");
-    scroller?.scrollTo?.({ top: scroller.scrollHeight });
+  await pathBox.focus();
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.learn-path-scroll');
+    return el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   });
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(out, "09b-scrolled.png") });
@@ -256,6 +306,14 @@ try {
   await modeTab("Documentation").click();
   await page.getByRole("heading", { name: "Get started" }).waitFor();
   await page.getByRole("heading", { name: "Theory" }).scrollIntoViewIfNeeded();
+  const docsScroll = await pageBox.evaluate(el => {
+    const before = el.scrollTop;
+    el.scrollTop = before > 0 ? 0 : el.scrollHeight;
+    const moved = el.scrollTop !== before;
+    el.scrollTop = before;
+    return { moved, overflow: getComputedStyle(el).overflowY, height: el.scrollHeight, viewport: el.clientHeight };
+  });
+  assert.ok(docsScroll.moved && docsScroll.overflow === 'auto', `documentation remains page-scrollable: ${JSON.stringify(docsScroll)}`);
   assert.equal(await page.locator(".article-card").count(), 7);
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "11-docs.png") });
