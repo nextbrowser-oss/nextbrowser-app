@@ -1,9 +1,11 @@
-import { useState, type PointerEvent } from "react";
-import { Check, Pipette } from "lucide-react";
+import { useState } from "react";
+import { Check, Pipette, History, X } from "lucide-react";
 import { invoke } from "../electronBridge";
 import { translate } from "../shared/lib/i18n";
-import { Button, Dialog, Tooltip } from "../shared/ui";
+import { Popover, Tooltip } from "../shared/ui";
 import { contrastingInk } from "../lib/appearance";
+import { settingsStorage } from "../lib/settingsStorage";
+import { byte, Channels, ColorWheel, hsl, toHex } from "./ColorWheel";
 import "./colorStudio.css";
 
 // Selected RGB swatches, not interface tokens. Preserve the catalogue order.
@@ -12,41 +14,47 @@ const books = {
   Nord: "2E3440 3B4252 434C5E 4C566A D8DEE9 E5E9F0 ECEFF4 8FBCBB 88C0D0 81A1C1 5E81AC BF616A D08770 EBCB8B A3BE8C B48EAD",
   Tailwind: "0F172A 334155 64748B 94A3B8 CBD5E1 E2E8F0 F1F5F9 F8FAFC F43F5E F97316 EAB308 10B981 06B6D4 3B82F6 8B5CF6 D946EF",
 };
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
-const byte = (v: number) => Math.round(255 * clamp(v)).toString(16).padStart(2, "0");
-function hsv(hex: string, fallback = 0) {
-  const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255);
-  const v = Math.max(r,g,b), d = v - Math.min(r,g,b);
-  const h = !d ? fallback : 60 * ((v === r ? (g-b)/d + 6 : v === g ? (b-r)/d + 2 : (r-g)/d + 4) % 6);
-  return { h, s: v ? d/v : 0, v };
+const historyKey = "nextbrowser.appearance.recentColors";
+const limit = 8;
+function recentColors(): string[] {
+  try {
+    const data: unknown = JSON.parse(settingsStorage.getItem(historyKey) || "[]");
+    if (Array.isArray(data)) return data.filter(c => typeof c === "string" && /^#[0-9a-f]{8}$/i.test(c)).slice(0, limit);
+  } catch { /* Malformed history should not prevent editing. */ }
+  return [];
 }
-function rgb({h,s,v}: ReturnType<typeof hsv>) {
-  return "#" + [5,3,1].map(n => {
-    const k = (n + h/60) % 6;
-    return byte(v - v*s*Math.max(0, Math.min(k,4-k,1)));
-  }).join("").toUpperCase();
+function remember(color: string) {
+  const recent = [color, ...recentColors().filter(c => c !== color)].slice(0, limit);
+  try { settingsStorage.setItem(historyKey, JSON.stringify(recent)); } catch { /* Optional history. */ }
 }
 const alphaOf = (color: string, fallback: number) => color.length === 9 ? Math.round(parseInt(color.slice(7),16)*100/255) : fallback;
 type Props = { label: string; value: string; opacity?: number; onChange: (hex: string) => void };
 export function ColorStudio(props: Props) {
-  const [open,setOpen] = useState(false);
-  const alpha = alphaOf(props.value,props.opacity ?? 100);
-  return <><button className="studio-trigger studio-grid" type="button" aria-haspopup="dialog" aria-label={props.label}
-    onClick={() => setOpen(true)}><span style={{background:props.value.slice(0,7), opacity:alpha/100}} /></button>
-    {open && <Editor {...props} close={() => setOpen(false)} />}</>;
+  const [open, setOpen] = useState(false);
+  const alpha = alphaOf(props.value, props.opacity ?? 100);
+  return <Popover className="color-studio" label={props.label} side="right" open={open} onOpenChange={setOpen}
+    trigger={button => <button {...button} className="studio-trigger studio-grid" aria-label={props.label}>
+      <span style={{ background: props.value.slice(0,7), opacity: alpha/100 }} />
+    </button>}>
+    <Editor {...props} close={() => setOpen(false)} />
+  </Popover>;
 }
-function Editor({label,value,opacity,onChange,close}: Props & {close:()=>void}) {
-  const [color,setColor] = useState(() => hsv(value));
-  const [alpha,setAlpha] = useState(alphaOf(value,opacity ?? 100));
-  const [book,setBook] = useState<keyof typeof books>("Material");
-  const [draft,setDraft] = useState<string>();
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState(false);
-  const hex = rgb(color);
-  const select = (next:string) => { setColor(hsv(next,color.h)); setDraft(undefined); };
-  function move(e: PointerEvent<HTMLDivElement>) {
-    const box = e.currentTarget.getBoundingClientRect();
-    setColor({...color,s:clamp((e.clientX-box.left)/box.width),v:clamp(1-(e.clientY-box.top)/box.height)});
+
+function Editor({value, opacity, onChange, close}: Props & {close:()=>void}) {
+  const [recent] = useState(recentColors);
+  const [color, setColor] = useState(() => hsl(value));
+  const [alpha, setAlpha] = useState(alphaOf(value, opacity ?? 100));
+  const [book, setBook] = useState<keyof typeof books>("Material");
+  const [draft, setDraft] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const hex = toHex(color);
+  const select = (next: string) => { setColor(hsl(next, color.h)); setDraft(undefined); };
+  function apply() {
+    const rgba = (hex + byte(alpha/100)).toLowerCase();
+    onChange(opacity !== undefined || alpha !== 100 ? rgba : rgba.slice(0,7));
+    remember(rgba);
+    close();
   }
   async function sample() {
     setBusy(true); setError(false);
@@ -58,27 +66,46 @@ function Editor({label,value,opacity,onChange,close}: Props & {close:()=>void}) 
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError")) setError(true); }
     finally { setBusy(false); }
   }
-  return <Dialog title={label} className="color-studio" dismissible={!busy} onClose={close}>
-    <div className="studio-map" style={{backgroundColor:`hsl(${color.h} 100% 50%)`}}
-      onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);move(e);}}
-      onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)) move(e);}}>
-      <i style={{left:`${100*color.s}%`,top:`${100*(1-color.v)}%`,background:hex}} />
-    </div>
-    <div className="studio-row">
-      <Tooltip content={translate("Pick from screen")}><button type="button" className="studio-drop" disabled={busy} aria-label={translate("Pick from screen")} onClick={sample}><Pipette size={17}/></button></Tooltip>
-      <input type="range" className="studio-hue" aria-label={translate("Hue")} min={0} max={359} value={Math.round(color.h)} onChange={e=>setColor({...color,h:e.target.valueAsNumber})}/>
-      <span className="studio-grid studio-chip"><span style={{background:hex,opacity:alpha/100}}/></span>
+  return <div className="studio-content" onKeyDown={e => { if (e.key === "Tab") e.stopPropagation(); }}>
+    <div className="studio-top">
+      <ColorWheel color={color} change={setColor} />
+      <div className="studio-controls">
+        <div className="studio-tools">
+          <Tooltip content={translate("Pick from screen")}>
+            <button type="button" className="studio-drop" disabled={busy} aria-label={translate("Pick from screen")} onClick={sample}><Pipette size={16}/></button>
+          </Tooltip>
+          <Tooltip content={translate("Cancel")}><button type="button" aria-label={translate("Cancel")} onClick={close}><X size={15}/></button></Tooltip>
+        </div>
+        <div className="studio-pair studio-grid">
+          <Tooltip content={translate("Original color")}><button type="button" aria-label={translate("Original color")} onClick={()=>{select(value); setAlpha(alphaOf(value, opacity ?? 100));}}
+            style={{background:value.slice(0,7), opacity:alphaOf(value,opacity ?? 100)/100}} /></Tooltip>
+          <span style={{background:hex,opacity:alpha/100}} />
+        </div>
+        <input aria-label="HEX" className="studio-hex" spellCheck={false} maxLength={7} value={draft ?? hex}
+          onKeyDown={e=>{ if(e.key === "Enter" && !draft && !busy) apply(); }}
+          onBlur={()=>setDraft(undefined)} onChange={e=>{const text=e.target.value;setDraft(text);if(/^#?[a-f0-9]{6}$/i.test(text)) select("#"+text.slice(-6));}}/>
+        <Channels color={color} change={setColor} />
+      </div>
     </div>
     {(busy || error) && <small role="status">{busy ? translate("Click anywhere on screen · Esc to cancel") : translate("Screen picker unavailable")}</small>}
-    <div className="studio-row"><input aria-label="HEX" className="studio-hex" spellCheck={false} maxLength={7} value={draft ?? hex}
-      onBlur={()=>setDraft(undefined)} onChange={e=>{const text=e.target.value;setDraft(text);if(/^#?[a-f0-9]{6}$/i.test(text)) select("#"+text.slice(-6));}}/>
-      <span>{translate("Transparency")}</span><output>{100-alpha}%</output></div>
-    <div className="studio-grid studio-alpha"><input type="range" aria-label={translate("Transparency")} min={0} max={100} value={100-alpha}
-      style={{background:`linear-gradient(to right, ${hex}, transparent)`}} onChange={e=>setAlpha(100-e.target.valueAsNumber)}/></div>
-    <div className="studio-books">{(Object.keys(books) as (keyof typeof books)[]).map(key=><button type="button" key={key} aria-pressed={book===key} onClick={()=>setBook(key)}>{key}</button>)}</div>
-    <div className="studio-swatches">{books[book].split(" ").map(code=>{const c="#"+code;return <Tooltip key={c} content={c}><button type="button" aria-label={c} style={{background:c,color:contrastingInk(c)}} onClick={()=>select(c)}>{c===hex && <Check size={15}/>}</button></Tooltip>;})}</div>
-    <div className="studio-actions"><Button onClick={close}>{translate("Cancel")}</Button><Button disabled={busy} onClick={()=>{
-      onChange((hex+(opacity !== undefined || alpha!==100 ? byte(alpha/100) : "")).toLowerCase());close();
-    }}>{translate("Apply")}</Button></div>
-  </Dialog>;
+    <label className="studio-alpha">
+      <span className="studio-grid"><input type="range" aria-label={translate("Transparency")} min={0} max={100} value={100-alpha}
+        style={{background:`linear-gradient(to right, ${hex}, transparent)`}} onChange={e=>setAlpha(100-e.target.valueAsNumber)}/></span>
+      <output>{100-alpha}%</output>
+    </label>
+    {recent.length > 0 && <div className="studio-history" role="group" aria-label={translate("Recent colors")}>
+      <Tooltip content={translate("Recent colors")}><span><History size={14}/></span></Tooltip>
+      {recent.map(c => <Tooltip key={c} content={c.toUpperCase()}><button type="button" className="studio-grid" aria-label={c.toUpperCase()}
+          onClick={()=>{select(c); setAlpha(alphaOf(c,100));}}><span style={{background:c}}/></button></Tooltip>)}
+    </div>}
+    <div className="studio-books">{(Object.keys(books) as (keyof typeof books)[]).map(key=>
+      <button type="button" key={key} aria-pressed={book===key} onClick={()=>setBook(key)}>{key}</button>)}</div>
+    <div className="studio-swatches">{books[book].split(" ").map(code=>{
+      const c="#"+code;
+      return <Tooltip key={c} content={c}><button type="button" aria-label={c} style={{background:c,color:contrastingInk(c)}} onClick={()=>select(c)}>
+        {c === hex && <Check size={14}/>}
+      </button></Tooltip>;
+    })}</div>
+    <button className="studio-apply" type="button" disabled={busy} onClick={apply}><Check size={14}/>{translate("Apply")}</button>
+  </div>;
 }
