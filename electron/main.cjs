@@ -4412,6 +4412,13 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
           throw userError("Open Multilogin in the desktop window.");
         }
       }
+      if (command === "pick_screen_color") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame || !win.isFocused()) {
+          throw Error("Screen picker requires the active desktop window.");
+        }
+        return require("./screen-color.cjs").pickScreenColor();
+      }
       if (command === "workspace_apps_list") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {

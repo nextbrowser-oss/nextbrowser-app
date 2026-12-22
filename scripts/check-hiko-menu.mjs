@@ -56,7 +56,14 @@ try {
   await root.waitFor({ timeout: 15000 });
   await page.getByRole('button', {name: /^Настройки(?:,|$)/}).first().click();
   await page.getByRole('tab', {name: 'Темы', exact:true}).click();
-  await page.getByLabel('Цвет стекла', {exact:true}).fill('#20382e');
+  await page.getByRole('button', {name:'Цвет стекла', exact:true}).click();
+  const palette = page.locator('.color-studio');
+  await palette.getByRole('button', {name:'Nord', exact:true}).click();
+  await palette.getByRole('button', {name:'#88C0D0', exact:true}).click();
+  assert.equal(await palette.getByLabel('HEX').inputValue(), '#88C0D0');
+  await palette.getByLabel('HEX').fill('#20382e');
+  await palette.getByRole('slider', {name:'Прозрачность'}).fill('32');
+  await palette.getByRole('button', {name:'Применить'}).click();
   const blur = page.getByRole('slider', {name:/Размытие фона/});
   await blur.press('End');
   await page.keyboard.press('Escape');
@@ -118,6 +125,7 @@ try {
     });
     assert.deepEqual(styles[0], styles[2]);
     assert.deepEqual(styles[1], styles[2]);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--glass-opacity')), '68%');
     assert.match(glass.panel, /blur\(60px\)/);
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--glass-inverse-solid')), '#20382e');
     assert.equal(glass.parent, 'none');

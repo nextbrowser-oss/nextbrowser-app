@@ -1,3 +1,4 @@
+import { ColorStudio } from "../ColorStudio";
 import { translate } from "../../shared/lib/i18n";
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowUp, Check, Palette, Grid2X2, Paperclip, ScrollText, Sparkles } from 'lucide-react';
@@ -18,7 +19,7 @@ function readSkin(): Skin {
   try {
     const saved = JSON.parse(settingsStorage.getItem(storageKey) ?? 'null');
     if (saved && typeof saved.id === 'string' && (saved.id === 'custom' || Object.prototype.hasOwnProperty.call(presets, saved.id))
-        && typeof saved.color === 'string' && /^#[a-f0-9]{6}$/i.test(saved.color)) return { id: saved.id, color: saved.color };
+        && typeof saved.color === 'string' && /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(saved.color)) return { id: saved.id, color: saved.color };
   } catch { /* Fall back to the desktop theme. */ }
   return { id: 'classic', color: getComputedStyle(document.documentElement).getPropertyValue('--composer-custom-default').trim() };
 }
@@ -89,9 +90,8 @@ export function ComposerSkinChoices({ skin, onChange }: { skin: Skin; onChange: 
 
 export function ComposerColorChoice({ skin, onChange }: { skin: Skin; onChange: (skin: Skin) => void }) {
   return <>
-    <label className="skin-color"><span>{translate("Custom color")}</span><input type="color" aria-label={translate("Custom composer color")}
-      value={skin.color} onClick={() => onChange({ ...skin, id: 'custom' })}
-      onChange={event => onChange({ id: 'custom', color: event.target.value })} /></label>
+    <label className="skin-color"><span>{translate("Custom color")}</span><ColorStudio label={translate("Custom composer color")}
+      value={skin.color} onChange={color => onChange({ id: 'custom', color })} /></label>
     <button className="skin-color-value" type="button" aria-label={'Use custom color ' + skin.color} aria-pressed={skin.id === 'custom'}
       onClick={() => onChange({ ...skin, id: 'custom' })}>{skin.color.toUpperCase()}</button>
   </>;

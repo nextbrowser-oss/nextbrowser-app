@@ -171,7 +171,12 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await composer.getAttribute('data-skin'), 'smeta', 'cancel retains the applied skin');
     await customize.click();
-    if (theme === 'light') await skinDialog.getByLabel('Custom composer color').fill('#f0e1bc');
+    if (theme === 'light') {
+      await skinDialog.getByRole('button', {name:'Custom composer color'}).click();
+      const studio = page.locator('.color-studio');
+      await studio.getByLabel('HEX').fill('#f0e1bc');
+      await studio.getByRole('button', {name:'Apply',exact:true}).click();
+    }
     else await skinDialog.getByRole('button', { name: 'Use custom color #f0e1bc' }).click();
     await applySkin.click();
     assert.equal(await composer.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(240, 225, 188)');

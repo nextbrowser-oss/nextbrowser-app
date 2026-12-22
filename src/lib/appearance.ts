@@ -28,7 +28,7 @@ export function parseAppearance(raw: string | null): Appearance {
     const clean: Appearance = {};
     const colors: (ColorField | "gradientEnd" | "glassColor")[] = [...Object.keys(colorFields) as ColorField[], "gradientEnd", "glassColor"];
     for (const key of colors) {
-      if (typeof saved[key] === "string" && /^#[a-f\d]{6}$/i.test(saved[key])) clean[key] = saved[key];
+      if (typeof saved[key] === "string" && /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(saved[key])) clean[key] = saved[key];
     }
     if (Number.isInteger(saved.glassBlur) && saved.glassBlur >= 0 && saved.glassBlur <= 60) clean.glassBlur = saved.glassBlur;
     if (Number.isInteger(saved.radius) && saved.radius >= 4 && saved.radius <= 28) clean.radius = saved.radius;
@@ -54,7 +54,8 @@ export function appearanceTokens(style: Appearance): Record<string, string> {
   if (style.glassBlur !== undefined) tokens["--glass-filter"] = `blur(${style.glassBlur}px) saturate(110%)`;
   if (style.glassColor) {
     const ink = contrastingInk(style.glassColor);
-    tokens["--glass-inverse-solid"] = style.glassColor;
+    tokens["--glass-inverse-solid"] = style.glassColor.slice(0, 7);
+    if (style.glassColor.length === 9) tokens["--glass-opacity"] = Math.round(parseInt(style.glassColor.slice(7), 16) * 100 / 255) + "%";
     tokens["--glass-inverse-bg"] = "color-mix(in srgb, var(--glass-inverse-solid) var(--glass-opacity), transparent)";
     tokens["--glass-inverse-text"] = ink;
     tokens["--glass-inverse-muted"] = `color-mix(in srgb, ${ink} 82%, transparent)`;

@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { appearanceTokens, parseAppearance } from "./appearance";
 
 describe("saved appearance", () => {
+  it("preserves independent alpha, including transparent glass and an opaque fallback", () => {
+    const saved = parseAppearance('{"glassColor":"#11223300","incoming":"#12345680","accent":"#1234567"}');
+    expect(saved).toEqual({glassColor:"#11223300", incoming:"#12345680"});
+    expect(appearanceTokens(saved)).toMatchObject({"--glass-inverse-solid":"#112233", "--glass-opacity":"0%", "--chat-incoming":"#12345680"});
+  });
   it("restores glass tint, contrasting text and zero blur without accepting invalid settings", () => {
     const saved = parseAppearance('{"glassColor":"#fafafa","glassBlur":0}');
     expect(appearanceTokens(saved)).toMatchObject({

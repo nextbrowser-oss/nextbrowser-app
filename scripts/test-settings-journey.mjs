@@ -84,13 +84,13 @@ try {
         if (command === "manual_proxies_list") return [];
         if (command === "app_platform") return { platform: "win32", arch: "x64" };
         if (command === "browser_runtime_install_status") return { status: "idle" };
-        if (command === "github_star_status") return { eligible: false };
+        if (command === "github_star_status") return { required:false, claimed:false, revoked:false, repoUrl:"", rewardBytes:1_000_000_000 };
         if (command === "dashboard_auth_status") return { authed: true };
         return {};
       },
     };
   });
-  await page.goto(`${url}/?preview=main`);
+  await page.goto(`${url}/?preview=main`, {timeout:30000});
   await page.locator(".sidebar-mini button > svg").first().waitFor();
   const railIcons = await page.locator(".sidebar-mini button > svg").evaluateAll((icons) => icons.map((icon) => {
     const glyph = icon.getBoundingClientRect();
@@ -103,6 +103,7 @@ try {
   for (const sizes of railIcons) assert.deepEqual(sizes, [18, 18, 40, 40]);
   for (const [width, height] of [[1280, 900], [600, 760], [900, 480], [600, 480]]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const rail = await page.locator("#app-sidebar").boundingBox();
     const input = await page.locator(".chat-composer-dock .composer").boundingBox();
     const gap = rail.y + rail.height - input.y - input.height;
@@ -128,10 +129,28 @@ try {
   const paint = node => node.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage]);
   const initialLight = await paint(cover("Light", "light"));
   await page.screenshot({ path: "e2e-out/settings-themes.png" });
-  await modal.getByLabel("App accent", { exact: true }).fill("#42bc89");
-  await modal.getByLabel("Chat background", { exact: true }).fill("#182d24");
-  await modal.getByLabel("Your messages", { exact: true }).fill("#f0e1c0");
-  await modal.getByLabel("Agent messages", { exact: true }).fill("#20382e");
+  function themeColor(name) {
+    const swatch = modal.getByRole('button', {name, exact:true});
+    return {
+      async fill(hex) {
+        await swatch.click();
+        const studio = page.locator('.color-studio');
+        await studio.getByLabel('HEX').fill(hex);
+        await studio.getByRole('button', {name:'Apply',exact:true}).click();
+      },
+      async inputValue() {
+        await swatch.click();
+        const studio = page.locator('.color-studio');
+        const hex = await studio.getByLabel('HEX').inputValue();
+        await studio.getByRole('button', {name:'Cancel',exact:true}).click();
+        return hex.toLowerCase();
+      },
+    };
+  }
+  await themeColor("App accent").fill("#42bc89");
+  await themeColor("App background").fill("#182d24");
+  await themeColor("Your messages").fill("#f0e1c0");
+  await themeColor("Agent messages").fill("#20382e");
   await modal.getByRole("button", { name: "Dots", exact: true }).click();
   const corners = modal.getByRole("slider", { name: /Bubble corners/ });
   await corners.focus();
@@ -165,7 +184,7 @@ try {
   assert.equal(scrollbarColors[3], "rgb(66, 188, 137)");
   const thumbColor = () => messages.evaluate(el => getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundColor);
   await modal.getByRole("button", { name: "Gradient", exact: true }).click();
-  await modal.getByLabel("Gradient end").fill("#567abc");
+  await themeColor("Gradient end").fill("#567abc");
   assert.ok(await shell.evaluate(el => getComputedStyle(el).backgroundImage.includes("rgb(86, 122, 188)")));
   const image = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -178,7 +197,7 @@ try {
   await radio("Light").check();
   await waitForTheme("light");
   assert.equal(await modal.getByRole("button", { name: "Reset light appearance" }).isDisabled(), true);
-  await modal.getByLabel("App accent", { exact: true }).fill("#ce674a");
+  await themeColor("App accent").fill("#ce674a");
   assert.equal(await thumbColor(), "rgb(206, 103, 74)");
   assert.ok(await shell.evaluate(el => !getComputedStyle(el).backgroundImage.includes("data:image")));
   await page.emulateMedia({ colorScheme: "dark" });
@@ -198,10 +217,10 @@ try {
   await themes.click();
   assert.equal(await radio("Dark").isChecked(), true);
   await modal.getByRole("button", { name: "My photo", pressed: true }).waitFor();
-  assert.equal(await modal.getByLabel("App accent", { exact: true }).inputValue(), "#42bc89");
+  assert.equal(await themeColor("App accent").inputValue(), "#42bc89");
   assert.equal(await thumbColor(), "rgb(66, 188, 137)");
   const picker = modal.getByRole("combobox", { name: "Saved theme", exact: true });
-  const accent = modal.getByLabel("App accent", { exact: true });
+  const accent = themeColor("App accent");
   const saveName = modal.getByRole("button", { name: "Save", exact: true });
   const themeName = modal.getByRole("textbox", { name: "Theme name" });
   const choosePreset = async (name) => {
@@ -350,7 +369,7 @@ try {
   await modal.getByRole("button").filter({ hasText: "Proxy usage" }).click();
   await modal.getByRole("heading", { name: "Proxy usage", exact: true }).waitFor();
   await modal.getByRole("button", { name: "30 days", exact: true }).click();
-  await modal.getByText("Traffic over time", { exact: true }).waitFor();
+  await modal.getByText(/^Traffic over time · .+$/).waitFor();
   assert.equal(await modal.getByText("site0.example.com", { exact: true }).count(), 0);
   assert.equal(await modal.getByRole("columnheader", { name: "Domain" }).count(), 0);
   await page.screenshot({ path: "e2e-out/settings-proxy-usage.png" });
