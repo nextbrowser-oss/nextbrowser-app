@@ -150,6 +150,10 @@
   --glass-inverse-control-hover: rgba(255, 255, 255, 0.14);
   --glass-inverse-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
   --glass-filter: blur(18px) saturate(110%);
+  --glass-menu-solid: #11141c;
+  --glass-menu-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 0 8px 24px rgb(0 0 0 / 24%);
+  --glass-menu-bg: linear-gradient(160deg, rgb(23 27 36 / 94%), rgb(9 12 19 / 92%));
+  --glass-menu-filter: blur(26px) saturate(115%);
   --glass-radius: 12px;
   --composer-glass-bg: var(--glass-inverse-bg);
   --composer-control-bg: var(--glass-inverse-control);

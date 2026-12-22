@@ -96,6 +96,15 @@ try {
   });
   await add.click();
     await picker.locator('[data-picker=session]').hover();
+    // A filtered ancestor prevents the nested list from blurring the underlying page.
+    const glass = await picker.locator('.new-tab-search').evaluate(el => ({
+      parent: getComputedStyle(el.parentElement).backdropFilter,
+      panel: getComputedStyle(el).backdropFilter,
+      base: getComputedStyle(el.parentElement, '::before').backdropFilter,
+    }));
+    assert.equal(glass.parent, 'none');
+    assert.match(glass.panel, /blur\(/);
+    assert.match(glass.base, /blur\(/);
     await picker.getByRole('combobox').fill('план');
     assert.equal(await picker.getByRole('option').count(), 1);
     await picker.getByRole('combobox').press('Enter');

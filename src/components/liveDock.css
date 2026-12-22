@@ -157,6 +157,34 @@
 .session-mini-picker button:is(:hover,:focus-visible) { background: var(--glass-inverse-control); }
 .session-mini-picker > span { padding: 7px 9px; font-size: 12px; }
 .session-mini-picker .mini-app-brand-icon { width: 18px; height: 18px; }
+/* Keep the parent out of the backdrop chain so its flyout samples the page. */
+:root .shared-glass-surface.new-tab-menu {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.new-tab-menu::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.new-tab-menu::before,
+:root .shared-glass-surface:is(.dock-tab-search, .dock-tab-actions, .dock-tab-choices) {
+  background: var(--glass-menu-solid);
+  box-shadow: var(--glass-menu-shadow);
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media not all and (prefers-reduced-transparency: reduce) {
+    .new-tab-menu::before,
+    :root .shared-glass-surface:is(.dock-tab-search, .dock-tab-actions, .dock-tab-choices) {
+      background: var(--glass-menu-bg);
+      backdrop-filter: var(--glass-menu-filter);
+    }
+  }
+}
 .shared-popover.new-tab-menu {
   overflow: visible;
   width: 228px;
