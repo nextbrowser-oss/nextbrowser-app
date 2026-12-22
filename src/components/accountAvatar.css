@@ -42,8 +42,7 @@
   align-items: start; gap: clamp(16px, 2vw, 28px);
 }
 .account-profile-summary, .account-network-data { min-width: 0; }
-.account-profile-summary.claw-card { padding: 14px; }
-.account-profile-summary:has(.account-activity-grid) { align-content: start; }
+.account-profile-summary.claw-card { padding: 14px; align-self: stretch; align-content: start; }
 .account-profile-summary:only-child { grid-column: 1 / -1; }
 .account-network-data.claw-card {
   display: grid; grid-template-rows: max-content max-content; gap: 7px; padding: 14px; container: network-data / inline-size;

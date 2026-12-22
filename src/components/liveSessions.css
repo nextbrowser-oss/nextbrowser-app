@@ -79,27 +79,26 @@
 .account-identity h2 { margin: 0; font-size: 17px; line-height: 1.3; }
 .account-identity p { margin: 1px 0 0; font-size: 12px; }
 .account-profile-page .shared-button { min-height: 28px; padding: 4px 9px; font-size: 12px; }
-.account-activity-grid { grid-column: 1 / -1; align-self: start; display: grid; gap: 12px; min-width: 0; }
-.account-activity-card { display: grid; grid-template-rows: auto auto; gap: 8px; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
-.account-metric { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.account-activity-card header, .account-metric-value, .personal-profiles header, .personal-profile-row { display: flex; align-items: center; gap: 6px; }
-.account-activity-card header, .account-activity-card small { color: var(--muted); }
-.account-activity-card header svg { flex-shrink: 0; }
-.account-activity-card h3, .personal-profiles h3 { margin: 0; font-size: 13px; line-height: 1.3; }
-.account-metric-value { flex-wrap: wrap; column-gap: 8px; }
-.account-activity-card:has(.account-time-legend) { grid-template-rows: auto auto auto; }
-.account-time-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
-.account-time-legend > span { display: inline-flex; align-items: baseline; gap: 5px; }
-.account-time-legend b { font-variant-numeric: tabular-nums; }
-.account-time-legend > span::before { content: ""; width: 16px; align-self: center; }
-.account-series-online::before { border-top: 3px solid var(--success); }
-.account-series-focus::before { border-top: 2px dashed var(--accent); }
-.account-online-line, .account-focus-line { fill: none; stroke-linejoin: round; }
-.account-online-line { stroke: var(--success); stroke-width: 3; }
-.account-focus-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; }
+.account-activity-card.claw-card { display: grid; gap: 12px; min-width: 0; margin-top: 16px; padding: 16px; }
+.account-activity-card header, .account-activity-card h2, .personal-profiles header, .personal-profile-row,
+.activity-options, .activity-setting, .activity-setting label, .activity-settings footer { display: flex; align-items: center; gap: 6px; }
+.account-activity-card header { flex-wrap: wrap; }
+.account-activity-card h2 { font-size: 15px; margin: 0 auto 0 0; }
+.personal-profiles h3 { margin: 0; font-size: 13px; line-height: 1.3; }
+.activity-options { gap: 2px; background: var(--surface-2); border-radius: 10px; padding: 3px; flex-wrap: wrap; }
+.activity-options button { display: grid; place-items: center; border: none; font: inherit; font-size: 12px; color: var(--muted); background: transparent; padding: 5px 7px; min-height: 28px; border-radius: 7px; cursor: pointer; }
+.activity-options button:hover { background: var(--surface-3); }
+.activity-options button[aria-pressed=true] { background: var(--surface-4); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.shared-dialog.activity-settings { width: min(520px, calc(100vw - 32px)); }
+.activity-setting { gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.activity-setting label { flex: 1 1 140px; font-size: 13px; cursor: pointer; }
+.activity-setting input { accent-color: var(--accent); }
+.activity-settings footer { justify-content: flex-end; margin-top: 16px; }
+.account-time-legend { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 12px; color: var(--muted); }
+.account-time-legend > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.account-time-legend b { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--text); }
 .account-day-guide { stroke: var(--muted); stroke-opacity: .65; stroke-dasharray: 2 3; }
-.account-metric b { font-size: 18px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.account-trend { position: relative; min-width: 0; height: 136px; }
+.account-trend { position: relative; min-width: 0; height: clamp(196px, 26cqw, 280px); }
 .account-trend svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .account-trend g[tabindex]:focus-visible { outline: none; }
 .account-trend g[tabindex]:focus-visible circle { stroke: var(--text); stroke-width: 2px; }

@@ -27,10 +27,10 @@ export function AccountProfileView({ onDevices }: { onDevices: () => void }) {
             <p className="muted">{authed ? email || translate("Signed in") : translate("Sign in to sync your workspaces and proxies.")}</p>
           </div>
         </div>}
-      {authed && ownerId && <AccountActivity key={"activity:" + ownerId} owner={ownerId} />}
     </section>
     {authed && ownerId && <AccountNetworkData key={ownerId} owner={ownerId} onDevices={onDevices} />}
     </div>
+    {authed && ownerId && <AccountActivity key={"activity:" + ownerId} owner={ownerId} />}
     {compatibilityError && <p role="status">{compatibilityError}</p>}
     {authed && <UsageView key={ownerId} inAccount />}
   </section>;
