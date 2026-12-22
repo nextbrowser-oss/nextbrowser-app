@@ -1027,6 +1027,8 @@ body.is-resizing-sidebar {
 }
 .proxy-usage-card:empty { display:none; }
 .traffic-trend { color:var(--muted); font-size:13px; }
+.traffic-trend.is-up { color: var(--green); }
+.traffic-trend.is-down { color: var(--red); }
 .proxy-usage-chart-card h2 { margin:0; font-size:16px; }
 .proxy-usage-source-totals summary { cursor:pointer; }
 .proxy-usage-source-totals[open] > span { margin-inline-end:1em; }

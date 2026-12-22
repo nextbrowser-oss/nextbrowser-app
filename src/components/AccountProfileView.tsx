@@ -4,7 +4,6 @@ import { AccountAvatar } from "./AccountAvatar";
 import { accountDisplayName } from "../lib/accountAvatar";
 import { Button } from "../shared/ui";
 import { UsageView } from "./UsageView";
-import { AccountActivity } from "./AccountActivity";
 import { AccountNetworkData } from "./AccountNetworkData";
 import { AccountPreferences } from "./AccountPreferences";
 
@@ -30,7 +29,6 @@ export function AccountProfileView({ onDevices }: { onDevices: () => void }) {
     </section>
     {authed && ownerId && <AccountNetworkData key={ownerId} owner={ownerId} onDevices={onDevices} />}
     </div>
-    {authed && ownerId && <AccountActivity key={"activity:" + ownerId} owner={ownerId} />}
     {compatibilityError && <p role="status">{compatibilityError}</p>}
     {authed && <UsageView key={ownerId} inAccount />}
   </section>;

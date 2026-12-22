@@ -98,12 +98,15 @@ export function proxyTrafficHistoryCoverage(
   return loadedWindows >= requestedWindows ? "complete" : "partial";
 }
 
+// Keep the regular day grid but distinguish failed requests from observed days with no traffic.
+export type UsageHistory = ProxyTrafficHistory & { missingDays?: ReadonlySet<string> };
+
 export function mergeProxyTrafficHistories(
   histories: ProxyTrafficHistory[],
   from: string,
   to: string,
   timezone: string,
-): ProxyTrafficHistory {
+): UsageHistory {
   const points = new Map<string, ProxyTrafficHistoryPoint>();
   const sources = new Map<ProxyTrafficSourceBreakdown["source"], ProxyTrafficSourceBreakdown>();
   const domains = new Map<string, ProxyTrafficDomainBreakdown>();
@@ -138,7 +141,9 @@ export function mergeProxyTrafficHistories(
   }
 
   const dataPoints: ProxyTrafficHistoryPoint[] = [];
+  const missingDays = new Set<string>();
   for (let day = from; day <= to; day = shiftISODate(day, 1)) {
+    if (!histories.some(window => window.from <= day && day <= window.to)) missingDays.add(day);
     dataPoints.push(points.get(day) ?? { label: day, used_bytes: 0, requests: 0 });
   }
 
@@ -149,6 +154,7 @@ export function mergeProxyTrafficHistories(
     total_bytes: dataPoints.reduce((total, point) => total + point.used_bytes, 0),
     total_requests: dataPoints.reduce((total, point) => total + point.requests, 0),
     data_points: dataPoints,
+    ...(missingDays.size ? { missingDays } : {}),
     sources: [...sources.values()],
     top_domains: [...domains.values()],
   };

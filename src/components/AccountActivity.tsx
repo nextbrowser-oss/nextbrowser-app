@@ -1,8 +1,11 @@
-import { translate } from "../shared/lib/i18n";
-import { useEffect, useRef, useState } from "react";
+import { formattingLocale, translate } from "../shared/lib/i18n";
+import { proxyTrafficHistoryPresetDays, type ProxyTrafficHistoryPreset, type UsageHistory } from "../lib/proxyTraffic";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Settings, Activity } from "lucide-react";
-import { activityChanged, recentActivity } from "../lib/accountActivity";
-import { formatHistoryDateLabel, trafficChartTickIndices } from "../lib/trafficChart";
+import { humanBytes } from "../types";
+import { TrendMark, UsageSources, UsageStats } from "./UsageStats";
+import { activityChanged, recentActivity, type ActivityDay } from "../lib/accountActivity";
+import { formatHistoryDateLabel, trafficChartMaximumBytes, trafficChartTickIndices } from "../lib/trafficChart";
 import { ColorStudio } from "./ColorStudio";
 import { settingsStorage } from "../lib/settingsStorage";
 import { Button, Dialog, IconButton, Tooltip, TooltipContent } from "../shared/ui";
@@ -18,10 +21,13 @@ function duration(ms: number) {
   return parts.join(" ");
 }
 
-type Metric = "ms" | "sessions";
-
-function activityAxis(metric: Metric, peak: number) {
-  let unit = 1, label = "Number of visits";
+function activityAxis(metric: Series, peak: number) {
+  if (metric === "used_bytes") {
+    const max = trafficChartMaximumBytes(peak);
+    const steps = max >= 4 ? 4 : max;
+    return { label: "Traffic", max, ticks: Array.from({ length: steps + 1 }, (_, i) => humanBytes(max * i / steps)) };
+  }
+  let unit = 1, label = metric === "requests" ? "Requests" : "Number of visits";
   if (metric === "ms") {
     if (peak >= 3_600_000) { unit = 3_600_000; label = "Time (hours)"; }
     else if (peak > 0 && peak < 60_000) { unit = 1000; label = "Time (seconds)"; }
@@ -35,19 +41,20 @@ function activityAxis(metric: Metric, peak: number) {
   return { label, ticks, max: intervals * step * unit };
 }
 
-const periods = [7, 14, 30, 90]; // The activity worker retains 90 local days.
-const metrics = ["onlineMs", "ms", "sessions"] as const;
+const activityKeys = ["onlineMs", "ms", "sessions"] as const;
+const metrics = [...activityKeys, "used_bytes", "requests"] as const;
+type ChartDay = { label: string } & Partial<ActivityDay & { used_bytes: number; requests: number }>;
 type Series = typeof metrics[number];
-const labels = { onlineMs: "Time online", ms: "Active window", sessions: "Visits" };
-const tokens = { onlineMs: "--success", ms: "--accent", sessions: "--warn" };
+const labels = { onlineMs: "Time online", ms: "Active window", sessions: "Visits", used_bytes: "Traffic", requests: "Requests" };
+const tokens = { onlineMs: "--success", ms: "--accent", sessions: "--warn", used_bytes: "--cyan", requests: "--pink" };
 const strokes = ["", "8 5", "1 5", "8 4 1 4"];
 const styles = ["Solid line", "Dashed line", "Dotted line", "Dash-dot line"];
 type Line = { enabled: boolean; color: string; style: number };
-type Preferences = { period: number; lines: Record<Series, Line> };
+type Preferences = { period: ProxyTrafficHistoryPreset; lines: Record<Series, Line> };
 const preferenceKey = (owner: string) => "nextbrowser.activityChart." + owner;
-function preferences(owner: string): Preferences {
+function preferences(owner?: string): Preferences {
   let saved: Partial<Preferences> | null = null;
-  try { saved = JSON.parse(settingsStorage.getItem(preferenceKey(owner)) ?? "null"); } catch { /* Use theme defaults. */ }
+  try { if (owner) saved = JSON.parse(settingsStorage.getItem(preferenceKey(owner)) ?? "null"); } catch { /* Use theme defaults. */ }
   const lines = {} as Preferences["lines"];
   for (const id of metrics) {
     const line = saved?.lines?.[id];
@@ -58,7 +65,7 @@ function preferences(owner: string): Preferences {
     };
   }
   if (!metrics.some(id => lines[id].enabled)) metrics.forEach(id => { lines[id].enabled = true; });
-  return { period: periods.find(n => n === saved?.period) ?? 14, lines };
+  return { period: proxyTrafficHistoryPresetDays.find(n => n === saved?.period) ?? 7, lines };
 }
 function swatch(color: string, style: number) {
   return <svg width="28" height="12" aria-hidden="true"><path d="M2 6H26" stroke={color} strokeWidth={2.5} strokeLinecap="round" strokeDasharray={strokes[style] || undefined} /></svg>;
@@ -93,11 +100,33 @@ function ChartSettings({ lines, close, apply }: {
 }
 
 function valueText(id: Series, value?: number) {
-  return value === undefined ? translate("Not measured") : id === "sessions" ? String(value) : duration(value);
+  if (value === undefined) return translate("Not measured");
+  if (id === "used_bytes") return humanBytes(value);
+  return id === "sessions" || id === "requests" ? value.toLocaleString(formattingLocale()) : duration(value);
 }
 
-export function AccountActivity({ owner }: { owner: string }) {
+export function useChartPreferences(owner?: string) {
   const [config, setConfig] = useState(() => preferences(owner));
+  function save(next: Preferences) {
+    setConfig(next);
+    if (owner) settingsStorage.setItem(preferenceKey(owner), JSON.stringify(next));
+  }
+  return { config, save };
+}
+
+type ChartProps = {
+  owner: string;
+  from: string;
+  to: string;
+  toolbar: ReactNode;
+  traffic?: UsageHistory;
+  partial: boolean;
+  chart: ReturnType<typeof useChartPreferences>;
+  children: ReactNode;
+};
+
+export function AccountActivity({ owner, from, to, toolbar, traffic, partial, chart, children }: ChartProps) {
+  const { config, save } = chart;
   const [editing, setEditing] = useState(false);
   const [history, setHistory] = useState(() => recentActivity(owner, 90));
   useEffect(() => {
@@ -106,21 +135,70 @@ export function AccountActivity({ owner }: { owner: string }) {
     window.addEventListener(activityChanged, update);
     return () => window.removeEventListener(activityChanged, update);
   }, [owner]);
-  const days = history.slice(-config.period);
-  const series = metrics.filter(id => config.lines[id].enabled);
+  const local = history.filter(day => day.label >= from && day.label <= to);
+  const byDate = new Map(local.map(day => [day.label, day]));
+  const days: ChartDay[] = traffic ? traffic.data_points.map(point => ({
+    ...byDate.get(point.label),
+    ...(traffic.missingDays?.has(point.label) ? { label: point.label } : point),
+  })) : local;
+  const series = metrics.filter(id => config.lines[id].enabled && days.some(day => day[id] !== undefined));
   const color = (id: Series) => config.lines[id].color || `var(${tokens[id]})`;
-  const activeDays = days.filter(day => day.ms > 0 || day.sessions > 0).length;
+  const activeDays = local.filter(day => day.ms > 0 || day.sessions > 0).length;
   const title = translate("Metrics by day");
-  function save(next: Preferences) {
-    setConfig(next);
-    setEditing(false);
-    setSelection(undefined);
-    settingsStorage.setItem(preferenceKey(owner), JSON.stringify(next));
-  }
+  const mark = (id: Series) => config.lines[id].enabled ? swatch(color(id), config.lines[id].style) : null;
+  return <section className="account-activity-card proxy-usage-chart-card claw-card" aria-label={title}>
+    <header>
+      <Tooltip content={translate("Online includes background time while signed in and unlocked. Active window includes the embedded Live browser.")}>
+        <h2 tabIndex={0}><Activity size={16} />{title}</h2>
+      </Tooltip>
+      {toolbar}
+      <IconButton label={translate("Chart settings")} appearance="plain" aria-haspopup="dialog" onClick={() => setEditing(true)}><Settings size={17} /></IconButton>
+    </header>
+    <div className="account-metric-groups">
+      <div>
+        <div className="account-metric-caption muted small">{translate("Time in Nextbrowser")}</div>
+        <dl className="account-time-legend chart-stats">
+          {activityKeys.map(id => {
+            const measured = local.filter(day => day[id] !== undefined);
+            const sum = (values: typeof local) => values.reduce((total, day) => total + (day[id] ?? 0), 0);
+            const half = Math.floor(local.length / 2);
+            const direction = half && measured.length === local.length && local[0].label === from && local.at(-1)?.label === to
+              ? Math.sign(sum(local.slice(-half)) - sum(local.slice(0, half))) : undefined;
+            return <div key={id} className={"proxy-usage-kpi" + (id === "ms" ? " account-series-focus" : "")}>
+              <dt>{mark(id)}{translate(labels[id])}</dt>
+              <dd><TrendMark direction={direction} /><b>{valueText(id, measured.length ? sum(measured) : undefined)}</b></dd>
+              {!!measured.length && measured[0].label > from && <small>{translate("Since %1", formatHistoryDateLabel(measured[0].label))}</small>}
+            </div>;
+          })}
+        </dl>
+      </div>
+      {traffic && <div>
+        <div className="account-metric-caption muted small">
+          <span>{translate("Traffic over time ·")} {traffic.timezone}</span>
+          <span className="proxy-usage-source-badge">{translate("NodeMaven data")}</span>
+        </div>
+        <UsageStats history={traffic} partial={partial} traffic={mark("used_bytes")} requests={mark("requests")} />
+      </div>}
+    </div>
+    {children}
+    {series.length > 0 ? <AccountPlot key={`${from}:${to}`} days={days} series={series} lines={config.lines} />
+      : <div className="muted small">{translate("Not measured")}</div>}
+    {local.length > 0 && <small className="muted">{translate("Active on %1 of %2 tracked days · 30 min away starts a new visit", activeDays, local.length)}</small>}
+    {traffic && <UsageSources history={traffic} />}
+    {editing && <ChartSettings lines={config.lines} close={() => setEditing(false)} apply={lines => {
+      setEditing(false);
+      save({ ...config, lines });
+    }} />}
+  </section>;
+}
+
+// One timeline and cursor, with independent scales for time, visits, bytes and requests.
+function AccountPlot({ days, series, lines }: { days: ChartDay[]; series: Series[]; lines: Preferences["lines"] }) {
+  const color = (id: Series) => lines[id].color || `var(${tokens[id]})`;
   const [selection, setSelection] = useState<{ label: string; anchor: SVGGElement }>();
   const point = days.findIndex(day => day.label === selection?.label);
   const plot = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 360, height: 136 });
+  const [size, setSize] = useState({ width: 360, height: 360 });
   useEffect(() => {
     if (!plot.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
@@ -131,56 +209,50 @@ export function AccountActivity({ owner }: { owner: string }) {
     return () => observer.disconnect();
   }, []);
   const shown = days[point];
-  const time = series.filter(id => id !== "sessions");
-  const timeAxis = activityAxis("ms", Math.max(0, ...time.flatMap(id => days.map(day => day[id] ?? 0))));
-  const visitsAxis = activityAxis("sessions", Math.max(0, ...days.map(day => day.sessions)));
-  const axes = [...(time.length ? [timeAxis] : []), ...(series.includes("sessions") ? [visitsAxis] : [])];
-  const left = Math.max(26, String(axes[0].ticks.at(-1)).length * 7 + 8);
+  const axisKey = (id: Series) => id === "onlineMs" ? "ms" : id;
+  const groups = [["ms", "sessions"], ["used_bytes", "requests"]] as const;
+  const panels = groups.map(group => group.flatMap(key => {
+    const members = series.filter(id => axisKey(id) === key);
+    if (!members.length) return [];
+    const peak = days.reduce((max, day) => Math.max(max, ...members.map(id => day[id] ?? 0)), 0);
+    return [{ key, members, ...activityAxis(key, peak) }];
+  })).filter(axes => axes.length);
+  const space = (side: number) => Math.max(0, ...panels.map(axes => axes[side]
+    ? Math.max(...axes[side].ticks.map(tick => String(tick).length)) * 7 + 9 : 0));
+  const left = Math.max(26, space(0));
+  const right = Math.max(left + 1, size.width - Math.max(10, space(1)));
   const top = 28, bottom = size.height - 36;
-  const right = Math.max(left + 1, size.width - (axes[1] ? Math.max(26, String(axes[1].ticks.at(-1)).length * 7 + 8) : 10));
+  const height = (bottom - top - (panels.length - 1) * 34) / panels.length;
   const step = (right - left) / Math.max(1, days.length - 1);
   const x = (i: number) => days.length === 1 ? (left + right) / 2 : left + i * step;
-  const y = (id: Series, value: number) => bottom - (bottom - top) * value / (id === "sessions" ? visitsAxis : timeAxis).max;
+  const panelTop = (index: number) => top + index * (height + 34);
+  const y = (id: Series, value: number) => {
+    const index = panels.findIndex(axes => axes.some(axis => axis.key === axisKey(id)));
+    const axis = panels[index].find(axis => axis.key === axisKey(id))!;
+    return panelTop(index) + height * (1 - value / axis.max);
+  };
   const dateTicks = trafficChartTickIndices(days.length, Math.max(2, Math.floor((right - left) / 94)));
-  return <section className="account-activity-card claw-card" aria-label={title}>
-    <header>
-      <Tooltip content={translate("Online includes background time while signed in and unlocked. Active window includes the embedded Live browser.")}>
-        <h2 tabIndex={0}><Activity size={16} />{title}</h2>
-      </Tooltip>
-      <div className="activity-options">
-        {periods.map(period => <button type="button" key={period} aria-pressed={config.period === period}
-          onClick={() => save({ ...config, period })}>{translate("%1 days", period)}</button>)}
-      </div>
-      <IconButton label={translate("Chart settings")} appearance="plain" aria-haspopup="dialog" onClick={() => setEditing(true)}><Settings size={17} /></IconButton>
-    </header>
-    <div className="account-time-legend">
-      {series.map(id => {
-        const measured = days.filter(day => day[id] !== undefined);
-        const total = measured.length ? measured.reduce((sum, day) => sum + (day[id] ?? 0), 0) : undefined;
-        return <span key={id} className={id === "ms" ? "account-series-focus" : undefined}>{swatch(color(id), config.lines[id].style)}{translate(labels[id])} <b>{valueText(id, total)}</b>
-          {measured.length > 0 && measured[0] !== days[0] && <small>{translate("Since %1", formatHistoryDateLabel(measured[0].label))}</small>}
-        </span>;
-      })}
-    </div>
-    <div className="account-trend" ref={plot}>
-      <svg viewBox={`0 0 ${size.width} ${size.height}`} aria-label={title} role="group"
+  return (
+    <div className="account-trend" ref={plot} data-panels={panels.length}>
+      <svg viewBox={`0 0 ${size.width} ${size.height}`} aria-label={translate("Metrics by day")} role="group"
         onPointerLeave={() => setSelection(undefined)} onBlur={() => setSelection(undefined)}
         onKeyDown={event => { if (event.key === "Escape") setSelection(undefined); }}>
-        {axes.map((axis, side) => {
+        {panels.map((axes, index) => axes.map((axis, side) => {
           const edge = side ? right : left;
-          return <g key={axis.label}>
-            <text x={side ? size.width - 3 : 3} y={14} textAnchor={side ? "end" : "start"} className="account-chart-axis-title"
-              style={axis === visitsAxis ? { fill: color("sessions") } : undefined}>{translate(axis.label)}</text>
+          const base = panelTop(index) + height;
+          return <g key={axis.key}>
+            <text x={side ? size.width - 3 : 3} y={panelTop(index) - 14} textAnchor={side ? "end" : "start"} className="account-chart-axis-title"
+              style={axis.members.length === 1 ? { fill: color(axis.members[0]) } : undefined}>{translate(axis.label)}</text>
             {axis.ticks.map((tick, i) => {
-              const row = bottom - (bottom - top) * i / (axis.ticks.length - 1);
-              return <g key={tick}>
+              const row = base - height * i / (axis.ticks.length - 1);
+              return <g key={i}>
                 {!side && i > 0 && <line x1={left} x2={right} y1={row} y2={row} className="proxy-traffic-chart-grid" />}
                 <text x={edge + (side ? 6 : -6)} y={row} dy=".32em" textAnchor={side ? "start" : "end"} className="account-chart-label">{tick}</text>
               </g>;
             })}
-            <path d={`M${edge} ${top}V${bottom}H${right}`} className="account-chart-axis" />
+            <path d={`M${edge} ${panelTop(index)}V${base}H${right}`} className="account-chart-axis" />
           </g>;
-        })}
+        }))}
         {dateTicks.map(i => <g key={days[i].label}>
           <line x1={x(i)} x2={x(i)} y1={bottom} y2={bottom + 4} className="account-chart-axis" />
           <text x={x(i)} y={bottom + 16} textAnchor={days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle"} className="account-chart-label">{formatHistoryDateLabel(days[i].label)}</text>
@@ -191,15 +263,22 @@ export function AccountActivity({ owner }: { owner: string }) {
           const path = days.map((day, i) => day[id] === undefined ? "" :
             (days[i - 1]?.[id] === undefined ? "M" : "L") + x(i) + " " + y(id, day[id])).join(" ");
           return <path key={id} data-series={id} d={path} fill="none" stroke={color(id)} strokeWidth={2.25}
-            strokeLinecap="round" strokeLinejoin="round" strokeDasharray={strokes[config.lines[id].style] || undefined} />;
+            strokeLinecap="round" strokeLinejoin="round" strokeDasharray={strokes[lines[id].style] || undefined} />;
         })}
         {shown && <line x1={x(point)} x2={x(point)} y1={top} y2={bottom} className="account-day-guide" />}
         {days.map((day, i) => (
-          <g key={day.label} tabIndex={0} role="img" aria-label={[day.label, ...series.map(id => `${translate(labels[id])}: ${valueText(id, day[id])}`)].join(", ")}
+          <g key={day.label} tabIndex={i === 0 ? 0 : -1} role="img" aria-label={[day.label, ...series.map(id => `${translate(labels[id])}: ${valueText(id, day[id])}`)].join(", ")}
+            onKeyDown={event => {
+              const target = event.key === "Home" ? 0 : event.key === "End" ? days.length - 1
+                : event.key === "ArrowLeft" ? i - 1 : event.key === "ArrowRight" ? i + 1 : undefined;
+              if (target == null) return;
+              event.preventDefault();
+              event.currentTarget.ownerSVGElement?.querySelectorAll<SVGGElement>("g[tabindex]")[target]?.focus();
+            }}
             onFocus={event => setSelection({ label: day.label, anchor: event.currentTarget })}
             onPointerEnter={event => setSelection({ label: day.label, anchor: event.currentTarget })}>
-            {series.map((id, n) => day[id] !== undefined && <circle key={id} cx={x(i)} cy={y(id, day[id])}
-              r={(point === i ? 5 : Math.min(3, step / 3)) + (series.length - n - 1)} fill={color(id)} />)}
+            {series.map(id => day[id] !== undefined && (point === i || step >= 10 || days[i-1]?.[id] === undefined || days[i+1]?.[id] === undefined) &&
+              <circle key={id} cx={x(i)} cy={y(id, day[id])} r={(point === i ? 5 : 3) + (id === "onlineMs" || id === "used_bytes" ? 1.5 : 0)} fill={color(id)} />)}
             <rect x={Math.max(left, x(i) - step / 2)} y={top}
               width={Math.min(right, x(i) + step / 2) - Math.max(left, x(i) - step / 2)} height={bottom - top} fill="transparent"/>
           </g>
@@ -210,7 +289,5 @@ export function AccountActivity({ owner }: { owner: string }) {
         {series.map(id => <div key={id}>{translate(labels[id])} · {valueText(id, shown[id])}</div>)}
       </TooltipContent>}
     </div>
-    <small className="muted">{translate("Active on %1 of %2 tracked days · 30 min away starts a new visit", activeDays, days.length)}</small>
-    {editing && <ChartSettings lines={config.lines} close={() => setEditing(false)} apply={lines => save({ ...config, lines })} />}
-  </section>;
+  );
 }

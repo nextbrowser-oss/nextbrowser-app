@@ -687,6 +687,18 @@ try {
   assert.match(originalGradient, /linear-gradient/);
   assert.equal(await gradient(accountButton), originalGradient);
   await account.getByText(/^Traffic over time · \S+$/).waitFor();
+  const metrics = account.locator('.account-activity-card');
+  assert.equal(await account.locator('.proxy-usage-presets').count(), 1);
+  assert.equal(await metrics.locator('.account-trend svg').count(), 1);
+  assert.equal(await metrics.locator('path[data-series=used_bytes],path[data-series=requests]').count(), 2);
+  assert.equal(await metrics.locator('.chart-stats .proxy-usage-kpi').count(), 7);
+  assert.equal(await account.locator('.proxy-traffic-chart').count(), 0);
+  assert.ok(await metrics.evaluate(card => {
+    const down = card.querySelector('.traffic-trend.is-down');
+    const probe = document.createElement('span');
+    probe.style.color = getComputedStyle(card).getPropertyValue('--red').trim();
+    return down && getComputedStyle(down).color === probe.style.color;
+  }), 'declining traffic uses the theme’s red');
   assert.equal(await account.getByText('private-site.example').count(), 0);
   assert.equal(await page.getByRole('dialog', { name: 'Profiles and proxies', exact: true }).count(), 0);
   await page.screenshot({ path: 'e2e-out/account-profile.png' });

@@ -116,7 +116,7 @@ try {
   const gear = timeChart.getByRole('button',{name:'Chart settings'});
   const dialog = page.getByRole('dialog',{name:'Chart settings'});
   await gear.click();
-  await dialog.getByRole('checkbox',{name:'Visits'}).uncheck();
+  for (const name of ['Visits','Traffic','Requests']) await dialog.getByRole('checkbox',{name,exact:true}).uncheck();
   await dialog.getByRole('button',{name:'Cancel'}).click();
   assert.equal(await timeChart.locator('[data-series]').count(),3);
   await gear.click();
@@ -142,7 +142,7 @@ try {
     useStore.setState({accountOwnerId:id});
   },owner);
   await switchAccount('chart-other');
-  await timeChart.locator('button[aria-pressed=true]').filter({hasText:'14 days'}).waitFor();
+  await timeChart.locator('button[aria-pressed=true]').filter({hasText:'7 days'}).waitFor();
   assert.notEqual(await visitsLine.getAttribute('stroke'),customColor);
   await switchAccount('account-history-fixture');
   await timeChart.locator('button[aria-pressed=true]').filter({hasText:'90 days'}).waitFor();
@@ -219,6 +219,7 @@ try {
   assert.equal(await summary.locator('.account-avatar img').getAttribute('src'),savedPhoto);
   assert.equal(await summary.locator('input').count(),0);
   const ranges = page.getByRole('group',{name:'Usage range',exact:true});
+  await ranges.getByRole('button',{name:'7 days',exact:true}).click();
   const custom = ranges.getByRole('button',{name:/^Start–end dates/});
   const refresh = page.getByRole('button',{name:'Refresh proxy usage',exact:true});
   assert.equal(await refresh.innerText(),'');

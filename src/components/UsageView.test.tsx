@@ -18,6 +18,19 @@ vi.mock("../store", () => ({ useStore: (select?: (value: typeof state) => unknow
 vi.mock("../lib/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("./TrafficChart", () => ({ TrafficChart: () => null }));
 
+describe("Account metrics", () => {
+  it("uses the existing usage toolbar inside the combined account chart, even while traffic loads", () => {
+    const html = renderToStaticMarkup(<UsageView inAccount />);
+    const chart = html.slice(html.indexOf("account-activity-card"), html.indexOf("</section>"));
+    expect(chart).toContain("proxy-usage-presets");
+    expect(chart).toContain("180 days");
+    expect(chart).toContain("1 year");
+    expect(chart).toContain("Start–end dates");
+    expect(html.match(/aria-label="Usage range"/g)).toHaveLength(1);
+    expect(html.match(/account-trend/g)).toHaveLength(1);
+  });
+});
+
 describe("NodeMaven purchase handoff", () => {
   it.each([
     ["ok", 1_000_000_000, 500_000_000],
