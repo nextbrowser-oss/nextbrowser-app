@@ -5,7 +5,7 @@ import { Glyph } from "../glyph";
 import { IconButton } from "../icon-button";
 import "./dialog.css";
 
-const focusableSelector = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+const focusableSelector = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], details > summary:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
 /** A modal shell; the caller owns its open state, content and actions. */
 export function Dialog({ title, children, onClose, closeLabel, dismissible = true, className = "" }: { title: string; children: ReactNode; onClose: () => void; closeLabel?: string; dismissible?: boolean; className?: string }) {
@@ -39,7 +39,11 @@ export function Dialog({ title, children, onClose, closeLabel, dismissible = tru
     return () => { document.removeEventListener("keydown", key); if (opener?.isConnected) opener.focus(); };
   }, []);
   return createPortal(<div className="modal-overlay shared-dialog-overlay" onMouseDown={event => {
-    if (event.target === event.currentTarget && topModal() === ref.current) closeRef.current();
+    if (event.target === event.currentTarget && topModal() === ref.current) {
+      // Do not let the default mousedown steal focus back from the restored opener.
+      event.preventDefault();
+      closeRef.current();
+    }
   }}>
     <div ref={ref} className={`shared-dialog ${className}`.trim()} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
       <header className="shared-dialog-header"><h2 id={titleId}>{title}</h2>

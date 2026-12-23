@@ -73,9 +73,6 @@
 @container account (max-width: 720px) {
   .account-profile-columns { grid-template-columns: minmax(0, 1fr); }
 }
-@container network-data (max-width: 520px) {
-  .personal-source-layout { grid-template-columns: minmax(0, 1fr); }
-}
 .agent-library-list { max-height:16rem; overflow:auto; }
 .agent-import-preview { max-height:55vh; overflow:auto; }
 .agent-import-preview p,.agent-import-preview pre { white-space:pre-wrap; overflow-wrap:anywhere; }

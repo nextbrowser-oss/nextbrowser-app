@@ -1,10 +1,10 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Archive, Download, Ellipsis, FolderKey, Monitor, ScanSearch, X } from "lucide-react";
+import { AppWindow, Archive, Download, Ellipsis, FolderKey, Monitor, ScanSearch } from "lucide-react";
 import { Menu, MenuItem, MenuTrigger, Popover, Pressable } from "react-aria-components";
 import { invoke } from "../electronBridge";
 import { useStore } from "../store";
-import { Button, glassSurfaceClassName, IconButton } from "../shared/ui";
+import { Button, Dialog, glassSurfaceClassName, IconButton } from "../shared/ui";
 import { PersonalImport, type PersonalProfile as Profile } from "./PersonalImport";
 
 export function PersonalProfiles({ owner }: { owner: string }) {
@@ -53,15 +53,29 @@ export function PersonalProfiles({ owner }: { owner: string }) {
     } catch (e) { if (seq === generation.current) setError(e instanceof Error ? e.message : translate("Could not open the profile.")); }
     finally { if (seq === generation.current) setBusy(false); }
   }
+  function openImport(source?: string) {
+    setInitialSource(source);
+    setError("");
+    setForm(true);
+  }
   return <section className="personal-profiles account-network-section">
-    <header><h3>{translate("Personal browser profiles")}</h3><Button className="personal-import-trigger" disabled={busy || scanning || !workspaceId} aria-expanded={form} onClick={() => { setInitialSource(undefined); setForm(!form); }}>
-      {form ? <X size={14} aria-hidden="true"/> : <Download size={14} aria-hidden="true"/>}{form ? translate("Close import") : translate("Import browser data")}
-    </Button></header>
-    {form && workspaceId && <PersonalImport workspaceId={workspaceId} owner={owner} initialSource={initialSource} disabled={busy}
-      onBusy={setScanning} onRestore={() => void run("restore")} onSaved={profile => {
-        setProfiles(list => [...list.filter(p => p.id !== profile.id),profile]);
-        setExpanded(profile.id); setError(""); setNotice("");
-      }}/>}
+    <header><h3>{translate("Personal browser profiles")}</h3>
+      <Button className="personal-import-trigger" disabled={busy || scanning || !workspaceId}
+        aria-haspopup="dialog" aria-expanded={form} onClick={() => openImport()}>
+        <Download size={14} aria-hidden="true"/>{translate("Import browser data")}
+      </Button>
+    </header>
+    {form && workspaceId && (
+      <Dialog title={translate("Import browser data")} closeLabel={translate("Close import")}
+        className="account-import-dialog" dismissible={!busy && !scanning} onClose={() => { setForm(false); setError(""); }}>
+        <PersonalImport workspaceId={workspaceId} owner={owner} initialSource={initialSource} disabled={busy}
+          onBusy={setScanning} onRestore={() => void run("restore")} onSaved={profile => {
+            setProfiles(list => [...list.filter(p => p.id !== profile.id),profile]);
+            setExpanded(profile.id); setError(""); setNotice("");
+          }}/>
+        {error && <p role="alert">{error}</p>}
+      </Dialog>
+    )}
     {profiles.map(p => <div key={p.id}>
       <div className="personal-profile-row">
         <Monitor size={16} aria-hidden="true"/>
@@ -78,7 +92,7 @@ export function PersonalProfiles({ owner }: { owner: string }) {
             <Menu aria-label={translate("Actions for %1", p.name)}>
               <MenuItem textValue="Open profile" isDisabled={busy || scanning} onAction={() => void run("open", p.id)}>
                 <AppWindow/>{translate("Open profile")}</MenuItem>
-              <MenuItem textValue="Scan browser data" isDisabled={busy || scanning} onAction={() => { setInitialSource(p.source?.id); setForm(true); }}>
+              <MenuItem textValue="Scan browser data" isDisabled={busy || scanning} onAction={() => openImport(p.source?.id)}>
                 <ScanSearch/>{translate("Scan browser data…")}</MenuItem>
               {p.backup && <MenuItem textValue="Recovery files" onAction={() => setExpanded(expanded === p.id ? undefined : p.id)}>
                 <FolderKey/>{expanded === p.id ? translate("Hide recovery files") : translate("Recovery files")}
@@ -96,6 +110,6 @@ export function PersonalProfiles({ owner }: { owner: string }) {
         <div><span>{translate("Recovery key")}<code>{p.backup.keyPath}</code></span><Button disabled={busy} onClick={() => void run("reveal",p.id,"key")}>{translate("Show key")}</Button></div>
       </section>}
     </div>)}
-    {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}{!form && error && <p role="alert">{error}</p>}
   </section>;
 }

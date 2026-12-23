@@ -97,7 +97,7 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
     finally { setImporting(false); if (ticket === generation.current) setPending(false); }
   }
 
-  return <form className="personal-import" aria-label={translate("Import browser data")} aria-busy={pending} onSubmit={e => { e.preventDefault(); void save(); }}>
+  return <form className="personal-import" tabIndex={-1} data-autofocus aria-label={translate("Import browser data")} aria-busy={pending} onSubmit={e => { e.preventDefault(); void save(); }}>
     <div className="personal-profile-actions">
       <Button disabled={locked} onClick={() => void scan(active)}><RefreshCw/>{translate("Scan again")}</Button>
       <Button disabled={locked} onClick={() => void pickFolder()}><FolderOpen/>{translate("Choose another folder…")}</Button>

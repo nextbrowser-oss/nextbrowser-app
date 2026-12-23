@@ -30,7 +30,7 @@ it("wraps keyboard focus and closes on its own backdrop", () => {
   act(() => first.focus()); fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
   expect(document.activeElement).toBe(last);
   fireEvent.keyDown(last, { key: "Tab" }); expect(document.activeElement).toBe(first);
-  fireEvent.mouseDown(dialog.parentElement!);
+  expect(fireEvent.mouseDown(dialog.parentElement!)).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 it("leaves Escape to a nested editor instead of closing its parent", () => {

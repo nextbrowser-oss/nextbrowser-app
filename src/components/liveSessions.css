@@ -78,7 +78,7 @@
 .account-identity { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 360px); justify-content: start; align-items: start; gap: clamp(12px, 2vw, 24px); overflow-wrap: anywhere; }
 .account-identity h2 { margin: 0; font-size: 17px; line-height: 1.3; }
 .account-identity p { margin: 1px 0 0; font-size: 12px; }
-.account-profile-page .shared-button { min-height: 28px; padding: 4px 9px; font-size: 12px; }
+.account-profile-page .shared-button, .account-import-dialog .shared-button { min-height: 28px; padding: 4px 9px; font-size: 12px; }
 .account-activity-card.claw-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -162,7 +162,9 @@
 .personal-profile-menu [role=menuitem] svg { width:15px; height:15px; flex:none; }
 .personal-profile-menu [data-focused], .personal-profile-menu [data-hovered] { outline:none; background:var(--glass-inverse-control-hover); }
 .personal-profile-menu [data-disabled] { opacity:.5; cursor:default; }
-.personal-import { display:grid; gap:10px; margin-top:12px; }
+.account-import-dialog .shared-dialog-body { container: account-import / inline-size; }
+.personal-import { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; overflow-wrap:anywhere; }
+.personal-import [role="status"]:empty { display:none; }
 .personal-import p { margin:0; color:var(--muted); }
 .personal-source-layout { display:grid; grid-template-columns:minmax(175px, 1fr) minmax(0, 2fr); gap:16px; align-items:start; }
 .personal-source-column, .personal-source-detail { min-width:0; }
@@ -195,7 +197,7 @@
 .personal-import-footer p { flex:1 1 170px; font-size:11px; }
 .personal-import .shared-button { display:inline-flex; gap:6px; align-items:center; }
 .personal-import .shared-button svg { width:14px; height:14px; }
-@container account (max-width:600px) { .personal-source-layout { grid-template-columns:minmax(0,1fr); gap:12px; } }
+@container account-import (max-width:600px) { .personal-source-layout { grid-template-columns:minmax(0,1fr); gap:12px; } }
 .personal-profile-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .personal-recovery { margin-top: 8px; display: grid; gap: 6px; font-size: 12px; }
 .personal-recovery p { margin: 0; }
