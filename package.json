@@ -20,7 +20,7 @@
     "postinstall": "electron-builder install-app-deps && node scripts/ensure-pty-helper.cjs",
     "test": "vitest run --exclude \"**/*.test.cjs\" && node scripts/test-node.mjs && node scripts/verify-pty.cjs",
     "start": "electron .",
-    "pack": "npm run build && electron-builder --dir -c.mac.identity=- -c.productName=\"NextBrowser DEV\" -c.appId=com.nextbrowser.desktop.dev -c.extraMetadata.productName=\"NextBrowser DEV\" -c.extraMetadata.nextBrowserBuildChannel=dev -c.directories.output=release-dev",
+    "pack": "npm run build && electron-builder --dir -c.mac.identity=- -c.productName=\"NextBrowser DEV\" -c.appId=com.nextbrowser.desktop.dev -c.extraMetadata.productName=\"NextBrowser DEV\" -c.mac.extendInfo.CFBundleName=\"Nextbrowser Dev\" -c.mac.extendInfo.CFBundleDisplayName=\"Nextbrowser Dev\" -c.extraMetadata.nextBrowserBuildChannel=dev -c.directories.output=release-dev",
     "pack:prod": "npm run build && electron-builder --dir -c.mac.identity=-",
     "dist": "npm run build && electron-builder --publish never",
     "dist:publish": "npm run build && electron-builder --publish always",
@@ -135,6 +135,7 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
+        "CFBundleName": "Nextbrowser",
         "CFBundleDisplayName": "Nextbrowser"
       }
     },
