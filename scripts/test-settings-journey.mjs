@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { textContrast } from "../e2e/lib/ui-settings.mjs";
 
 // Real renderer and real clicks, with an isolated IPC host. Never download or
 // install software, contact the backend, or read the person's app profile.
@@ -114,6 +115,27 @@ try {
   const modal = page.getByRole("dialog", { name: "Settings", exact: true });
   await modal.getByRole("tab", { name: "General", exact: true }).click();
   assert.equal(await modal.getByRole("group", { name: "Theme", exact: true }).count(), 0);
+  async function checkLanguageContrast() {
+    const language = modal.getByRole("combobox", { name: "Interface language", exact: true });
+    const selector = '.settings-modal .shared-select-trigger[aria-label="Interface language"]';
+    await page.mouse.move(0, 0);
+    for (const state of ["closed", "hover", "open"]) {
+      if (state === "hover") await language.hover();
+      if (state === "open") {
+        await language.click();
+        await modal.getByRole("listbox").waitFor();
+        await page.mouse.move(0, 0);
+      }
+      await page.evaluate(() => Promise.allSettled(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)));
+      const [label] = await textContrast(page, [selector + " > span"]);
+      assert.ok(label.ratio >= 4.5, `Interface language (${state}): ${JSON.stringify(label)}`);
+      assert.ok(await language.evaluate(el => getComputedStyle(el.querySelector("svg")).stroke === getComputedStyle(el).color));
+    }
+    await language.press("Escape");
+    assert.equal(await language.getAttribute("aria-expanded"), "false");
+  }
+  await checkLanguageContrast();
   const themes = modal.getByRole("tab", { name: "Themes", exact: true });
   await themes.click();
   const theme = modal.getByRole("group", { name: "Theme", exact: true });
@@ -197,6 +219,9 @@ try {
   await radio("Light").check();
   await waitForTheme("light");
   assert.equal(await modal.getByRole("button", { name: "Reset light appearance" }).isDisabled(), true);
+  await modal.getByRole("tab", { name: "General", exact: true }).click();
+  await checkLanguageContrast();
+  await themes.click();
   await themeColor("App accent").fill("#ce674a");
   assert.equal(await thumbColor(), "rgb(206, 103, 74)");
   assert.ok(await shell.evaluate(el => !getComputedStyle(el).backgroundImage.includes("data:image")));

@@ -3892,6 +3892,17 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   gap: 16px;
   min-height: 32px;
 }
+/* The field sits on the settings card, not on its dark dropdown. */
+.settings-row > .shared-select > .shared-select-trigger {
+  color: var(--text);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.settings-row > .shared-select > .shared-select-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.settings-row > .shared-select > .shared-select-trigger:focus-visible { outline-color: var(--accent); }
 .settings-update-row { align-items: center; }
 .settings-version-cell { display: inline-flex; align-items: center; gap: 5px; }
 .settings-update-cell {
