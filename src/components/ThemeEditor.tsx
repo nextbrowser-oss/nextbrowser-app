@@ -85,6 +85,6 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
       <output>{radius} {translate("px")}</output>
     </label>
     <Button className="theme-reset" disabled={!canReset || loading}
-      onClick={() => { setError(""); updateAppearance(null); }}>{translate("Reset")} {mode} {translate("appearance")}</Button>
+      onClick={() => { setError(""); updateAppearance(null); }}>{mode === "dark" ? translate("Reset dark theme appearance") : translate("Reset light theme appearance")}</Button>
   </>;
 }
