@@ -618,6 +618,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
     let pending = false;
     let dirty = false;
     let lastLayout = "";
+    let resized = false;
     // Without a placed browser the panel stays opaque and empty. After a
     // grace period offer to bring the window back. A browser hidden on
     // purpose (a modal, another tab, a covered app window) is not lost.
@@ -643,9 +644,12 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
         setLiveWindowHole(liveWindow.attached && visible ? layout : null, frame);
       }
       const serialized = JSON.stringify(layout);
-      const changed = liveWindow.attached && serialized !== lastLayout;
+      // After a window resize the layout is sent even when the panel kept its
+      // place: Nextbrowser waits for it before it moves the browser again.
+      const changed = liveWindow.attached && (serialized !== lastLayout || resized);
       if (!changed && !checkStatus) return;
       lastLayout = serialized;
+      resized = false;
       pending = true;
       try {
         const result = await invoke<LiveWindowSession | null>("live_window", {
@@ -691,7 +695,8 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
     if (nativeStage.current) resize.observe(nativeStage.current);
     const mutation = new MutationObserver(schedule);
     mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-modal"] });
-    window.addEventListener("resize", schedule);
+    const onResize = () => { resized = true; schedule(); };
+    window.addEventListener("resize", onResize);
     watchPlacement();
     void sync(true);
     const timer = window.setInterval(() => void sync(true), 1000);
@@ -706,7 +711,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
       clearInterval(timer);
       resize.disconnect();
       mutation.disconnect();
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
     };
     // Native bounds follow DOM layout and the window owned by this effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
