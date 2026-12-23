@@ -25,7 +25,7 @@ import { Button } from "../shared/ui";
 import { Icon, Spinner } from "./Icon";
 
 const MULTILOGIN_URL = "https://app.multilogin.com";
-const MULTILOGIN_TOKEN_GUIDE_URL = "https://multilogin.com/help/en_US/help/retrieving-the-token";
+const MULTILOGIN_TOKEN_GUIDE_URL = "https://multilogin.com/help/retrieving-the-token";
 
 export type { MultiloginConnectionStatus, MultiloginProfileSummary } from "../lib/multiloginProfiles";
 
