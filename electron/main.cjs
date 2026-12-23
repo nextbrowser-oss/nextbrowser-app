@@ -191,7 +191,7 @@ const isDevBuild = !app.isPackaged || isDevPackage;
 // Display branding must not move existing account/session storage.
 const existingUserDataPath = app.getPath("userData");
 const existingSessionDataPath = app.getPath("sessionData");
-app.setName(isDevBuild ? "Nextbrowser DEV" : "Nextbrowser");
+app.setName(isDevBuild ? "Nextbrowser Dev" : "Nextbrowser");
 if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'com.nextbrowser.desktop.dev' : 'com.nextbrowser.desktop');
 app.setPath("userData", existingUserDataPath);
 app.setPath("sessionData", existingSessionDataPath);
@@ -4060,7 +4060,7 @@ function createWindow() {
   const icon = loadAppIcon();
   const size = restoredWindowSize(appSettings(), screen.getPrimaryDisplay().workAreaSize);
   const window = new BrowserWindow({
-    title: isDevBuild ? "Nextbrowser DEV" : "Nextbrowser", width: size.width, height: size.height,
+    title: isDevBuild ? "Nextbrowser Dev" : "Nextbrowser", width: size.width, height: size.height,
     minWidth: MIN_WINDOW_SIZE.width, minHeight: MIN_WINDOW_SIZE.height,
     backgroundColor: "#0e0e0e", show: false,
     // macOS Live shows the local browser window through the Processes panel.
