@@ -3917,6 +3917,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   font-weight: 600;
   text-align: right;
 }
+.settings-row .shared-select-flyout strong { text-align: left; }
 .settings-runtime-section { padding: 12px 0; }
 .settings-runtime-heading {
   display: flex;

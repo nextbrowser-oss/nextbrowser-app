@@ -115,7 +115,7 @@ try {
   const modal = page.getByRole("dialog", { name: "Settings", exact: true });
   await modal.getByRole("tab", { name: "General", exact: true }).click();
   assert.equal(await modal.getByRole("group", { name: "Theme", exact: true }).count(), 0);
-  async function checkLanguageContrast() {
+  async function checkLanguagePicker() {
     const language = modal.getByRole("combobox", { name: "Interface language", exact: true });
     const selector = '.settings-modal .shared-select-trigger[aria-label="Interface language"]';
     await page.mouse.move(0, 0);
@@ -132,10 +132,17 @@ try {
       assert.ok(label.ratio >= 4.5, `Interface language (${state}): ${JSON.stringify(label)}`);
       assert.ok(await language.evaluate(el => getComputedStyle(el.querySelector("svg")).stroke === getComputedStyle(el).color));
     }
+    const offsets = await modal.getByRole("listbox").getByRole("option").evaluateAll(options => options.map(option => {
+      const text = document.createRange();
+      text.selectNodeContents(option.querySelector("strong"));
+      return text.getBoundingClientRect().left - option.getBoundingClientRect().left - parseFloat(getComputedStyle(option).paddingLeft);
+    }));
+    assert.ok(offsets.length > 1 && offsets.every(x => Math.abs(x) < 1), `Language label offsets from the left edge: ${offsets}`);
     await language.press("Escape");
     assert.equal(await language.getAttribute("aria-expanded"), "false");
   }
-  await checkLanguageContrast();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await checkLanguagePicker();
   const themes = modal.getByRole("tab", { name: "Themes", exact: true });
   await themes.click();
   const theme = modal.getByRole("group", { name: "Theme", exact: true });
@@ -220,7 +227,7 @@ try {
   await waitForTheme("light");
   assert.equal(await modal.getByRole("button", { name: "Reset light appearance" }).isDisabled(), true);
   await modal.getByRole("tab", { name: "General", exact: true }).click();
-  await checkLanguageContrast();
+  await checkLanguagePicker();
   await themes.click();
   await themeColor("App accent").fill("#ce674a");
   assert.equal(await thumbColor(), "rgb(206, 103, 74)");
