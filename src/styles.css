@@ -8115,6 +8115,16 @@ pre,
   backdrop-filter: blur(72px) saturate(120%);
 }
 
+/* Keep the foreground and theme preview intact. A solid backing under the
+   existing scrim prevents text from bleeding through during slow scrolls. */
+.modal-overlay.settings-overlay[data-scroll-lite] {
+  backdrop-filter: none;
+  background: linear-gradient(var(--overlay), var(--overlay)), var(--bg);
+}
+:root .settings-overlay[data-scroll-lite] > .modal-card.settings-modal {
+  backdrop-filter: none;
+}
+
 @keyframes material-arrive {
   from { opacity: 0; transform: translateY(-4px) scale(0.985); filter: blur(2px); }
   to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }

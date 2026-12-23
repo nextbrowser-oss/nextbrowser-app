@@ -71,7 +71,14 @@ app.whenReady().then(async () => {
     await pause(250);
     const before = await capture();
     await window.webContents.executeJavaScript(`document.querySelector('button[aria-label="Settings"]').click()`);
-    await pause(500);
+    // The first frame in a hidden GPU window can arrive after the full animation
+    // duration. Sample the stationary card, not its initial blurred frame.
+    window.webContents.invalidate();
+    await window.webContents.executeJavaScript(`(async () => {
+      const dialog = document.querySelector('.settings-modal');
+      await Promise.all(dialog.getAnimations().map(animation => animation.finished));
+      await new Promise(requestAnimationFrame);
+    })()`);
     const styles = await window.webContents.executeJavaScript(`(() => {
       const rect=document.querySelector('#settings-title').getBoundingClientRect();
       const modal=document.querySelector('.settings-modal').getBoundingClientRect();
