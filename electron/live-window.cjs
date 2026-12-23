@@ -146,10 +146,42 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
     id: session.id, attached: session.attached,
     ...(platform === "darwin" ? { visible: session.visible, frame: browserFrame(window, session.frame) } : {}),
   });
+  const contentSize = window => {
+    const { width, height } = window.getContentBounds();
+    return { width, height };
+  };
   const windows = new WeakMap();
   const queues = new WeakMap();
   const closing = new WeakSet();
   const boundsPending = new WeakSet();
+  // A move during a pending update is sent once that update settles, so the
+  // browser never stays at an older position.
+  const boundsDirty = new WeakSet();
+  const syncBounds = window => {
+    if (!windows.get(window)?.attached) return;
+    if (boundsPending.has(window)) {
+      boundsDirty.add(window);
+      return;
+    }
+    boundsPending.add(window);
+    void serialize(window, async () => {
+      const session = windows.get(window);
+      if (session?.attached && !closing.has(window)) {
+        // macOS: the panel bounds come from the renderer for one content size.
+        // After a resize they are stale until it lays out again and sends
+        // them; placing the browser with them now would resize it twice.
+        if (platform === "darwin" && session.rawSize && !window.isMinimized() && window.isVisible()) {
+          const { width, height } = window.getContentBounds();
+          if (width !== session.rawSize.width || height !== session.rawSize.height) return;
+        }
+        if (platform === "darwin") session.layout = layoutFor(window, session.raw);
+        await session.helper.send({ operation: "layout", layout: session.layout });
+      }
+    }).catch(error => console.warn("[live-window]", error.message)).finally(() => {
+      boundsPending.delete(window);
+      if (boundsDirty.delete(window) && !window.isDestroyed()) syncBounds(window);
+    });
+  };
   const serialize = (window, operation) => {
     const next = (queues.get(window) ?? Promise.resolve()).then(operation);
     const settled = next.catch(() => undefined);
@@ -225,7 +257,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
           });
           const host = platform === "darwin" ? macWindowID(window) : Number(window.getNativeWindowHandle().readBigUInt64LE());
           const session = {
-            helper, id: randomUUID(), attached: true, visible: false, frame: null, layout: getLayout(), raw: layout,
+            helper, id: randomUUID(), attached: true, visible: false, frame: null, layout: getLayout(), raw: layout, rawSize: contentSize(window),
             target: { pid, executable, runtime, host },
           };
           // The attach reply and the first focus event can share a stdout chunk.
@@ -260,6 +292,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
           // Return the existing HWND, even if the user moved or minimized it.
           const nextLayout = getLayout();
           session.raw = layout;
+          session.rawSize = contentSize(window);
           const result = await attach(session, nextLayout);
           if (result.attached) {
             session.attached = true;
@@ -278,6 +311,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
         } else if (operation === "layout" || operation === "recover") {
           session.layout = getLayout();
           session.raw = layout;
+          session.rawSize = contentSize(window);
           showHole(window, session.attached && !session.layout.hidden);
           const result = await session.helper.send({ operation: "layout", layout: session.layout, ...(operation === "recover" ? { recover: true } : {}) });
           if (!result.available) return null;
@@ -293,17 +327,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
       return serialize(window, () => release(window));
     },
     reset(window) { return serialize(window, () => release(window)); },
-    syncBounds(window) {
-      if (!windows.get(window)?.attached || boundsPending.has(window)) return;
-      boundsPending.add(window);
-      void serialize(window, async () => {
-        const session = windows.get(window);
-        if (session?.attached && !closing.has(window)) {
-          if (platform === "darwin") session.layout = layoutFor(window, session.raw);
-          await session.helper.send({ operation: "layout", layout: session.layout });
-        }
-      }).catch(error => console.warn("[live-window]", error.message)).finally(() => boundsPending.delete(window));
-    },
+    syncBounds,
     hasWork(window) { return windows.has(window) || queues.has(window); },
   };
 }
