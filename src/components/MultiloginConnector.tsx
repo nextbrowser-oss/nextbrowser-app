@@ -158,7 +158,7 @@ export function MultiloginConnectorView({
             </small>
             {status && !status.secureStorageAvailable && <small className="error">{translate("Unlock your system credential store, then reopen Nextbrowser.")}</small>}
           </span>
-          <Button className={connected ? undefined : "primary"} disabled={checking || (!status?.secureStorageAvailable && !visibleError)} onClick={onOpen}>
+          <Button className={connected ? undefined : "primary"} disabled={checking || busy || (!status?.secureStorageAvailable && !visibleError)} onClick={onOpen}>
             {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : multiloginConnectLabel(status)}
           </Button>
         </div>
@@ -180,7 +180,7 @@ export function MultiloginConnectorView({
         <button
           type="button"
           className={connected ? "secondary connector-action" : "primary connector-action"}
-          disabled={checking || (!status?.secureStorageAvailable && !visibleError)}
+          disabled={checking || busy || (!status?.secureStorageAvailable && !visibleError)}
           onClick={onOpen}
         >
           {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : translate("Connect")}
@@ -586,6 +586,26 @@ export function MultiloginConnector({
     }
   };
 
+  // The detected-account action connects in one click: the bearer comes out of the
+  // Desktop app's own session, so there is no form to fill. When nothing can be
+  // connected this way (no signed-in session in Multilogin), the manual dialog
+  // opens with the reason, which is also where a retry can pick another method.
+  const connectDetected = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_connect_detected");
+      await invoke("multilogin_login_cancel").catch(() => {});
+      acceptConnection(nextStatus);
+    } catch (detectedError) {
+      setError(userFacingMultiloginError(errorMessage(detectedError)));
+      setDialogOpen(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const disconnect = async () => {
     if (busy) return;
     setBusy(true);
@@ -653,7 +673,12 @@ export function MultiloginConnector({
       onOpenLogin={() => void openLogin()}
       selection={selection}
       workspaceName={selectionWorkspace?.name}
-      onOpen={() => { setDialogOpen(true); setError(undefined); }}
+      onOpen={() => {
+        // The detected-account button connects directly; every other state opens the dialog.
+        if (status?.desktopInstalled && !status.connected) { void connectDetected(); return; }
+        setDialogOpen(true);
+        setError(undefined);
+      }}
       onClose={closeDialog}
       onBearerTokenChange={setBearerToken}
       onConnect={(event) => void connect(event)}

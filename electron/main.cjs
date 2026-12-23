@@ -290,6 +290,7 @@ const { openLinuxTerminal } = require("./terminal-launch.cjs");
 const { multiloginProfileCreateArgs, parseMultiloginProfiles, parseMultiloginCreatedMobileProfile, parseMultiloginCreatedProfile, parseMultiloginFolders } = require("./multilogin-profiles.cjs");
 const { multiloginAccountFromTokens } = require("./multilogin-account.cjs");
 const { MULTILOGIN_DOWNLOAD_URL, resolveMultiloginApp } = require("./multilogin-app.cjs");
+const { getMultiloginSessionToken } = require("./multilogin-session.cjs");
 const { runAgentProcess } = require("./agent-process.cjs");
 const { createClaudeStreamDecoder, createCodexStepDecoder } = require("./agent-steps.cjs");
 const { assertManualProxyRuntimeSupport } = require("./manual-proxy-runtime.cjs");
@@ -2782,6 +2783,16 @@ async function invokeCommand(command, args = {}, sender) {
       return { ...status, valid: status.connected && !status.error };
     }
     case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
+    // One click from the detected-account action: the bearer comes out of the Desktop app's own
+    // signed-in session, so no form is involved. A missing session is a dead end for this flow,
+    // and the message points the person back to the app instead of a form they cannot use yet.
+    case "multilogin_connect_detected": {
+      const bearerToken = await getMultiloginSessionToken({ fetchImpl: (...request) => systemProxy.fetch(...request) });
+      if (!bearerToken) {
+        throw userError("Multilogin Desktop has no signed-in account. Open the app, sign in, then try again.");
+      }
+      return connectMultilogin({ bearerToken, method: "session" });
+    }
     case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
     case "multilogin_login_open": return await multiloginLogin.open(sender, bearerToken => connectMultilogin({ bearerToken, method: "browser" }));
     case "multilogin_login_cancel": return multiloginLogin.cancel(sender);
