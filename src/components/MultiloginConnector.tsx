@@ -18,7 +18,7 @@ import {
   type MultiloginFolder,
   type MultiloginProfileSummary,
 } from "../lib/multiloginProfiles";
-import { MULTILOGIN_DOWNLOAD_URL, openMultiloginApp } from "../lib/multiloginApp";
+import { MULTILOGIN_DOWNLOAD_URL, multiloginConnectLabel, openMultiloginApp } from "../lib/multiloginApp";
 import { MULTILOGIN_TOKEN_EXPIRED, userFacingMultiloginError } from "../lib/userFacingMultiloginError";
 import { getPreviewMode } from "../preview";
 import { Button } from "../shared/ui";
@@ -159,7 +159,7 @@ export function MultiloginConnectorView({
             {status && !status.secureStorageAvailable && <small className="error">{translate("Unlock your system credential store, then reopen Nextbrowser.")}</small>}
           </span>
           <Button className={connected ? undefined : "primary"} disabled={checking || (!status?.secureStorageAvailable && !visibleError)} onClick={onOpen}>
-            {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : translate("Connect Multilogin")}
+            {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : multiloginConnectLabel(status)}
           </Button>
         </div>
       )}

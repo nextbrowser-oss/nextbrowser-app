@@ -1,6 +1,13 @@
 import { invoke } from "../electronBridge";
+import { translate } from "../shared/lib/i18n";
+import type { MultiloginConnectionStatus } from "./multiloginProfiles";
 
 export const MULTILOGIN_DOWNLOAD_URL = "https://multilogin.com/download/";
+
+export function multiloginConnectLabel(status: MultiloginConnectionStatus | null): string {
+  return status?.desktopInstalled && !status.connected
+    ? translate("Connect detected account") : translate("Connect Multilogin");
+}
 
 /**
  * Launches the installed Multilogin desktop app. The main process falls back to the

@@ -138,7 +138,7 @@ const { createAppUpdateDownload } = require("./app-update-download.cjs");
 const { downloadUpdateFile } = require("./update-transfer.cjs");
 const { createRuntimeInstallCoordinator } = require("./runtime-install-coordinator.cjs");
 const { CAMOUFOX_FETCH_PROGRESS_SCRIPT, camoufoxProgressReader, stripCamoufoxProgress } = require("./camoufox-progress.cjs");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFile, execFileSync, spawn } = require("node:child_process");
 const { nextctlPlatformArchive: platformNextctlArchive, runningUnderRosetta } = require("./nextctl-archive.cjs");
 const { feedbackBuildContext } = require("./app-build-info.cjs");
 const fs = require("node:fs/promises");
@@ -1803,6 +1803,7 @@ async function loadMultiloginProfiles(token, folders) {
 async function multiloginLocalStatus() {
   return {
     connected: Boolean(multiloginAutomationToken),
+    desktopInstalled: !multiloginAutomationToken && Boolean(await findMultiloginDesktop().catch(() => null)),
     valid: false,
     secureStorageAvailable: Boolean(await multiloginCredentialStore?.available()),
     account: multiloginAccount,
@@ -1810,26 +1811,27 @@ async function multiloginLocalStatus() {
     error: multiloginCredentialLoadError || undefined,
   };
 }
-// Last resort behind the known install paths: ask Windows itself where Multilogin was installed.
-function queryMultiloginUninstallKeys() {
+function findMultiloginDesktop() {
+  return resolveMultiloginApp({
+    platform: process.platform,
+    homeDir: os.homedir(),
+    env: process.env,
+    queryRegistry: queryMultiloginUninstallKeys,
+  });
+}
+// Check custom install locations without blocking the window or starting Multilogin.
+async function queryMultiloginUninstallKeys() {
   const roots = [
     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
     "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
     "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
   ];
-  let output = "";
-  for (const root of roots) {
-    try {
-      output += execFileSync("reg.exe", ["query", root, "/s", "/f", "Multilogin"], {
-        encoding: "utf8",
-        timeout: 4000,
-        windowsHide: true,
-      });
-    } catch {
-      // A missing hive or no match just means this root has nothing to contribute.
-    }
-  }
-  return output;
+  const results = await Promise.all(roots.map(root => new Promise(resolve => {
+    execFile("reg.exe", ["query", root, "/s", "/f", "Multilogin"], {
+      encoding: "utf8", timeout: 4000, windowsHide: true,
+    }, (error, stdout) => resolve(error ? "" : stdout));
+  })));
+  return results.join("\n");
 }
 async function multiloginStatus() {
   await initializeMultiloginCredential();
@@ -2773,7 +2775,7 @@ async function invokeCommand(command, args = {}, sender) {
       }
     }
     case "multilogin_status": return await multiloginStatus();
-    // The saved connection only, with no Multilogin API or nbc call.
+    // Local connection and installation only, with no Multilogin API or nbc call.
     case "multilogin_local_status": {
       await initializeMultiloginCredential();
       const status = await multiloginLocalStatus();
@@ -2811,12 +2813,7 @@ async function invokeCommand(command, args = {}, sender) {
       return await multiloginStatus();
     }
     case "multilogin_open_app": {
-      const installed = resolveMultiloginApp({
-        platform: process.platform,
-        homeDir: os.homedir(),
-        env: process.env,
-        queryRegistry: queryMultiloginUninstallKeys,
-      });
+      const installed = await findMultiloginDesktop();
       if (installed) {
         const error = await shell.openPath(installed);
         if (!error) return { launched: true, path: installed };

@@ -71,6 +71,9 @@
 @container account (max-width: 720px) {
   .account-profile-columns { grid-template-columns: minmax(0, 1fr); }
 }
+@container network-data (max-width: 350px) {
+  .multilogin-account-row > .shared-button { grid-column: 2 / -1; justify-self: start; }
+}
 @container network-data (max-width: 520px) {
   .personal-source-layout { grid-template-columns: minmax(0, 1fr); }
 }

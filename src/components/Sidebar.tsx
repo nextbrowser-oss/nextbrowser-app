@@ -25,7 +25,7 @@ import { userFacingBrowserError } from "../lib/userFacingBrowserError";
 import { vpnSystemProxyHint } from "../lib/systemProxyHint";
 import { isProxyTrafficExhaustedError, proxyTrafficLaunchRefusedMessage } from "../lib/proxyTraffic";
 import { MULTILOGIN_APP_NOT_RUNNING, MULTILOGIN_TOKEN_EXPIRED, userFacingMultiloginError } from "../lib/userFacingMultiloginError";
-import { openMultiloginApp } from "../lib/multiloginApp";
+import { multiloginConnectLabel, openMultiloginApp } from "../lib/multiloginApp";
 import { entityNameLimits, validateEntityName } from "../lib/entityValidation";
 import { cancelNextctlRun } from "../nextctl";
 import { type AppTab, type BrowserWorkflowAction, type BrowserWorkflowSkill } from "../types";
@@ -1500,7 +1500,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
                       : (
                         <>
                           <span>{multiloginError ?? translate("Multilogin is not connected yet.")}</span>
-                          <button type="button" className="secondary" onClick={routeToMultiloginConnector}>{translate("Connect Multilogin")}</button>
+                          <button type="button" className="secondary" onClick={routeToMultiloginConnector}>{multiloginConnectLabel(multiloginStatus)}</button>
                         </>
                       )}
                   </div>

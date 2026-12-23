@@ -111,7 +111,7 @@ async function fillProfileDialog(page, dialog, { name, connection, country, tool
   await dialog.getByRole("textbox", { name: /Profile name/ }).fill(name);
   await dialog.getByRole("combobox", { name: "Browser toolset" }).click();
   await dialog.getByRole("option", { name: new RegExp(`^${toolset}\\b`) }).click();
-  if (toolset === "Multilogin" && await page.getByText("Connect Multilogin").first().isVisible().catch(() => false)) {
+  if (toolset === "Multilogin" && await page.getByText(/^(Connect Multilogin|Connect detected account)$/).first().isVisible().catch(() => false)) {
     blocked("The Multilogin connector is not connected: it needs an API token from the Multilogin desktop app");
   }
   const connectionName = { none: /^No proxy/, managed: /^Managed proxy/, personal: /^Personal proxy/ }[connection];

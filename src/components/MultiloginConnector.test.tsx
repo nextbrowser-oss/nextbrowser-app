@@ -113,6 +113,17 @@ describe("MultiloginConnectorView", () => {
     expect(expired).toContain("Reconnect");
   });
 
+  it("offers the detected account only on a disconnected row with a local Multilogin installation", () => {
+    const status = { connected: false, valid: false, secureStorageAvailable: true, desktopInstalled: true };
+    const row = (value: typeof status) => render(value, false, "browser", false, "row");
+    expect(row(status)).toContain("Connect detected account");
+    expect(row(status)).not.toContain("Connect Multilogin");
+    expect(row(status)).toContain("Not connected");
+    expect(row({ ...status, desktopInstalled: false })).toContain("Connect Multilogin");
+    expect(row({ ...status, connected: true, valid: true })).toContain("Manage");
+    expect(row({ ...status, connected: true })).toContain("Reconnect");
+  });
+
   it("offers the download on the card and one-step sign-in in the dialog", () => {
     const status = { connected: false, valid: false, secureStorageAvailable: true };
     expect(render(status)).toContain("Download Multilogin");
