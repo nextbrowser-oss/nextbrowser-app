@@ -102,6 +102,19 @@ try {
   const avatar = await page.getByRole("button", { name: "Open Profile", exact: true }).locator(".account-avatar").boundingBox();
   assert.ok(avatar && avatar.width === 28 && avatar.height === 28);
   for (const sizes of railIcons) assert.deepEqual(sizes, [18, 18, 40, 40]);
+  const bar = page.locator(".chat-composer-dock .composer");
+  const chat = await page.locator(".chat .overlay-scroll-area").boundingBox();
+  const empty = await bar.boundingBox();
+  assert.ok(Math.abs(empty.y + empty.height / 2 - chat.y - chat.height / 2) <= 1, "the empty chat starts centered");
+  // Mount saved history without contacting an agent. Opening a thread is not a first send.
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/store.ts");
+    const current = useStore.getState().activeConversation();
+    const saved = { id: "saved", role: "user", text: "Earlier message", status: "done", createdAt: 1 };
+    useStore.setState(state => ({ conversations: state.conversations.map(c => c.id === current.id ? { ...c, messages: [saved] } : c) }));
+  });
+  await page.getByText("Earlier message", { exact: true }).waitFor();
+  assert.equal(await bar.evaluate(el => el.closest(".chat-composer-dock").getAnimations().length), 0);
   for (const [width, height] of [[1280, 900], [600, 760], [900, 480], [600, 480]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));

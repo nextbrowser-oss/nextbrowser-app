@@ -76,7 +76,6 @@ export function appearanceTokens(style: Appearance): Record<string, string> {
   }
   if (style.background || style.wallpaper === "gradient" || style.wallpaper === "photo") {
     tokens["--chat-caption-bg"] = "var(--panel)";
-    tokens["--chat-empty-surface"] = "var(--panel)";
   }
   if (style.incoming) {
     tokens["--chat-incoming"] = style.incoming;

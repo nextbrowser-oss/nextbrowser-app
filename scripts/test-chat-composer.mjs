@@ -30,7 +30,12 @@ useStore.setState({agentId:'codex',terminalChat:false,checking:false,authed:true
  enqueue:(...args)=>window.sent.push(args),selectedProfile:undefined,defaultSession:undefined,customScripts:[],appliedScripts:[]});
 window.fixtureStore=useStore;
 window.applyLanguage=applyLanguage;
-createRoot(document.getElementById('root')).render(React.createElement(TooltipProvider,null,React.createElement(ChatView)));
+const bySession = new URL(location.href).searchParams.has('new');
+function FixtureChat() {
+  const id = useStore(state => state.activeConversation()?.id);
+  return React.createElement(ChatView, { key: id ?? 'new' });
+}
+createRoot(document.getElementById('root')).render(React.createElement(TooltipProvider,null,React.createElement(bySession ? FixtureChat : ChatView)));
 `;
 const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", chromium.executablePath()].find(path => path && existsSync(path));
@@ -558,51 +563,64 @@ try {
     assert.equal(await page.evaluate(() => window.stopClicks), 1);
     await page.setViewportSize({ width: 1100, height: 800 });
   }
-  for (const theme of ["dark", "light"]) {
-    await page.goto(`${url}?theme=${theme}`);
+  for (const [theme, fresh, reduce] of [["dark", false, false], ["light", true, false], ["light", false, true]]) {
+    await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
+    await page.goto(`${url}?theme=${theme}${fresh ? "&new" : ""}`);
     await textarea.waitFor();
-    await page.evaluate(async () => {
+    await page.evaluate(async fresh => {
       await window.applyLanguage("ru");
       const store = window.fixtureStore;
-      const empty = { ...store.getState().activeConversation(), title: "Исследование", sessionTitle: "Новый чат", messages: [] };
-      const previous = { ...empty, id: "recent", sessionTitle: "Сравнение цен", profileNames: ["work"],
-        messages: [{ id: "m1", role: "user", text: "Сравни цены в трёх магазинах" }] };
-      store.setState({
-        conversations: [empty, previous, { ...previous, id: "other", title: "Private", workspaceId: "other" }],
-        workspaces: [{ id: "fixture", name: "Маркетинг", profileNames: ["work"], profileToolsets: {} }],
-        selectedProfile: "work", profiles: [{ name: "work", display_name: "Рабочий", country: "DE" }],
-        statuses: { work: "running" }, proxy: {}, refreshProfileStatuses: async () => { window.refreshed = true; },
-        selectConversation: id => { window.resumed = id; }, selectProfile: () => {}, setTab: () => {}, setTerminalChat: () => {},
-      });
+      const current = store.getState().activeConversation();
+      // Queue through the real store, but never launch an agent.
+      store.setState({ conversations: fresh ? [] : [{ ...current, messages: [] }],
+        runtime: { codex: { ready: true, loggedIn: true, queue: [] } },
+        enqueue: store.getInitialState().enqueue, startConsumer: () => {} });
+      await document.fonts.ready;
+    }, fresh);
+    const dock = page.locator(".chat-composer-dock");
+    const measure = () => composer.evaluate(el => {
+      const area = el.closest(".overlay-scroll-area").getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return { center: rect.y + rect.height / 2 - area.y - area.height / 2, bottom: area.bottom - rect.bottom,
+        inset: parseFloat(getComputedStyle(el).getPropertyValue("--chat-bottom-inset")) };
     });
-    const start = page.locator(".chat-empty-state");
-    await start.getByRole("heading", { name: "Куда дальше?" }).waitFor();
-    assert.equal(await start.getByText("Запустить сеанс").count(), 0);
-    assert.equal(await start.locator(".start-session").count(), 1);
-    assert.equal(await start.locator(".start-suggestions button").count(), 3);
-    await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: resolve(output, `${theme}-chat-start.png`) });
-    await start.getByRole("button", { name: "Рабочий" }).click();
-    const connection = page.getByRole("dialog", { name: "Подключение профиля" });
-    await connection.getByText("DE", { exact: true }).waitFor();
-    await connection.getByRole("button", { name: "Обновить статус браузера" }).click();
-    await page.waitForFunction(() => window.refreshed);
-    await page.keyboard.press("Escape");
-    await textarea.fill("Черновик");
-    await start.getByRole("button", { name: "Сравни товары и цены" }).click();
-    assert.equal(await textarea.inputValue(), "Черновик\n\nСравни товары и цены");
-    assert.equal(await page.evaluate(() => window.sent.length), 0);
-    await textarea.fill("");
-    await start.getByText("Сравнение цен").click();
-    assert.equal(await page.evaluate(() => window.resumed), "recent");
-    await page.setViewportSize({ width: 360, height: 620 });
-    await page.waitForFunction(() => document.querySelector(".chat-start-heading").getBoundingClientRect().top >= 50);
-    assert.ok(await start.evaluate(node => node.scrollWidth <= node.clientWidth));
-    await page.screenshot({ path: resolve(output, `${theme}-chat-start-compact.png`) });
-    await page.evaluate(() => window.fixtureStore.setState({ proxy: undefined, selectedProfile: undefined, agentReady: () => false }));
-    await start.getByText("Создать первый профиль").waitFor();
-    assert.equal(await start.locator(".start-session, .start-profile, .start-suggestions").count(), 0);
-    await page.setViewportSize({ width: 1100, height: 800 });
+    assert.equal(await page.locator(".chat-empty-state, .chat-start-heading, .chat-start-tools").count(), 0);
+    assert.equal(await textarea.count(), 1);
+    for (const width of [360, 1100]) {
+      await page.setViewportSize({ width, height: width === 360 ? 620 : 800 });
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      assert.ok(Math.abs((await measure()).center) <= 1, `centered empty composer at ${width}`);
+      await page.screenshot({ path: resolve(output, `${theme}-empty-chat-${width}.png`) });
+    }
+    await textarea.fill("Первое сообщение");
+    assert.ok(Math.abs((await measure()).center) <= 1, "typing keeps the composer centered");
+    const start = await composer.boundingBox();
+    if (fresh) await composer.getByRole("button", { name: "Отправить сообщение выбранному агенту" }).click();
+    else await textarea.press("Enter");
+    const motion = await dock.evaluate(el => {
+      const animation = el.getAnimations()[0];
+      if (!animation) return null;
+      animation.pause();
+      const sample = progress => {
+        animation.currentTime = progress * animation.effect.getTiming().duration;
+        return el.querySelector(".composer").getBoundingClientRect().y;
+      };
+      const positions = [0, 0.4, 1].map(sample);
+      animation.finish();
+      return positions;
+    });
+    if (reduce) assert.equal(motion, null, "reduced motion docks instantly");
+    else {
+      assert.ok(motion, "the first send animates the composer");
+      assert.ok(Math.abs(motion[0] - start.y) <= 1 && motion[0] < motion[1] && motion[1] < motion[2], JSON.stringify(motion));
+    }
+    await page.getByText("Первое сообщение", { exact: true }).waitFor();
+    const end = await measure();
+    assert.ok(Math.abs(end.bottom - end.inset) <= 1, "the final position uses the rail inset");
+    await textarea.fill("Второе сообщение");
+    await textarea.press("Enter");
+    await page.getByText("Второе сообщение", { exact: true }).waitFor();
+    assert.equal(await dock.evaluate(el => el.getAnimations().length), 0, "later sends stay docked");
   }
   assert.deepEqual(errors, []);
   console.log(`Screenshots: ${output}`);

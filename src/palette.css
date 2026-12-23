@@ -69,7 +69,6 @@
   --primary-action: #7156cf;
   --chat-bg: var(--bg);
   --chat-caption-bg: transparent;
-  --chat-empty-surface: var(--surface-1);
   --chat-toolbar-text: var(--text);
   --chat-toolbar-muted: var(--muted);
   --chat-wallpaper: radial-gradient(circle at 72% 8%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 35%);

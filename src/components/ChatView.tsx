@@ -1,6 +1,5 @@
 import { formattingLocale, translate } from "../shared/lib/i18n";
 import { glassSurfaceClassName, CommandList, FileDropArea, IconButton, OverlayScrollArea, Tooltip } from "../shared/ui";
-import { ChatStart } from "./ChatStart";
 import "./chat.css";
 import { type ClipboardEvent, Fragment, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -112,6 +111,10 @@ function errorSummary(text: string): string {
 
 export type ChatDrafts = Map<string, { text: string; attachments: ChatAttachment[] }>;
 
+// The very first send can create a session and remount ChatView. Hand off only
+// the outgoing bar position, keyed by the queued reply, until the next paint.
+const firstSendOrigins = new Map<string, number>();
+
 export function ChatView({ headerAccessory, permission, conversationId, drafts }: {
   headerAccessory?: ReactNode; permission?: AgentPermissionRequest | null;
   conversationId?: string; drafts?: ChatDrafts;
@@ -203,6 +206,23 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
   const scriptWrapRef = useRef<HTMLDivElement>(null);
   const scriptMenuRef = useRef<HTMLDivElement>(null);
   const faqThread = useFaqThread(conversationKey, messages.at(-1)?.id);
+  const initialFaq = faqThread.answersAfter();
+  const followMessages = !!(messages.length || initialFaq.length);
+  const emptyChat = !followMessages && !conv?.terminalPreview;
+  const firstReplyId = messages[1]?.id;
+  useLayoutEffect(() => {
+    if (!firstReplyId) return;
+    const from = firstSendOrigins.get(firstReplyId);
+    if (from === undefined) return;
+    const dock = composerRef.current?.closest(".chat-composer-dock");
+    if (!dock) return;
+    // Widget rows can reflow before the first paint. The bottom edge stays fixed.
+    const shift = from - dock.getBoundingClientRect().bottom;
+    if (shift >= -1) return;
+    const move = dock.animate([{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }],
+      { duration: 340, easing: "cubic-bezier(.22, .75, .25, 1)" });
+    return () => move.cancel();
+  }, [firstReplyId]);
   const providerDraft = useRef<{ key: string; text: string; attachments: ChatAttachment[] }>();
 
   // Drafts only live in this workspace's in-memory map.
@@ -334,7 +354,13 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
   const enqueueInChat = (text: string, files: ChatAttachment[] = []) => {
     const previous = !legacyContextSent.current.has(conversationKey) && conv?.terminalPreview
       ? terminalToChatHandoff(conv.terminalPreview, s.selectedProfile) : undefined;
-    s.enqueue(text, undefined, conversationId, files, chatPromptWithDeferredContext(previous, text));
+    const from = emptyChat && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ? composerRef.current?.closest(".chat-composer-dock")?.getBoundingClientRect().bottom : undefined;
+    const replyId = s.enqueue(text, undefined, conversationId, files, chatPromptWithDeferredContext(previous, text));
+    if (replyId && from !== undefined) {
+      firstSendOrigins.set(replyId, from);
+      window.requestAnimationFrame(() => firstSendOrigins.delete(replyId));
+    }
     if (previous) legacyContextSent.current.add(conversationKey);
   };
   const acceptCommand = (name: string) => {
@@ -521,8 +547,6 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
     else setWorkflowDraft({ task, answer: capturedAnswer, prepared });
     setPreparingWorkflowId(null);
   };
-  const initialFaq = faqThread.answersAfter();
-  const followMessages = !!(messages.length || initialFaq.length);
   const showDefaultSession =
     !s.selectedProfile && !multiloginSelection && s.defaultSession?.status === "running";
 
@@ -564,7 +588,8 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
           )}
           {headerAccessory && <div className="chat-header-accessories">{headerAccessory}</div>}
         </div>
-          <OverlayScrollArea contentClassName="messages" overlayClassName="chat-composer-dock"
+          <OverlayScrollArea contentClassName="messages"
+            overlayClassName={emptyChat ? "chat-composer-dock is-centered" : "chat-composer-dock"}
             endButtonLabel={followMessages ? "Scroll to latest message" : undefined}
             autoFollow={followMessages} resetKey={conversationKey} overlay={
             <>
@@ -785,15 +810,6 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
           {conv?.terminalPreview && <details className="chat-legacy-activity">
             <summary>{translate("Previous terminal activity")}</summary><pre>{conv.terminalPreview}</pre>
           </details>}
-          {messages.length === 0 && (
-            <ChatStart key={conversationKey} ready={ready} local={!remoteOnly && !multiloginSelection} onChoose={appendStartDraft}>
-              {!s.proxy && <Tooltip content={translate("Sign in to create managed profiles")}>
-                <button className="btn-bordered chat-first-profile" onClick={() => s.setDashboardKeyPromptOpen(true)}>
-                  <Icon name="lock" size={14} />{translate("Create first profile")}
-                </button>
-              </Tooltip>}
-            </ChatStart>
-          )}
           <FaqChatAnswers items={initialFaq} />
           {messages.map((m) => (
             <Fragment key={m.id}>

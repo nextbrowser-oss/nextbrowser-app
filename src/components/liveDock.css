@@ -6,15 +6,6 @@
 }
 .chat-live-workspace[data-live] .live-side-chat { container: live-thread / size; }
 @container live-thread (max-height: 600px) {
-  .live-side-chat .overlay-scroll-area > .messages:has(.chat-empty-state) {
-    flex: none;
-    height: max(56px, calc(100% - var(--overlay-height) - 10px));
-    padding: 8px 14px;
-    scroll-padding: 8px;
-  }
-  .live-side-chat .chat .chat-empty-state { margin: 0; padding: 14px; gap: 10px; border-radius: 16px; }
-  .live-side-chat .chat-start-heading h1 { font-size: 21px; }
-  .live-side-chat .chat-start-heading .start-eyebrow { display: none; }
   .live-side-chat .chat-composer-dock .composer textarea { max-height: 64px; }
 }
 .chat-live-workspace[data-live] .live-side-toolbar { z-index: 3; container: live-thread / inline-size; }

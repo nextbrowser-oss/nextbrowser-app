@@ -68,11 +68,12 @@ it("does not restore a sent first message when enqueue mounts a new tab", async 
 const openPicker = () => fireEvent.click(screen.getByRole("button", { name: "Choose agent provider and model" }));
 const providerList = () => screen.getByRole("combobox", { name: "Agent provider" });
 
-it("offers the full agent list and API providers in the composer, not in the welcome card", async () => {
+it("offers the full agent and provider list in the composer without a welcome card", async () => {
   useStore.getState().newChat();
   const { container } = render(chat(new Map()));
-  expect(container.querySelector(".chat-empty-state")).toBeTruthy();
-  expect(container.querySelector(".chat-start-agent, .chat-start-connected, .chat-empty-state select")).toBeNull();
+  expect(container.querySelector(".chat-empty-state, .chat-start-heading")).toBeNull();
+  expect(screen.queryByText("Where do we go next?")).toBeNull();
+  expect(screen.getAllByRole("textbox", { name: /Message / })).toHaveLength(1);
   openPicker();
   expect(await screen.findByText("Agent connected")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Choose agent provider and model" }).hasAttribute("data-tooltip-id")).toBe(false);
