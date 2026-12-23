@@ -1,0 +1,260 @@
+// Multilogin Desktop keeps the signed-in account's Cognito session inside the WebView2 profile it
+// creates for itself: %APPDATA%\Multilogin.exe\EBWebView\Default\Local Storage\leveldb, origin
+// http://wails.localhost. Amplify stores one key per field of the session:
+//   CognitoIdentityServiceProvider.<clientId>.<username>.idToken / .accessToken / .refreshToken
+//   plus .LastAuthUser naming the active identity.
+//
+// Nothing here is a documented Multilogin API - the app has no HTTP endpoint that hands the token
+// out (the Go backend only serves the in-page desktop:// scheme). The storage is the only place a
+// third-party process can read it from, so this module reads it directly and refreshes the bearer
+// through Cognito when the stored idToken has expired.
+//
+// The leveldb is read without a database library: entries are scanned positionally by their key
+// tails, which survives block boundaries, compaction and in-flight writes, and every candidate is
+// re-validated by its own contents (JWT claims for tokens, strict shapes for the plain fields).
+// Values that fail validation are skipped, so a torn copy can never produce a wrong token.
+//
+// The token is never logged and never sent to React - callers get the string back in the main
+// process and use it like the bearer from signInMultilogin().
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+
+// The public web client Multilogin's own frontend signs in through. Keep in sync with
+// multilogin-credential.cjs; the aud claim of every session token carries this value.
+const MULTILOGIN_COGNITO_CLIENT_ID = "11bidrrscoabcd565g7a7m163p";
+const MULTILOGIN_COGNITO_ENDPOINT = "https://cognito-idp.eu-central-1.amazonaws.com/";
+const MULTILOGIN_COGNITO_TARGET = "AWSCognitoIdentityProviderService.InitiateAuth";
+const MULTILOGIN_SESSION_TIMEOUT_MS = 20_000;
+
+// Refresh the bearer a little before it expires so a freshly connected workspace never starts with
+// a token that is seconds from expiring.
+const SESSION_EXPIRY_MARGIN_MS = 60_000;
+
+// leveldb internal keys end with an 8-byte trailer ([value-type byte][7-byte sequence]) that the
+// user key does not contain; the value follows it directly.
+const INTERNAL_KEY_TRAILER_BYTES = 8;
+// Chromium's Local Storage prefixes every string value with this marker byte.
+const STRING_VALUE_MARKER = 0x01;
+
+const FIELDS = ["idToken", "accessToken", "refreshToken", "LastAuthUser"];
+// base64url plus the JWT separator; every stored token value consists only of these characters,
+// so the value ends at the first byte outside this set (the next entry's length varints).
+const VALUE_CHARACTERS = new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.");
+
+function isDirectory(dir) {
+  return fs.stat(dir).then((stats) => stats.isDirectory(), () => false);
+}
+
+// The WebView2 profile directory is named after the app executable, so match the app name rather
+// than one fixed spelling, and accept either AppData root. Only Windows ships the leveldb here:
+// macOS and Linux run WKWebView/WebKitGTK, whose localStorage is not a leveldb.
+async function findMultiloginSessionDir({ platform, homeDir, env = {} }) {
+  if (platform !== "win32") return null;
+  const roots = [
+    env.APPDATA || path.join(homeDir, "AppData", "Roaming"),
+    env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local"),
+  ];
+  for (const root of roots) {
+    let entries;
+    try {
+      entries = await fs.readdir(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/multilogin|mlx/i.test(entry.name)) continue;
+      const appDir = path.join(root, entry.name);
+      const found = await findLeveldbUnder(appDir);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+// Prefer the documented WebView2 layout; fall back to any subdirectory holding the profile.
+async function findLeveldbUnder(appDir) {
+  const direct = path.join(appDir, "EBWebView", "Default", "Local Storage", "leveldb");
+  if (await isDirectory(direct)) return direct;
+  let entries;
+  try {
+    entries = await fs.readdir(appDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const candidate = path.join(appDir, entry.name, "Default", "Local Storage", "leveldb");
+    if (await isDirectory(candidate)) return candidate;
+  }
+  return null;
+}
+
+// leveldb file numbers share one counter across tables (.ldb) and write-ahead logs (.log), so
+// sorting by the numeric prefix orders every source of data by recency.
+function sessionFileOrder(name) {
+  const match = name.match(/^(\d+)\.(ldb|log)$/i);
+  return match ? { file: name, number: Number(match[1]), log: match[2].toLowerCase() === "log" } : null;
+}
+
+function readStoredValue(buffer, pattern) {
+  // The pattern is the tail of the stored key, so the value always starts len(pattern) bytes after
+  // the match plus the trailer. A match inside a token value or another key fails the marker check.
+  const found = [];
+  let from = 0;
+  while (true) {
+    const at = buffer.indexOf(pattern, from);
+    if (at === -1) break;
+    from = at + 1;
+    const valueStart = at + pattern.length + INTERNAL_KEY_TRAILER_BYTES;
+    if (valueStart >= buffer.length || buffer[valueStart] !== STRING_VALUE_MARKER) continue;
+    let end = valueStart + 1;
+    while (end < buffer.length && VALUE_CHARACTERS.has(String.fromCharCode(buffer[end]))) end += 1;
+    if (end === valueStart + 1) continue;
+    found.push(buffer.subarray(valueStart + 1, end).toString("utf8"));
+  }
+  return found;
+}
+
+// A file is read whole; a parse that walks off the end (torn write, compaction mid-read) only
+// drops candidates, and the caller re-checks every token's contents anyway.
+async function scanSessionFile(filePath) {
+  let buffer;
+  try {
+    buffer = await fs.readFile(filePath);
+  } catch {
+    return null;
+  }
+  const scanned = {};
+  for (const field of FIELDS) {
+    const values = readStoredValue(buffer, field);
+    if (values.length) scanned[field] = values;
+  }
+  return Object.keys(scanned).length ? scanned : null;
+}
+
+function decodeClaims(token) {
+  const segments = String(token).split(".");
+  if (segments.length < 2) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(segments[1], "base64url").toString("utf8"));
+    return claims && typeof claims === "object" && !Array.isArray(claims) ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+function usernameOf(claims) {
+  return String(claims["cognito:username"] ?? claims.username ?? "");
+}
+
+// Refresh tokens for this pool are not simple three-segment JWTs, so they are only validated by
+// shape; the id/access tokens carry the claims that identify the session.
+function tokenSession(token, expectedUse) {
+  const claims = decodeClaims(token);
+  if (!claims) return null;
+  const audience = claims.aud ?? claims.client_id;
+  if (audience !== MULTILOGIN_COGNITO_CLIENT_ID) return null;
+  if (claims.token_use !== expectedUse) return null;
+  if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp)) return null;
+  return { token, claims, username: usernameOf(claims), exp: claims.exp };
+}
+
+// Picks the active identity: LastAuthUser names it, and among the matching tokens the newest
+// expiry wins. Older leveldb states can still hold superseded tokens, and the highest expiry is
+// the only ordering that survives any file layout. Expiry is not filtered here: an expired newest
+// token is exactly what the caller refreshes, and dropping it would hide the refresh path.
+function selectBestSession(scanned, lastAuthUser, now) {
+  const identities = (scanned.idToken || []).map((token) => tokenSession(token, "id")).filter(Boolean);
+  if (!identities.length) return null;
+  const matching = lastAuthUser ? identities.filter((session) => session.username === lastAuthUser) : [];
+  const pool = matching.length ? matching : identities;
+  return pool.reduce((a, b) => (b.exp > a.exp ? b : a));
+}
+
+async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
+  let response;
+  try {
+    response = await fetchImpl(MULTILOGIN_COGNITO_ENDPOINT, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": MULTILOGIN_COGNITO_TARGET },
+      body: JSON.stringify({
+        AuthFlow: "REFRESH_TOKEN_AUTH",
+        ClientId: MULTILOGIN_COGNITO_CLIENT_ID,
+        AuthParameters: { REFRESH_TOKEN: refreshToken },
+      }),
+    });
+  } catch (error) {
+    if (error?.name === "AbortError" || error?.name === "TimeoutError") {
+      throw new Error("Multilogin took too long to refresh the session. Check your connection, then try again.");
+    }
+    throw error;
+  }
+  // A dead refresh token is not an error to surface: it means the Multilogin app itself has to be
+  // signed in again, which is exactly the "no authorization available" outcome.
+  if (response.status === 400 || response.status === 401) return null;
+  if (!response.ok) throw new Error("Multilogin is unavailable. Try again later.");
+  const body = await response.json().catch(() => null);
+  const idToken = body?.AuthenticationResult?.IdToken;
+  return typeof idToken === "string" && idToken.trim() ? idToken.trim() : null;
+}
+
+/**
+ * Returns the bearer token for the account signed in to Multilogin Desktop, or null when no
+ * usable authorization exists (app missing, never signed in, session beyond refresh). Throws only
+ * for transient failures (network, Cognito 5xx) so callers can offer a retry.
+ *
+ * The stored idToken is returned as-is while it is valid; an expired one is refreshed through
+ * Cognito with the stored refresh token, which Multilogin's pool does not rotate, so this is safe
+ * to run while the Multilogin app is open.
+ */
+async function getMultiloginSessionToken(options = {}) {
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const now = options.now ? options.now() : Date.now();
+  const leveldbDir = options.leveldbDir || (await findMultiloginSessionDir({ platform, homeDir, env: options.env }));
+  if (!leveldbDir) return null;
+
+  let files;
+  try {
+    files = (await fs.readdir(leveldbDir))
+      .map(sessionFileOrder)
+      .filter(Boolean)
+      .sort((a, b) => a.number - b.number);
+  } catch {
+    return null;
+  }
+
+  // Later sources overwrite earlier per field, so the newest write of every field wins; token
+  // selection then re-checks expiries across whatever survives.
+  let scanned = {};
+  for (const { file } of files) {
+    const part = await scanSessionFile(path.join(leveldbDir, file));
+    if (part) scanned = { ...scanned, ...part };
+  }
+
+  const lastAuthUser = scanned.LastAuthUser?.[scanned.LastAuthUser.length - 1] || "";
+  const best = selectBestSession(scanned, lastAuthUser, now);
+  if (!best) return null;
+  if (best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) return best.token;
+
+  const refreshToken = scanned.refreshToken?.[scanned.refreshToken.length - 1] || "";
+  if (!refreshToken) return null;
+  return refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs: MULTILOGIN_SESSION_TIMEOUT_MS });
+}
+
+module.exports = {
+  MULTILOGIN_COGNITO_CLIENT_ID,
+  findMultiloginSessionDir,
+  findLeveldbUnder,
+  readStoredValue,
+  scanSessionFile,
+  decodeClaims,
+  tokenSession,
+  selectBestSession,
+  refreshMultiloginBearer,
+  getMultiloginSessionToken,
+};
