@@ -127,8 +127,8 @@
   .account-metric-groups .account-time-legend .proxy-usage-kpi:last-child { grid-column: 1 / -1; }
 }
 .account-day-guide { stroke: var(--muted); stroke-opacity: .65; stroke-dasharray: 2 3; }
-.account-trend { position: relative; min-width: 0; height: clamp(196px, 26cqw, 280px); }
-.account-trend[data-panels="2"] { height: clamp(330px, 36cqw, 418px); }
+.account-trend { position: relative; min-width: 0; height: clamp(252px, 29cqw, 324px); }
+.account-chart-hint { display: flex; align-items: center; gap: 6px; }
 .account-trend svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .account-trend g[tabindex]:focus-visible { outline: none; }
 .account-trend g[tabindex]:focus-visible circle { stroke: var(--text); stroke-width: 2px; }

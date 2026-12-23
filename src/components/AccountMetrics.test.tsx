@@ -21,6 +21,30 @@ function windowData(args: string[]) {
 }
 afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); });
 
+it("plots all five metrics against the same baseline, even when the units differ", async () => {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const first = localDay(yesterday.getTime());
+  localStorage.setItem(key, JSON.stringify({ first, lastVisit: 1, days: {
+    [first]: {ms: 0, onlineMs: 0, sessions: 0}, [today]: {ms: 60000, onlineMs: 120000, sessions: 2},
+  }}));
+  vi.mocked(nextctlJson).mockImplementation(async args => windowData(args));
+  const { container } = render(<UsageView inAccount />);
+  await screen.findByText("NodeMaven data");
+  const days = container.querySelectorAll(".account-trend g[tabindex]");
+  const zeroDay = days[days.length - 2];
+  const markers = [...zeroDay.querySelectorAll("circle")];
+  expect(markers).toHaveLength(5);
+  const baseline = Number(markers[0].getAttribute("cy"));
+  for (const marker of markers) expect(Number(marker.getAttribute("cy"))).toBeCloseTo(baseline);
+  const dateTicks = container.querySelectorAll(".account-trend line.account-chart-axis");
+  expect(Number(dateTicks[0].getAttribute("y1"))).toBeCloseTo(baseline);
+  const values = [...days[days.length - 1].querySelectorAll("circle")].map(node => Number(node.getAttribute("cy")));
+  expect(values).toHaveLength(5);
+  expect(values.every(y => y >= 0 && y < baseline)).toBe(true);
+  expect(baseline - values[0]).toBeCloseTo(2 * (baseline - values[1]));
+});
+
 it("joins both NodeMaven series to local days and shares one range, summary and tooltip", async () => {
   const log = JSON.stringify({first: today, lastVisit: 1, days: {[today]: { ms: 60000, onlineMs: 120000, sessions: 2 }}});
   localStorage.setItem(key, log);

@@ -21,11 +21,12 @@ function duration(ms: number) {
   return parts.join(" ");
 }
 
+// Every unit uses the same grid rows, but only the two duration lines share a numeric scale.
+const divisions = 4;
 function activityAxis(metric: Series, peak: number) {
   if (metric === "used_bytes") {
-    const max = trafficChartMaximumBytes(peak);
-    const steps = max >= 4 ? 4 : max;
-    return { label: "Traffic", max, ticks: Array.from({ length: steps + 1 }, (_, i) => humanBytes(max * i / steps)) };
+    const max = Math.ceil(trafficChartMaximumBytes(peak) / divisions) * divisions;
+    return { label: "Traffic", max, ticks: Array.from({ length: divisions + 1 }, (_, i) => humanBytes(max * i / divisions)) };
   }
   let unit = 1, label = metric === "requests" ? "Requests" : "Number of visits";
   if (metric === "ms") {
@@ -33,12 +34,11 @@ function activityAxis(metric: Series, peak: number) {
     else if (peak > 0 && peak < 60_000) { unit = 1000; label = "Time (seconds)"; }
     else { unit = 60_000; label = "Time (minutes)"; }
   }
-  const targetStep = Math.max(1, peak / unit / 3);
+  const targetStep = Math.max(1, peak / unit / divisions);
   const magnitude = 10 ** Math.floor(Math.log10(targetStep));
   const step = ([1, 2, 5, 10].find(n => n * magnitude >= targetStep) ?? 10) * magnitude;
-  const intervals = Math.max(1, Math.ceil(peak / (step * unit)));
-  const ticks = Array.from({ length: intervals + 1 }, (_, i) => i * step);
-  return { label, ticks, max: intervals * step * unit };
+  const ticks = Array.from({ length: divisions + 1 }, (_, i) => i * step);
+  return { label, ticks, max: divisions * step * unit };
 }
 
 const activityKeys = ["onlineMs", "ms", "sessions"] as const;
@@ -192,7 +192,7 @@ export function AccountActivity({ owner, from, to, toolbar, traffic, partial, ch
   </section>;
 }
 
-// One timeline and cursor, with independent scales for time, visits, bytes and requests.
+// Both sides label the same grid. Keep the unit names and tick values in matching order and colors.
 function AccountPlot({ days, series, lines }: { days: ChartDay[]; series: Series[]; lines: Preferences["lines"] }) {
   const color = (id: Series) => lines[id].color || `var(${tokens[id]})`;
   const [selection, setSelection] = useState<{ label: string; anchor: SVGGElement }>();
@@ -210,52 +210,52 @@ function AccountPlot({ days, series, lines }: { days: ChartDay[]; series: Series
   }, []);
   const shown = days[point];
   const axisKey = (id: Series) => id === "onlineMs" ? "ms" : id;
-  const groups = [["ms", "sessions"], ["used_bytes", "requests"]] as const;
-  const panels = groups.map(group => group.flatMap(key => {
+  const scales = (["ms", "used_bytes", "sessions", "requests"] as const).flatMap(key => {
     const members = series.filter(id => axisKey(id) === key);
     if (!members.length) return [];
     const peak = days.reduce((max, day) => Math.max(max, ...members.map(id => day[id] ?? 0)), 0);
     return [{ key, members, ...activityAxis(key, peak) }];
-  })).filter(axes => axes.length);
-  const space = (side: number) => Math.max(0, ...panels.map(axes => axes[side]
-    ? Math.max(...axes[side].ticks.map(tick => String(tick).length)) * 7 + 9 : 0));
-  const left = Math.max(26, space(0));
-  const right = Math.max(left + 1, size.width - Math.max(10, space(1)));
-  const top = 28, bottom = size.height - 36;
-  const height = (bottom - top - (panels.length - 1) * 34) / panels.length;
+  });
+  const sides = [scales.filter(axis => axis.key === "ms" || axis.key === "used_bytes"),
+    scales.filter(axis => axis.key === "sessions" || axis.key === "requests")];
+  const padding = (axes: typeof scales) => Math.max(12, ...axes.map(axis =>
+    Math.max(...axis.ticks.map(tick => String(tick).length)) * 7 + 10));
+  const left = padding(sides[0]);
+  const right = Math.max(left + 1, size.width - padding(sides[1]));
+  const top = Math.max(...sides.map(axes => axes.length)) * 16 + 16;
+  const bottom = size.height - 38;
+  const height = bottom - top;
   const step = (right - left) / Math.max(1, days.length - 1);
   const x = (i: number) => days.length === 1 ? (left + right) / 2 : left + i * step;
-  const panelTop = (index: number) => top + index * (height + 34);
-  const y = (id: Series, value: number) => {
-    const index = panels.findIndex(axes => axes.some(axis => axis.key === axisKey(id)));
-    const axis = panels[index].find(axis => axis.key === axisKey(id))!;
-    return panelTop(index) + height * (1 - value / axis.max);
-  };
+  const row = (i: number) => bottom - height * i / divisions;
+  const scaleMax = new Map(scales.flatMap(axis => axis.members.map(id => [id, axis.max] as const)));
+  const y = (id: Series, value: number) => bottom - height * (value / scaleMax.get(id)!);
   const dateTicks = trafficChartTickIndices(days.length, Math.max(2, Math.floor((right - left) / 94)));
   return (
-    <div className="account-trend" ref={plot} data-panels={panels.length}>
+    <div className="account-trend" ref={plot}>
       <svg viewBox={`0 0 ${size.width} ${size.height}`} aria-label={translate("Metrics by day")} role="group"
         onPointerLeave={() => setSelection(undefined)} onBlur={() => setSelection(undefined)}
         onKeyDown={event => { if (event.key === "Escape") setSelection(undefined); }}>
-        {panels.map((axes, index) => axes.map((axis, side) => {
-          const edge = side ? right : left;
-          const base = panelTop(index) + height;
+        {Array.from({ length: divisions }, (_, i) => (
+          <line key={i} x1={left} x2={right} y1={row(i + 1)} y2={row(i + 1)} className="proxy-traffic-chart-grid" />
+        ))}
+        <path d={`M${left} ${top}V${bottom}H${right}V${top}`} className="account-chart-axis" />
+        {sides.map((axes, side) => axes.map((axis, index) => {
+          const ink = axis.members.length === 1 ? color(axis.members[0]) : "var(--text)";
+          const anchor = side ? "end" : "start";
+          const offset = (index - (axes.length - 1) / 2) * 14;
           return <g key={axis.key}>
-            <text x={side ? size.width - 3 : 3} y={panelTop(index) - 14} textAnchor={side ? "end" : "start"} className="account-chart-axis-title"
-              style={axis.members.length === 1 ? { fill: color(axis.members[0]) } : undefined}>{translate(axis.label)}</text>
-            {axis.ticks.map((tick, i) => {
-              const row = base - height * i / (axis.ticks.length - 1);
-              return <g key={i}>
-                {!side && i > 0 && <line x1={left} x2={right} y1={row} y2={row} className="proxy-traffic-chart-grid" />}
-                <text x={edge + (side ? 6 : -6)} y={row} dy=".32em" textAnchor={side ? "start" : "end"} className="account-chart-label">{tick}</text>
-              </g>;
-            })}
-            <path d={`M${edge} ${panelTop(index)}V${base}H${right}`} className="account-chart-axis" />
+            <text x={side ? size.width - 3 : 3} y={12 + index * 15} textAnchor={anchor}
+              className="account-chart-axis-title" style={{ fill: ink }}>{translate(axis.label)}</text>
+            {axis.ticks.map((tick, i) => (
+              <text key={i} x={side ? right + 7 : left - 7} y={row(i) + offset} dy=".32em"
+                textAnchor={side ? "start" : "end"} className="account-chart-label" style={{ fill: ink }}>{tick}</text>
+            ))}
           </g>;
         }))}
         {dateTicks.map(i => <g key={days[i].label}>
           <line x1={x(i)} x2={x(i)} y1={bottom} y2={bottom + 4} className="account-chart-axis" />
-          <text x={x(i)} y={bottom + 16} textAnchor={days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle"} className="account-chart-label">{formatHistoryDateLabel(days[i].label)}</text>
+          <text x={x(i)} y={bottom + 23} textAnchor={days.length === 1 ? "middle" : i === 0 ? "start" : i === days.length - 1 ? "end" : "middle"} className="account-chart-label">{formatHistoryDateLabel(days[i].label)}</text>
         </g>)}
         <text x={(left + right) / 2} y={size.height - 3} textAnchor="middle" className="account-chart-axis-title">{translate("Date")}</text>
         {series.map(id => {
@@ -286,7 +286,9 @@ function AccountPlot({ days, series, lines }: { days: ChartDay[]; series: Series
       </svg>
       {selection && shown && <TooltipContent anchor={selection.anchor} interactive={false}>
         <strong>{formatHistoryDateLabel(shown.label)}</strong>
-        {series.map(id => <div key={id}>{translate(labels[id])} · {valueText(id, shown[id])}</div>)}
+        {series.map(id => <div key={id} className="account-chart-hint">
+          {swatch(color(id), lines[id].style)}{translate(labels[id])} · {valueText(id, shown[id])}
+        </div>)}
       </TooltipContent>}
     </div>
   );
