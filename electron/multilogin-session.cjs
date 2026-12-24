@@ -26,6 +26,12 @@ const MULTILOGIN_COGNITO_CLIENT_ID = "11bidrrscoabcd565g7a7m163p";
 const MULTILOGIN_COGNITO_ENDPOINT = "https://cognito-idp.eu-central-1.amazonaws.com/";
 const MULTILOGIN_COGNITO_TARGET = "AWSCognitoIdentityProviderService.InitiateAuth";
 const MULTILOGIN_SESSION_TIMEOUT_MS = 20_000;
+// The cloud API base, and the one endpoint used to prove a freshly obtained bearer works:
+// folder listing is the cheapest authenticated read the connection flow needs anyway.
+const MULTILOGIN_API_BASE = "https://api.multilogin.com";
+const SESSION_VERIFY_PATH = "/workspace/folders";
+const SESSION_VERIFY_ATTEMPTS = 6;
+const SESSION_VERIFY_RETRY_DELAY_MS = 4_000;
 
 // Refresh the bearer a little before it expires so a freshly connected workspace never starts with
 // a token that is seconds from expiring.
@@ -202,7 +208,8 @@ async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
 }
 
 /**
- * Returns the bearer token for the account signed in to Multilogin Desktop, or null when no
+ * Returns the signed-in account's session from the Desktop app's storage: the bearer token,
+ * its expiry (seconds since the epoch) and the username of the active identity, or null when no
  * usable authorization exists (app missing, never signed in, session beyond refresh). Throws only
  * for transient failures (network, Cognito 5xx) so callers can offer a retry.
  *
@@ -210,7 +217,7 @@ async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
  * Cognito with the stored refresh token, which Multilogin's pool does not rotate, so this is safe
  * to run while the Multilogin app is open.
  */
-async function getMultiloginSessionToken(options = {}) {
+async function getMultiloginSession(options = {}) {
   const platform = options.platform || process.platform;
   const homeDir = options.homeDir || os.homedir();
   const fetchImpl = options.fetchImpl || globalThis.fetch;
@@ -239,11 +246,54 @@ async function getMultiloginSessionToken(options = {}) {
   const lastAuthUser = scanned.LastAuthUser?.[scanned.LastAuthUser.length - 1] || "";
   const best = selectBestSession(scanned, lastAuthUser, now);
   if (!best) return null;
-  if (best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) return best.token;
+  if (best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) {
+    return { token: best.token, exp: best.exp, username: best.username };
+  }
 
   const refreshToken = scanned.refreshToken?.[scanned.refreshToken.length - 1] || "";
   if (!refreshToken) return null;
-  return refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs: MULTILOGIN_SESSION_TIMEOUT_MS });
+  const fresh = await refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs: MULTILOGIN_SESSION_TIMEOUT_MS });
+  if (!fresh) return null;
+  const claims = decodeClaims(fresh) || {};
+  const exp = typeof claims.exp === "number" && Number.isFinite(claims.exp) ? claims.exp : Math.floor(now / 1000) + 3600;
+  return { token: fresh, exp, username: usernameOf(claims) || best.username };
+}
+
+/** Proves a freshly obtained bearer works against the cloud API before it is saved. */
+async function verifyMultiloginSessionToken({
+  token,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = MULTILOGIN_SESSION_TIMEOUT_MS,
+  retryDelayMs = SESSION_VERIFY_RETRY_DELAY_MS,
+  attempts = SESSION_VERIFY_ATTEMPTS,
+}) {
+  let lastError = new Error("Multilogin did not answer the session verification request.");
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetchImpl(`${MULTILOGIN_API_BASE}${SESSION_VERIFY_PATH}`, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { accept: "application/json", authorization: `Bearer ${token}` },
+      });
+      if (response.ok) return;
+      lastError = new Error(`Multilogin answered ${response.status} to the session verification request.`);
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < attempts - 1) await new Promise((resolve) => { setTimeout(resolve, retryDelayMs); });
+  }
+  throw lastError;
+}
+
+/**
+ * Returns the bearer token for the account signed in to Multilogin Desktop, or null when no
+ * usable authorization exists (app missing, never signed in, session beyond refresh). Throws only
+ * for transient failures (network, Cognito 5xx) so callers can offer a retry.
+ */
+async function getMultiloginSessionToken(options = {}) {
+  const session = await getMultiloginSession(options);
+  return session?.token ?? null;
 }
 
 module.exports = {
@@ -256,5 +306,7 @@ module.exports = {
   tokenSession,
   selectBestSession,
   refreshMultiloginBearer,
+  verifyMultiloginSessionToken,
+  getMultiloginSession,
   getMultiloginSessionToken,
 };

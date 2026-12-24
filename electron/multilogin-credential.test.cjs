@@ -212,3 +212,19 @@ test("rejects Linux plaintext fallback storage", async () => {
   });
   await assert.rejects(store.save("secret"), /Secure credential storage is unavailable/);
 });
+
+test("remembers which kind of token it stored and when a bearer expires", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-meta-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "multilogin.json");
+  const store = createMultiloginCredentialStore({ safeStorage: fakeSafeStorage(), filePath, platform: "win32" });
+  await store.save("session-token", { email: "p@example.org" }, undefined, { kind: "bearer", exp: 1_900_000_000 });
+  assert.equal(await store.load(), "session-token");
+  assert.deepEqual(await store.loadMeta(), { kind: "bearer", exp: 1_900_000_000 });
+  // A payload written before bearer support carries no kind and reads back as automation.
+  const legacy = JSON.parse(await fs.readFile(filePath, "utf8"));
+  delete legacy.kind;
+  delete legacy.tokenExp;
+  await fs.writeFile(filePath, `${JSON.stringify(legacy)}\n`);
+  assert.deepEqual(await store.loadMeta(), { kind: "automation", exp: 0 });
+});

@@ -290,7 +290,7 @@ const { openLinuxTerminal } = require("./terminal-launch.cjs");
 const { multiloginProfileCreateArgs, parseMultiloginProfiles, parseMultiloginCreatedMobileProfile, parseMultiloginCreatedProfile, parseMultiloginFolders } = require("./multilogin-profiles.cjs");
 const { multiloginAccountFromTokens } = require("./multilogin-account.cjs");
 const { MULTILOGIN_DOWNLOAD_URL, resolveMultiloginApp } = require("./multilogin-app.cjs");
-const { getMultiloginSessionToken } = require("./multilogin-session.cjs");
+const { getMultiloginSession, verifyMultiloginSessionToken } = require("./multilogin-session.cjs");
 const { runAgentProcess } = require("./agent-process.cjs");
 const { createClaudeStreamDecoder, createCodexStepDecoder } = require("./agent-steps.cjs");
 const { assertManualProxyRuntimeSupport } = require("./manual-proxy-runtime.cjs");
@@ -404,6 +404,10 @@ let multiloginAccount;
 let multiloginFolders;
 let multiloginCredentialLoadError = "";
 let multiloginCredentialLoadPromise = null;
+// "automation" = the exchanged no-expiration token; "bearer" = the Desktop app's own session
+// token, which lives about an hour and is refreshed automatically until it expires.
+let multiloginTokenKind = "automation";
+let multiloginTokenExp = 0;
 const nextctlAutomationTraceSupport = new Map();
 
 // Client error reports (see client-error-reporter.cjs). The IPC command or
@@ -1742,11 +1746,17 @@ function initializeMultiloginCredential() {
       multiloginAutomationToken = await multiloginCredentialStore.load();
       multiloginAccount = await multiloginCredentialStore.loadAccount();
       multiloginFolders = await multiloginCredentialStore.loadFolders();
+      const meta = await multiloginCredentialStore.loadMeta();
+      multiloginTokenKind = meta?.kind === "bearer" ? "bearer" : "automation";
+      multiloginTokenExp = meta?.exp || 0;
       multiloginCredentialLoadError = "";
+      ensureMultiloginRefreshTimer();
     } catch (error) {
       multiloginAutomationToken = "";
       multiloginAccount = undefined;
       multiloginFolders = undefined;
+      multiloginTokenKind = "automation";
+      multiloginTokenExp = 0;
       multiloginCredentialLoadError = error?.message || String(error);
       // A locked keychain: load again on the next status check.
       if (error?.transient) multiloginCredentialLoadPromise = undefined;
@@ -1836,6 +1846,7 @@ async function queryMultiloginUninstallKeys() {
 }
 async function multiloginStatus() {
   await initializeMultiloginCredential();
+  await refreshMultiloginBearerIfDue();
   const status = await multiloginLocalStatus();
   if (!status.connected || status.error) return status;
   try {
@@ -1863,6 +1874,80 @@ async function connectMultilogin({ bearerToken, credentials, method = credential
   multiloginAccount = account;
   multiloginFolders = folders;
   multiloginCredentialLoadError = "";
+  return {
+    connected: true,
+    valid: true,
+    secureStorageAvailable: true,
+    account,
+    folders,
+    ...profiles,
+  };
+}
+
+// The Desktop app's session bearer lives about an hour; refresh it well before it expires so an
+// open workspace never shows a dead connection. The check runs on a fixed interval and once per
+// full status, whichever comes first.
+const MULTILogin_BEARER_REFRESH_AHEAD_MS = 15 * 60_000;
+const MULTILogin_BEARER_REFRESH_INTERVAL_MS = 10 * 60_000;
+let multiloginRefreshTimer = null;
+let multiloginRefreshInFlight = false;
+
+function ensureMultiloginRefreshTimer() {
+  if (multiloginRefreshTimer) return;
+  multiloginRefreshTimer = setInterval(() => { void refreshMultiloginBearerIfDue(); }, MULTILogin_BEARER_REFRESH_INTERVAL_MS);
+}
+
+// Swaps in a fresher session token from the Desktop app's storage when the saved bearer is close
+// to expiring. No session right now (app closed, refresh token dead) keeps the saved one and
+// retries on the next check; a 5xx or network error is silently deferred the same way.
+async function refreshMultiloginBearerIfDue() {
+  if (multiloginTokenKind !== "bearer" || !multiloginAutomationToken || multiloginRefreshInFlight) return;
+  if (multiloginTokenExp * 1000 > Date.now() + MULTILogin_BEARER_REFRESH_AHEAD_MS) return;
+  multiloginRefreshInFlight = true;
+  try {
+    const fetchImpl = (...request) => systemProxy.fetch(...request);
+    const session = await getMultiloginSession({ fetchImpl });
+    if (!session?.token || session.exp * 1000 <= multiloginTokenExp * 1000) return;
+    multiloginAutomationToken = session.token;
+    multiloginTokenExp = session.exp;
+    await multiloginCredentialStore.save(session.token, multiloginAccount, multiloginFolders, { kind: "bearer", exp: session.exp });
+  } catch {
+    // Transient: the next check or status will try again.
+  } finally {
+    multiloginRefreshInFlight = false;
+  }
+}
+
+// One click from the detected-account action: the bearer comes out of the Desktop app's own
+// signed-in session, so no form is involved. It is stored as-is instead of being exchanged for an
+// automation token (which the Free plan rejects) and refreshed automatically until it expires.
+async function connectMultiloginDetected({ onProgress } = {}) {
+  await initializeMultiloginCredential();
+  if (!await multiloginCredentialStore?.available()) {
+    throw userError("Secure credential storage is unavailable on this device.");
+  }
+  const fetchImpl = (...request) => systemProxy.fetch(...request);
+  onProgress?.("attempt");
+  const session = await getMultiloginSession({ fetchImpl });
+  if (!session?.token) {
+    throw userError("Multilogin Desktop has no signed-in account. Open the app, sign in, then try again.");
+  }
+  // Prove the bearer works against the cloud API before saving it; a transient refusal
+  // (network, a Multilogin hiccup) retries on a short delay instead of failing the click.
+  onProgress?.("token");
+  await verifyMultiloginSessionToken({ token: session.token, fetchImpl });
+  const account = multiloginAccountFromTokens(session.token);
+  const folders = account?.workspaceId && account.workspaceId === multiloginAccount?.workspaceId ? multiloginFolders : undefined;
+  const profiles = await loadMultiloginProfiles(session.token, folders);
+  await multiloginCredentialStore.save(session.token, account, folders, { kind: "bearer", exp: session.exp });
+  multiloginAutomationToken = session.token;
+  multiloginTokenKind = "bearer";
+  multiloginTokenExp = session.exp;
+  multiloginAccount = account;
+  multiloginFolders = folders;
+  multiloginCredentialLoadError = "";
+  ensureMultiloginRefreshTimer();
+  onProgress?.("verified");
   return {
     connected: true,
     valid: true,
@@ -2783,15 +2868,12 @@ async function invokeCommand(command, args = {}, sender) {
       return { ...status, valid: status.connected && !status.error };
     }
     case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
-    // One click from the detected-account action: the bearer comes out of the Desktop app's own
-    // signed-in session, so no form is involved. A missing session is a dead end for this flow,
-    // and the message points the person back to the app instead of a form they cannot use yet.
+    // One click from the detected-account action. The bearer comes out of the Desktop app's own
+    // signed-in session, so no form is involved; progress goes to the calling window so the row
+    // can show the sync stage while the connection runs.
     case "multilogin_connect_detected": {
-      const bearerToken = await getMultiloginSessionToken({ fetchImpl: (...request) => systemProxy.fetch(...request) });
-      if (!bearerToken) {
-        throw userError("Multilogin Desktop has no signed-in account. Open the app, sign in, then try again.");
-      }
-      return connectMultilogin({ bearerToken, method: "session" });
+      const sendProgress = (state) => { try { sender.send?.("multilogin-session:progress", { state }); } catch { /* the window is gone */ } };
+      return connectMultiloginDetected({ onProgress: sendProgress });
     }
     case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
     case "multilogin_login_open": return await multiloginLogin.open(sender, bearerToken => connectMultilogin({ bearerToken, method: "browser" }));

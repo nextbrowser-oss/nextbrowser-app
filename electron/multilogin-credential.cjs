@@ -252,7 +252,26 @@ function createMultiloginCredentialStore({
       return stored;
     },
 
-    async save(token, account, folders) {
+    // Which kind of token the payload holds, and when a bearer expires (0 = unknown). Payloads
+    // written before bearer support carry no kind and read back as the automation default.
+    async loadMeta() {
+      let raw;
+      try {
+        raw = await fsImpl.readFile(filePath, "utf8");
+      } catch {
+        return undefined;
+      }
+      try {
+        const payload = JSON.parse(raw);
+        if (payload?.kind !== "bearer") return { kind: "automation", exp: 0 };
+        const exp = Number(payload.tokenExp);
+        return { kind: "bearer", exp: Number.isFinite(exp) && exp > 0 ? exp : 0 };
+      } catch {
+        return undefined;
+      }
+    },
+
+    async save(token, account, folders, meta) {
       await requireSecureStorage(safeStorage, platform);
       const normalized = String(token || "").trim();
       if (!normalized) throw new Error("Multilogin automation token is empty.");
@@ -261,7 +280,10 @@ function createMultiloginCredentialStore({
         : safeStorage.encryptString(normalized);
       const encryptedToken = encrypted.toString("base64");
       const stored = sanitizeMultiloginAccount(account);
-      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, account: stored, folders: sanitizeMultiloginFolders(folders) })}\n`;
+      const session = meta?.kind === "bearer"
+        ? { kind: "bearer", ...(Number.isFinite(Number(meta.exp)) ? { tokenExp: Number(meta.exp) } : {}) }
+        : {};
+      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, account: stored, folders: sanitizeMultiloginFolders(folders), ...session })}\n`;
       const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
       await fsImpl.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
       await fsImpl.writeFile(tempPath, payload, { encoding: "utf8", mode: 0o600 });

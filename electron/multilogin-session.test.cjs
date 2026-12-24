@@ -11,6 +11,8 @@ const {
   decodeClaims,
   selectBestSession,
   refreshMultiloginBearer,
+  verifyMultiloginSessionToken,
+  getMultiloginSession,
   getMultiloginSessionToken,
 } = require("./multilogin-session.cjs");
 
@@ -258,4 +260,64 @@ test("reads a real Multilogin leveldb when one exists on this machine", async (t
   assert.ok(typeof got === "string" && got.length > 100, "expected a session token");
   const claims = decodeClaims(got);
   assert.equal(claims.aud ?? claims.client_id, MULTILOGIN_COGNITO_CLIENT_ID);
+});
+test("getMultiloginSession returns the token together with its expiry and username", async () => {
+  const now = Date.now();
+  const token = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 3600 });
+  const { calls, fetchImpl } = fakeFetch(okFetch({}));
+  await withSessionDir(async (dir) => {
+    await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, token));
+    const session = await getMultiloginSession({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now });
+    assert.equal(session.token, token);
+    assert.equal(session.username, "google_123");
+    assert.ok(session.exp * 1000 > now);
+    assert.equal(calls.length, 0);
+  });
+});
+
+test("getMultiloginSession refreshes an expired token and reports the new expiry", async () => {
+  const now = Date.now();
+  const expired = idToken({ username: "google_123", exp: Math.floor(now / 1000) - 100 });
+  const freshExp = Math.floor(now / 1000) + 3600;
+  const fresh = idToken({ username: "google_123", exp: freshExp });
+  const { fetchImpl } = fakeFetch(okFetch({ AuthenticationResult: { IdToken: fresh } }));
+  await withSessionDir(async (dir) => {
+    await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, expired));
+    await fs.writeFile(
+      path.join(dir, "000006.log"),
+      entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque.refresh"),
+    );
+    const session = await getMultiloginSession({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now });
+    assert.equal(session.token, fresh);
+    assert.equal(session.exp, freshExp);
+    assert.equal(session.username, "google_123");
+  });
+});
+
+test("verifyMultiloginSessionToken returns on the first successful response", async () => {
+  const { calls, fetchImpl } = fakeFetch(okFetch({}));
+  await verifyMultiloginSessionToken({ token: "***", fetchImpl, retryDelayMs: 0 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.multilogin.com/workspace/folders");
+  assert.match(String(calls[0].options.headers.authorization), /^Bearer /);
+});
+
+test("verifyMultiloginSessionToken retries a failed verification after a short delay", async () => {
+  let attempt = 0;
+  const fetchImpl = async () => {
+    attempt += 1;
+    return attempt === 1
+      ? { status: 500, ok: false, json: async () => ({}) }
+      : { status: 200, ok: true, json: async () => ({}) };
+  };
+  await verifyMultiloginSessionToken({ token: "***", fetchImpl, retryDelayMs: 0, attempts: 2 });
+  assert.equal(attempt, 2);
+});
+
+test("verifyMultiloginSessionToken throws after the attempts are exhausted", async () => {
+  const fetchImpl = async () => ({ status: 403, ok: false, json: async () => ({}) });
+  await assert.rejects(
+    verifyMultiloginSessionToken({ token: "***", fetchImpl, retryDelayMs: 0, attempts: 2 }),
+    /answered 403/,
+  );
 });
