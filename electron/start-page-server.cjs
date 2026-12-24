@@ -7,12 +7,13 @@ const { writeFileAtomic } = require('./app-settings.cjs');
 function cleanPins(value) {
   if (!Array.isArray(value) || value.length > 24) throw new Error('Use up to 24 shortcuts.');
   const ids = new Set();
-  return value.map(pin => {
+  return Array.from(value, pin => {
+    if (typeof pin?.url !== 'string' || pin.url.length > 2048 || typeof pin.name !== 'string' || pin.name.length > 80) throw new Error('Invalid shortcut.');
     const url = new URL(pin.url);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > 2048) throw new Error('Use an HTTP or HTTPS address without credentials.');
     if (typeof pin.id !== 'string' || !/^[\w-]{1,64}$/.test(pin.id) || ids.has(pin.id)) throw new Error('Invalid shortcut.');
     ids.add(pin.id);
-    const name = String(pin.name || '').trim().slice(0, 80);
+    const name = pin.name.trim();
     if (!name) throw new Error('Give the shortcut a name.');
     return { id: pin.id, name, url: url.href };
   });
@@ -21,6 +22,7 @@ function cleanPins(value) {
 /** A loopback-only, profile-scoped start page. It never exposes Electron IPC to web content. */
 function createStartPageServer({ distDir, storageDir, requestDesktop }) {
   const scopes = new Map();
+  const pinWrites = new Map();
   let server, origin, starting;
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2' };
   const json = (res, code, value) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
@@ -33,9 +35,31 @@ function createStartPageServer({ distDir, storageDir, requestDesktop }) {
     const key = createHash('sha256').update(JSON.stringify([scope.workspaceId, scope.runtime, scope.profile])).digest('hex');
     return path.join(storageDir, 'start-page', `${key}.json`);
   }
+  // Hash the canonical, ordered list: no extra file or migration, and no second list in a PUT.
+  function pinSnapshot(pins) {
+    return { pins, pinsRevision: createHash('sha256').update(JSON.stringify(pins)).digest('hex') };
+  }
   async function readPins(scope) {
-    try { return cleanPins(JSON.parse(await fs.readFile(fileFor(scope), 'utf8'))); }
-    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+    try { return pinSnapshot(cleanPins(JSON.parse(await fs.readFile(fileFor(scope), 'utf8')))); }
+    catch (error) { if (error.code === 'ENOENT') return pinSnapshot([]); throw error; }
+  }
+  async function writePins(scope, value, expectedRevision, authorization) {
+    if (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)) throw new Error('Shortcut revision required.');
+    const pins = cleanPins(value);
+    // Serialize the entire compare-and-write across HTTP tokens and Desktop windows.
+    const file = fileFor(scope);
+    const previous = pinWrites.get(file) ?? Promise.resolve();
+    const write = previous.catch(() => {}).then(async () => {
+      await requestDesktop(scope, { type: authorization });
+      const current = await readPins(scope);
+      if (current.pinsRevision !== expectedRevision) return { ...current, conflict: true };
+      await writeFileAtomic(file, JSON.stringify(pins), { durable: true });
+      if (!scope.sender.isDestroyed()) scope.sender.send?.('start-page:pins-changed');
+      return pinSnapshot(pins);
+    });
+    pinWrites.set(file, write);
+    try { return await write; }
+    finally { if (pinWrites.get(file) === write) pinWrites.delete(file); }
   }
   async function handle(req, res) {
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -53,18 +77,15 @@ function createStartPageServer({ distDir, storageDir, requestDesktop }) {
       if (scope.sender.isDestroyed()) return json(res, 410, { error: 'Open Nextbrowser to reconnect this page.' });
       if (req.method === 'GET' && match[2] === 'state') {
         const data = await requestDesktop(scope, { type: 'state' });
-        return json(res, 200, { ...data, pins: await readPins(scope) });
+        return json(res, 200, { ...data, ...await readPins(scope) });
       }
       if (['PUT', 'POST'].includes(req.method)) {
         if (req.headers.origin !== origin || req.headers['x-nextbrowser-start'] !== '1' || !String(req.headers['content-type']).startsWith('application/json')) return json(res, 403, { error: 'Request not allowed.' });
         const data = await body(req);
         // Recheck workspace/profile ownership on every write, including saved shortcuts.
         if (req.method === 'PUT' && match[2] === 'pins') {
-          await requestDesktop(scope, { type: 'authorize' });
-          const pins = cleanPins(data);
-          await fs.mkdir(path.dirname(fileFor(scope)), { recursive: true });
-          await writeFileAtomic(fileFor(scope), JSON.stringify(pins), { durable: true });
-          return json(res, 200, pins);
+          const result = await writePins(scope, data?.pins, data?.expectedRevision, 'authorize');
+          return json(res, result.conflict ? 409 : 200, result);
         }
         if (req.method === 'POST' && match[2] === 'action' && ['draft', 'resume', 'refresh'].includes(data.type)) return json(res, 200, await requestDesktop(scope, data));
       }
@@ -93,6 +114,12 @@ function createStartPageServer({ distDir, storageDir, requestDesktop }) {
     await starting;
   }
   return {
+    // Desktop uses the same files without opening a loopback page or starting a browser.
+    async desktopPins(scope, pins, expectedRevision) {
+      if (pins !== undefined) return writePins(scope, pins, expectedRevision, 'authorize-pins');
+      await requestDesktop(scope, { type: 'authorize-pins' });
+      return readPins(scope);
+    },
     async open(scope) {
       await ensure();
       for (const [key, value] of scopes) if (value.sender.isDestroyed()) scopes.delete(key);

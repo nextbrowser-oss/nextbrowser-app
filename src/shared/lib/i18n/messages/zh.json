@@ -1,4 +1,13 @@
 {
+  "Agent chat": "智能体聊天",
+  "Web search": "网页搜索",
+  "Search engine": "搜索引擎",
+  "Switch to chat to attach files": "请切换到聊天模式以添加附件",
+  "Tasks": "任务",
+  "Add a task": "添加任务",
+  "In progress": "进行中",
+  "The board changed. Try again.": "看板已更改，请重试。",
+  "No recent sessions yet": "暂无最近会话",
   "Open session": "打开会话",
   "Open process": "打开进程",
   "Profile settings": "配置文件设置",

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../shared/ui";
 import { useStore } from "../store";
@@ -27,6 +27,97 @@ beforeEach(() => {
 afterEach(() => { cleanup(); useStore.setState(initial, true); vi.unstubAllGlobals(); });
 const chat = (drafts: ChatDrafts) => <TooltipProvider><ChatView drafts={drafts} /></TooltipProvider>;
 const message = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Message / });
+
+function mountSearch() {
+  const onOpenBrowser = vi.fn(), enqueue = vi.fn();
+  useStore.setState({ authed: true, selectedProfile: "work", profiles: [{ name: "work" }], enqueue,
+    workspaces: [{ id: "w", name: "Local", profileNames: ["work"], profileToolsets: { work: "camoufox" }, createdAt: 1, updatedAt: 1 }] });
+  vi.mocked(invoke).mockResolvedValueOnce({ pins: [], pinsRevision: "empty" });
+  render(<TooltipProvider><ChatView onOpenBrowser={onOpenBrowser} /></TooltipProvider>);
+  return { onOpenBrowser, enqueue };
+}
+
+it("starts in agent chat and keeps web queries separate from messages and attachments", async () => {
+  const { onOpenBrowser, enqueue } = mountSearch();
+  const mode = screen.getByRole("button", { name: "Agent chat", pressed: true });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  fireEvent.change(message(), { target: { value: "Private prompt" } });
+  fireEvent.click(screen.getByRole("button", { name: "Attach local files to the next message" }));
+  await screen.findByText("brief.md");
+  const web = screen.getByRole("button", { name: "Web search" });
+  fireEvent.click(web);
+  const input = screen.getByRole<HTMLInputElement>("searchbox");
+  expect(input.value).toBe("");
+  expect(screen.queryByText("brief.md")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send message to the selected agent" })).toBeNull();
+  const engines = screen.getByRole("combobox", { name: "Search engine" });
+  expect(engines.textContent).toContain("Google");
+  fireEvent.click(engines);
+  const options = screen.getAllByRole("option");
+  expect(options.map(option => option.textContent?.trim())).toEqual(["Google", "Bing", "DuckDuckGo"]);
+  for (const option of options) expect(option.querySelector("img")?.getAttribute("src")).toMatch(/^\.\/search-engines\/\w+\.png$/);
+  fireEvent.click(screen.getByRole("option", { name: "DuckDuckGo" }));
+  fireEvent.change(input, { target: { value: "C++ & tools" } });
+  fireEvent.click(mode);
+  expect(message().value).toBe("Private prompt");
+  expect(screen.getByText("brief.md")).toBeTruthy();
+  fireEvent.click(web);
+  expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("C++ & tools");
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(onOpenBrowser).toHaveBeenCalledExactlyOnceWith("clawbrowser:work", { runtime: "camoufox", url: "https://duckduckgo.com/?q=C%2B%2B%20%26%20tools" });
+  expect(enqueue).not.toHaveBeenCalled();
+  expect(useStore.getState().conversations).toHaveLength(0);
+});
+
+it("never submits blank or unsafe searches and never falls back to another profile", async () => {
+  const { onOpenBrowser, enqueue } = mountSearch();
+  fireEvent.click(screen.getByRole("button", { name: "Web search" }));
+  const field = screen.getByRole<HTMLInputElement>("searchbox");
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Search" });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(field, { target: { value: "https://a:b@example.org/" } });
+  fireEvent.click(submit);
+  expect(screen.getByRole("alert").textContent).toContain("without credentials");
+  act(() => useStore.setState({ profiles: [] }));
+  fireEvent.change(field, { target: { value: "weather in Saigon" } });
+  fireEvent.click(submit);
+  expect(screen.getByRole("alert").textContent).toContain("Choose a profile");
+  expect(onOpenBrowser).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
+  act(() => useStore.setState({ profiles: [{ name: "work" }] }));
+  fireEvent.click(submit);
+  expect(onOpenBrowser).toHaveBeenCalledExactlyOnceWith("clawbrowser:work", {
+    runtime: "camoufox", url: "https://www.google.com/search?q=weather%20in%20Saigon",
+  });
+});
+
+it("opens a fresh chat in agent mode after web search and never offers the switch in history", () => {
+  mountSearch();
+  fireEvent.click(screen.getByRole("button", { name: "Web search" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "first query" } });
+  act(() => { useStore.getState().newChat(); });
+  expect(screen.getByRole("button", { name: "Agent chat", pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Web search" }));
+  expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
+  const conversation = useStore.getState().activeConversation()!;
+  act(() => useStore.setState({ conversations: [{ ...conversation, messages: [
+    { id: "sent", role: "user", text: "Earlier message", createdAt: 1, status: "done" },
+  ] }] }));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Web search" })).toBeNull();
+  expect(message()).toBeTruthy();
+});
+
+it("does not silently route a shortcut to an unavailable default Live target", async () => {
+  const onOpenBrowser = vi.fn();
+  useStore.setState({ authed: true, selectedProfile: undefined, defaultSession: undefined, profiles: [],
+    workspaces: [{ id: "w", name: "Local", profileNames: ["__default"], profileToolsets: {}, createdAt: 1, updatedAt: 1 }] });
+  vi.mocked(invoke).mockResolvedValueOnce({ pins: [{ id: "docs", name: "Docs", url: "https://example.org/" }], pinsRevision: "initial" });
+  render(<TooltipProvider><ChatView onOpenBrowser={onOpenBrowser} /></TooltipProvider>);
+  fireEvent.click(await screen.findByText("Docs", { selector: ".start-pin-open strong" }));
+  expect(onOpenBrowser).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("Choose a profile in this workspace");
+});
 
 it("retains first-message text and attachments across an Automation unmount before a conversation exists", async () => {
   const drafts: ChatDrafts = new Map();

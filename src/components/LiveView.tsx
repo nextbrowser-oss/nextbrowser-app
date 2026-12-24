@@ -8,11 +8,11 @@ import { actionFailureMessage, internalError } from "../lib/userFacingError";
 import { nextLiveClick, type LiveClick } from "../lib/liveClickCount";
 import { invoke } from "../electronBridge";
 import { liveRuntimeLabel, type LiveSessionOption } from "../lib/liveSessions";
-import { showLiveStartPage } from "../lib/liveStartPage";
+import { openPinnedSite, showLiveStartPage } from "../lib/liveStartPage";
 import { liveWindowLayout } from "../lib/liveWindowLayout";
 import { setLiveWindowHole, type LiveWindowFrame } from "../lib/liveWindowHole";
 import {
-  createLiveStartTurns,
+  clawbrowserTargetKey, createLiveStartTurns,
 } from "../lib/liveProfileSwitch";
 import { Icon, Spinner } from "./Icon";
 import { UserFacingError } from "./UserFacingError";
@@ -345,7 +345,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
       if (native && target.runtime !== "multilogin" && liveWindowRef.current) {
         // Attached while the profile was starting.
         setState("live");
-        await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+        if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
         return;
       }
       if (native && target.runtime !== "multilogin") {
@@ -365,7 +365,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
         if (session) {
           updateLiveWindow(session);
           setState("live");
-          await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+          if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
           return;
         }
         if (alreadyRunning) {
@@ -375,7 +375,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
         throw new Error("Nextbrowser could not attach the local browser window.");
       }
       if (target.runtime !== "multilogin") {
-        await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+        if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
         if (!current()) return;
       }
       const info = await s.startRemoteStream(target);
@@ -570,6 +570,24 @@ export function LiveView({ active, requestedKey, profileOptions, controlsAnchor,
     // The stream actions use the current render; rerun only when its target or readiness changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsClose]);
+
+  // The same Live target can already be attached. Consume a click only once,
+  // after the normal profile startup, verification and attachment have finished.
+  const liveRequest = s.liveSession;
+  useEffect(() => {
+    const pin = liveRequest?.pinnedSite;
+    if (!pin || useStore.getState().liveSession !== liveRequest) return;
+    if (active && requestedKey === liveRequest.key && activeWorkspaceID === liveRequest.workspaceId) {
+      if (sessionKey !== requestedKey || state !== "live") return;
+      if (chosenTarget?.runtime === pin.runtime && clawbrowserTargetKey(chosenTarget.profile) === requestedKey) {
+        const generation = streamGeneration.current;
+        void openPinnedSite(chosenTarget, pin.url).catch(() => {
+          if (generation === streamGeneration.current) setInputWarning(translate("Could not open the browser. Try again."));
+        });
+      }
+    }
+    useStore.setState({ liveSession: { workspaceId: liveRequest.workspaceId, key: liveRequest.key } });
+  }, [liveRequest, active, activeWorkspaceID, sessionKey, requestedKey, state, chosenTarget]);
 
   // The same helper tries again: it already knows the browser window, while a
   // new one has to find it first. If that fails, offer a restart.

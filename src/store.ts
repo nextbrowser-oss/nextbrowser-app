@@ -194,6 +194,7 @@ import type { RotationCountry } from "./lib/countryFlag";
 import { GITHUB_STARS_REFRESH_EVENT, shouldAskForGitHubStar, type GitHubStarStatus } from "./lib/githubStarReward";
 import { translate } from "./shared/lib/i18n";
 import { agentVisibleProfileNames, browserProfileContext } from "./lib/browserProfileContext";
+import { localStartScope } from "./lib/startPageModel";
 import { CONNECTOR_PROMPT_RESUMED_EVENT, type ConnectorPrompt } from "./connectorsCatalog";
 import { activeMultiloginSelectionForWorkspace, deactivateMultiloginSelection, multiloginSelectionForWorkspace, type MultiloginProfileSelection } from "./lib/multiloginSelection";
 import { clearAllSelectedProfiles, forgetSelectedProfileName, forgetWorkspaceSelectedProfile, rememberSelectedProfile, rememberedSelectedProfile } from "./lib/selectedProfileMemory";
@@ -825,8 +826,8 @@ interface State {
   logoutAgent: () => Promise<void>;
   recheckLogin: (agentId?: string) => Promise<void>;
   setTab: (t: AppTab, miniApp?: { owner: string; id: string }) => void;
-  liveSession?: { workspaceId?: string; key?: string };
-  openLiveSession: (key?: string) => void;
+  liveSession?: { workspaceId?: string; key?: string; pinnedSite?: { runtime: BrowserToolset; url: string } };
+  openLiveSession: (key?: string, pinnedSite?: { runtime: BrowserToolset; url: string }) => void;
   showLiveOverview: () => void;
   closeUtilityDialog: () => void;
   setAppActive: (v: boolean) => void;
@@ -2397,11 +2398,23 @@ export const useStore = create<State>((set, get) => {
       },
     );
     set((state) => {
-      const conversations = state.conversations.map((conversation) =>
-        conversation.id === cid
-          ? { ...conversation, messages: [...conversation.messages, userMsg, reply], updatedAt: now() }
-          : conversation,
-      );
+      const selectedProfile = profileSelection ? profileSelection.name : state.selectedProfile;
+      const conversations = state.conversations.map((conversation) => {
+        if (conversation.id !== cid) return conversation;
+        const next = { ...conversation, messages: [...conversation.messages, userMsg, reply], updatedAt: now() };
+        // Only ordinary Desktop sends use the current workspace selection. Skills and
+        // scheduled runs can target a different browser from the one in the sidebar.
+        if (chip || privilegedTarget || executionTarget !== "local" || !state.authed ||
+            conversation.workspaceId !== state.activeWorkspaceId || activeMultiloginSelectionForWorkspace(conversation.workspaceId)) return next;
+        const workspace = state.workspaces.find(w => w.id === conversation.workspaceId);
+        const scope = workspace && localStartScope(workspace, state.profiles, selectedProfile ?? "__default");
+        if (!scope) return next;
+        const { profile: name, runtime: toolset } = scope;
+        const previous = conversation.profileToolsets?.[name];
+        if (previous !== undefined && previous !== toolset) return next;
+        return { ...next, profileNames: [...new Set([...(conversation.profileNames ?? []), name])],
+          profileToolsets: { ...conversation.profileToolsets, [name]: toolset } };
+      });
       const runtime = {
         ...state.runtime,
         [agentId]: {
@@ -2413,7 +2426,7 @@ export const useStore = create<State>((set, get) => {
               rawText: promptWithAttachments(rawPrompt, attachments),
               replyId,
               executionTarget,
-              selectedProfile: profileSelection ? profileSelection.name : state.selectedProfile,
+              selectedProfile,
             },
           ],
         },
@@ -5360,8 +5373,8 @@ export const useStore = create<State>((set, get) => {
     trackScreenView(t, { source: "tab_opened", previous_tab: previousTab });
     set({ tab: t, utilityDialog: undefined, ...(get().utilityDialog === "connectors" ? { connectorPrompt: undefined } : {}) });
   },
-  openLiveSession: (key) => {
-    set({ liveSession: { workspaceId: get().activeWorkspaceId, key } });
+  openLiveSession: (key, pinnedSite) => {
+    set({ liveSession: { workspaceId: get().activeWorkspaceId, key, pinnedSite } });
     get().setTab("live");
   },
   showLiveOverview: () => {

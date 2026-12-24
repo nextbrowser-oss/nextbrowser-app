@@ -949,9 +949,9 @@ export function App() {
   const { library } = useMiniAppLibrary(miniAppOwner);
   const installed = library?.installed ?? [];
   const panels = panelIds(dock.layout);
-  function openBrowserTab(key?: string) {
+  function openBrowserTab(...args: Parameters<typeof openLiveSession>) {
     setHiddenBrowser(undefined);
-    openLiveSession(key);
+    openLiveSession(...args);
     dock.focusPanel("live");
   }
   useEffect(() => {
@@ -1807,7 +1807,7 @@ export function App() {
               setHiddenBrowser(browserOpen ? liveSession : undefined);
             }}
             chat={(id, active) => automationDock ? <AutomationStudio /> : <ChatView permission={permission} conversationId={id} drafts={chatDrafts}
-              headerAccessory={active ? backgroundTaskPills : undefined} />}>
+              onOpenBrowser={openBrowserTab} headerAccessory={active ? backgroundTaskPills : undefined} />}>
             {liveWorkspace && !focusedLive && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
             <div className={"persistent-tab-panel" + (focusedLive ? "" : " is-hidden")}>
               <LiveView active={focusedLive} requestedKey={liveKey ?? ""} profileOptions={liveSessions}

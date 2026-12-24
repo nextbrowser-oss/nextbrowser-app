@@ -1,0 +1,20 @@
+.start-pin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; }
+.start-pin { position: relative; min-width: 0; border-radius: 16px; }
+.start-pin a, .start-pin-open, .start-add-pin { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 14px 8px; border: 0; border-radius: 16px; background: transparent; min-width: 0; text-align: center; }
+.start-pin:hover, .start-add-pin:hover { background: var(--surface-2); }
+.start-pin.dragging { opacity: .35; }
+.start-site-icon { display: grid; place-items: center; width: 45px; height: 45px; border-radius: 15px; background: var(--surface-3); color: var(--text); font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+.start-pin a strong, .start-pin-open strong, .start-add-pin strong { font-size: 11px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-pin a small, .start-pin-open small, .start-add-pin small { color: var(--muted); font-size: 9px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-pin-options { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; border: 0; background: var(--surface-3); border-radius: 50%; width: 25px; height: 25px; opacity: 0; }
+.start-pin:hover .start-pin-options, .start-pin:focus-within .start-pin-options { opacity: 1; }
+.start-pin-menu { width: min(218px, calc(100vw - 16px)); }
+.start-pin-menu button { display: block; width: 100%; padding: 8px; text-align: left; border: 0; border-radius: 7px; background: transparent; color: inherit; font-size: 12px; }
+.start-pin-menu button:hover { background: var(--glass-inverse-control); }
+.shared-dialog.start-pin-dialog { width: min(440px, calc(100vw - 32px)); }
+.start-pin-dialog label { display: grid; gap: 8px; font-size: 12px; margin: 12px 0 18px; }
+.start-pin-dialog input { width: 100%; border: 0; border-radius: 10px; background: var(--surface-3); padding: 12px; }
+.start-pin-dialog [role="alert"] { color: var(--red); font-size: 12px; }
+.start-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.start-dialog-actions button { border: 0; border-radius: 10px; padding: 10px 14px; background: var(--surface-3); }
+.start-dialog-actions .start-primary { background: var(--primary-action); color: var(--on-primary-action); }

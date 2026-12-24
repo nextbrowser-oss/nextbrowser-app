@@ -1,7 +1,11 @@
 import { formattingLocale, translate } from "../shared/lib/i18n";
 import { glassSurfaceClassName, CommandList, FileDropArea, IconButton, OverlayScrollArea, Tooltip } from "../shared/ui";
 import "./chat.css";
-import { type ClipboardEvent, Fragment, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
+import { BrandLogo } from "./BrandLogo";
+import { ChatHome } from "./ChatHome";
+import { ChatSearch } from "./ChatSearch";
+import { workspaceLiveSessions } from "../lib/liveSessions";
+import { type ClipboardEvent, Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";
 import { SCRIPTS } from "../skillsCatalog";
@@ -115,9 +119,10 @@ export type ChatDrafts = Map<string, { text: string; attachments: ChatAttachment
 // the outgoing bar position, keyed by the queued reply, until the next paint.
 const firstSendOrigins = new Map<string, number>();
 
-export function ChatView({ headerAccessory, permission, conversationId, drafts }: {
+export function ChatView({ headerAccessory, permission, conversationId, drafts, onOpenBrowser }: {
   headerAccessory?: ReactNode; permission?: AgentPermissionRequest | null;
   conversationId?: string; drafts?: ChatDrafts;
+  onOpenBrowser?: ReturnType<typeof useStore.getState>["openLiveSession"];
 }) {
   const s = useStore();
   const current = s.activeConversation();
@@ -162,6 +167,18 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
   const [editingReply, setEditingReply] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [actionError, setActionError] = useState<string>();
+  const openShortcut = useCallback<ReturnType<typeof useStore.getState>["openLiveSession"]>((key, pin) => {
+    const state = useStore.getState();
+    const workspace = state.workspaces.find(w => w.id === state.activeWorkspaceId);
+    // Live can suppress a missing default browser or one already represented by a named profile.
+    const targets = workspaceLiveSessions(workspace, state.profiles, state.statuses, state.profileSessions, state.defaultSession);
+    if (!pin || !targets.some(option => option.key === key && option.target.runtime === pin.runtime)) {
+      setActionError(translate("Choose a profile in this workspace"));
+      return;
+    }
+    setActionError(undefined);
+    (onOpenBrowser ?? state.openLiveSession)(key, pin);
+  }, [onOpenBrowser]);
   const [promptDetail, setPromptDetail] = useState<string | null>(null);
   const [projectCreatorOpen, setProjectCreatorOpen] = useState(false);
   const [projectAgentId, setProjectAgentId] = useState(s.agentId);
@@ -209,6 +226,10 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
   const initialFaq = faqThread.answersAfter();
   const followMessages = !!(messages.length || initialFaq.length);
   const emptyChat = !followMessages && !conv?.terminalPreview;
+  const showModes = emptyChat && !remoteOnly;
+  const [webMode, setWebMode] = useState(false);
+  const searching = showModes && webMode;
+  useLayoutEffect(() => { setWebMode(false); }, [conversationKey, showModes, s.activeWorkspaceId, s.accountOwnerId]);
   const firstReplyId = messages[1]?.id;
   useLayoutEffect(() => {
     if (!firstReplyId) return;
@@ -216,8 +237,10 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
     if (from === undefined) return;
     const dock = composerRef.current?.closest(".chat-composer-dock");
     if (!dock) return;
-    // Widget rows can reflow before the first paint. The bottom edge stays fixed.
-    const shift = from - dock.getBoundingClientRect().bottom;
+    // Measure the bar, not the whole start group. Its bottom stays put while controls reflow.
+    const bar = composerRef.current?.closest(".composer");
+    if (!bar) return;
+    const shift = from - bar.getBoundingClientRect().bottom;
     if (shift >= -1) return;
     const move = dock.animate([{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }],
       { duration: 340, easing: "cubic-bezier(.22, .75, .25, 1)" });
@@ -322,6 +345,7 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
     const stageDraft = (value: string) => {
       const next = value.trim();
       if (!next) return;
+      setWebMode(false);
       setDraft(next);
       setGuideDraftLoaded(true);
       window.requestAnimationFrame(() => composerRef.current?.focus());
@@ -337,6 +361,7 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
   }, [active]);
 
   function appendStartDraft(text: string) {
+    setWebMode(false);
     setDraft(current => current.trim() ? `${current}\n\n${text}` : text);
     requestAnimationFrame(() => composerRef.current?.focus());
   }
@@ -355,7 +380,7 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
     const previous = !legacyContextSent.current.has(conversationKey) && conv?.terminalPreview
       ? terminalToChatHandoff(conv.terminalPreview, s.selectedProfile) : undefined;
     const from = emptyChat && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-      ? composerRef.current?.closest(".chat-composer-dock")?.getBoundingClientRect().bottom : undefined;
+      ? composerRef.current?.closest(".composer")?.getBoundingClientRect().bottom : undefined;
     const replyId = s.enqueue(text, undefined, conversationId, files, chatPromptWithDeferredContext(previous, text));
     if (replyId && from !== undefined) {
       firstSendOrigins.set(replyId, from);
@@ -552,8 +577,8 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
 
   return (
     <div ref={chatBoundaryRef} className="chat-layout">
-      <FileDropArea className="chat" onFiles={handleDroppedFiles} disabled={!ready}
-        unavailableLabel="Connect an agent to attach files">
+      <FileDropArea className="chat" onFiles={handleDroppedFiles} disabled={!ready || searching}
+        unavailableLabel={searching ? translate("Switch to chat to attach files") : "Connect an agent to attach files"}>
         <div className="chat-header">
           {!drafts && s.tab !== "live" && <div className={`${glassSurfaceClassName} chat-project-title`}>
             <strong>{project?.title ?? translate("New project")}</strong>
@@ -588,11 +613,12 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
           )}
           {headerAccessory && <div className="chat-header-accessories">{headerAccessory}</div>}
         </div>
-          <OverlayScrollArea contentClassName="messages"
+          <OverlayScrollArea contentClassName="messages" className={emptyChat ? "chat-start-pane" : undefined}
             overlayClassName={emptyChat ? "chat-composer-dock is-centered" : "chat-composer-dock"}
             endButtonLabel={followMessages ? "Scroll to latest message" : undefined}
             autoFollow={followMessages} resetKey={conversationKey} overlay={
             <>
+              {emptyChat && <div className="chat-home-brand"><BrandLogo size={52} /><span aria-hidden="true">Nextbrowser</span></div>}
               {!ready && messages.length > 0 && (
                 <div className="chat-agent-error small" role="status">
                   <span>{agentName} · {agentNeedsLogin ? translate("Sign-in required") : builtinAgent ? translate("Not set up") : translate("Not connected")}</span>{" "}
@@ -612,7 +638,7 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
                   <AgentInstallLink agent={agentSpec} error={agentError} surface="agent_chat" />
                 </div>
               )}
-              {guideDraftLoaded && (
+              {!searching && guideDraftLoaded && (
                 <div className="guide-draft-notice" role="status">
                   <Icon name="doc.text" size={14} />
                   <span>
@@ -628,7 +654,7 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
                   >{translate("Clear")}</button>
                 </div>
               )}
-              {attachments.length > 0 && (
+              {!searching && attachments.length > 0 && (
                 <div className="pending-attachments">
                   {attachments.map((file) => (
                     <Tooltip key={file.path} content={file.path}><span className="attachment-chip">
@@ -649,10 +675,17 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
               {actionError && !editingReply && (
                 <div className="chat-action-error error small" role="alert">{actionError}</div>
               )}
-              {commandNotice && <div className="chat-command-notice" role="status">{commandNotice}</div>}
+              {!searching && commandNotice && <div className="chat-command-notice" role="status">{commandNotice}</div>}
               {permission && permission.conversationId === conv?.id && <AgentPermissionCard key={permission.id} request={permission} />}
-              {faqThread.suggestionsOpen && <FaqSuggestions onAsk={faqThread.ask} onClose={faqThread.closeSuggestions} />}
-              <ComposerSurface skin={skin}>
+              {!searching && faqThread.suggestionsOpen && <FaqSuggestions onAsk={faqThread.ask} onClose={faqThread.closeSuggestions} />}
+              {showModes && <ChatSearch key={JSON.stringify([s.accountOwnerId, s.activeWorkspaceId, conversationKey])}
+                web={searching} skin={skin} onOpenBrowser={openShortcut} onMode={web => {
+                  setScriptOpen(false);
+                  setActionError(undefined);
+                  setWebMode(web);
+                  if (!web) requestAnimationFrame(() => composerRef.current?.focus());
+                }} />}
+              {!searching && <ComposerSurface skin={skin}>
                 {activeCommand && <CommandList id={commandMenuId} label={translate("Agent commands")} activeId={activeCommand.name} anchor={composerRef.current?.closest<HTMLElement>(".composer")}
                   options={commandMatches.map(command => ({ id: command.name, title: "/" + command.name, description: command.description }))}
                   onChoose={acceptCommand} />}
@@ -804,7 +837,8 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts }
                     </IconButton>
                   )}
                 </div>
-              </ComposerSurface>
+              </ComposerSurface>}
+              {showModes && <ChatHome key={conversationKey} onOpenBrowser={openShortcut} />}
             </>
           }>
           {conv?.terminalPreview && <details className="chat-legacy-activity">

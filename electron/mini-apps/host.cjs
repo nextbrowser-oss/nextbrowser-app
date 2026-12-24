@@ -61,6 +61,44 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   const guestSessions = new WeakSet();
   const music = createMusicPlayer({ session, BrowserWindow, dialog, guestSessions, store, browserRoot: path.join(root,'music-browsers') });
   const officialPlayer = parsePackage(catalog('music-player'));
+  const officialBoard = parsePackage(catalog('kanban'));
+  // Empty SSE messages only invalidate the guest's copy. The usual /state
+  // read still checks the installation and permission on every refresh.
+  const invalidate = new TextEncoder().encode('data:\n\n');
+  function boardEvents(binding) {
+    const streams = binding.boardStreams ??= new Set();
+    let stream;
+    return new Response(new ReadableStream({
+      start(controller) {
+        stream = controller;
+        streams.add(stream);
+        stream.enqueue(invalidate); // Catch writes between the first read and (re)connection.
+      },
+      cancel() { streams.delete(stream); },
+    }), { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
+  }
+  function revokePartition(partition) {
+    const streams = bindings.get(partition)?.boardStreams;
+    bindings.delete(partition);
+    if (streams) {
+      for (const stream of streams) stream.close();
+      streams.clear();
+    }
+  }
+  function saveState(owner, id, generation, revision, value) {
+    const saved = store.save(owner, id, generation, revision, value);
+    if (saved && id === 'kanban') {
+      for (const binding of bindings.values()) {
+        if (!binding.boardStreams || binding.owner !== owner || binding.generation !== generation ||
+            scopes.get(binding.shellId)?.owner !== owner) continue;
+        for (const stream of binding.boardStreams) if (stream.desiredSize > 0) stream.enqueue(invalidate);
+      }
+      for (const scope of scopes.values()) {
+        if (scope.owner === owner && !scope.window.isDestroyed()) scope.window.webContents.send('mini-apps:kanban-changed');
+      }
+    }
+    return saved;
+  }
   // Only the bundled package reaches the SwipeForge bridge; its tokens stay in this process.
   const swipeforge = createSwipeForge({ root: path.join(root, 'swipeforge'), safeStorage, openExternal, onConnected: focusApp, profilePublisher });
   const officialSwipeForge = parsePackage(catalog('swipeforge'));
@@ -76,7 +114,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     const partition = 'mini-app-' + randomUUID();
     createPartition(partition, { shellId, owner, id, generation, workspaceId: scopes.get(shellId)?.workspaceId, blockId, surface, popover, music: id === 'music-player' && isDeepStrictEqual(pkg, officialPlayer),
       swipeforge: id === 'swipeforge' && isDeepStrictEqual(pkg, officialSwipeForge) }, () => store.read(owner, id),
-      (revision, value) => store.save(owner, id, generation, revision, value));
+      (revision, value) => saveState(owner, id, generation, revision, value));
     return { partition, src: entry };
   }
   function createPartition(partition, binding, read, save) {
@@ -147,6 +185,11 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
             'Referrer-Policy': 'no-referrer', 'X-DNS-Prefetch-Control': 'off' } });
         }
         if (request.url !== stateURL || !record.pkg.permissions.includes('storage')) return json(null, 403);
+        if (request.method === 'GET' && request.headers.get('accept') === 'text/event-stream') {
+          if (binding.id !== 'kanban' || scopes.get(binding.shellId)?.owner !== binding.owner ||
+              !isDeepStrictEqual(record.pkg, officialBoard)) return json(null, 403);
+          return boardEvents(binding);
+        }
         if (request.method === 'GET') return json({ revision: record.revision, value: record.value });
         if (request.method !== 'PUT') return json(null, 405);
         const { revision, value } = await readStateRequest(request);
@@ -201,7 +244,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     const revoke = () => {
       music.closeForShell(shellId);
       scopes.delete(shellId);
-      for (const [key, item] of bindings) if (item.shellId === shellId) bindings.delete(key);
+      for (const [key, item] of bindings) if (item.shellId === shellId) revokePartition(key);
     };
     contents.once('destroyed', revoke);
     contents.on('did-navigate', revoke);
@@ -237,10 +280,11 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     scopes.delete(shellId);
     if (previous?.owner !== owner) {
       music.closeForShell(shellId);
-      for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) bindings.delete(key);
+      for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) revokePartition(key);
     }
     if (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId) {
       scopes.set(shellId, { owner, workspaceId, window, shellId, profiles: scopeProfiles(profiles) });
+      if (store.ensureDefaultBoard(owner)) libraryChanged();
     }
   }
   function agentScope(sender, workspaceId) {
@@ -337,6 +381,11 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         return;
       }
       case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
+      case 'mini_apps_todo': {
+        const scope = agentScope(window.webContents, args.workspaceId);
+        if (!scope || scope.owner !== owner || scope.window !== window) throw Error('The active account or workspace changed.');
+        return require('./kanban-home.cjs').kanbanHome(store, officialBoard, args, saveState);
+      }
       case 'mini_apps_list': {
         const installed = store.list(owner);
         if (workspaceApps && owner?.startsWith('account/')) {
@@ -401,7 +450,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         }
         store.remove(owner, id);
         libraryChanged();
-        for (const [key, item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);
+        for (const [key, item] of bindings) if (item.owner === owner && item.id === id) revokePartition(key);
         return;
       }
       case 'mini_apps_download': {

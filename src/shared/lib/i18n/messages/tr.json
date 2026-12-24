@@ -1,4 +1,13 @@
 {
+  "Agent chat": "Ajan sohbeti",
+  "Web search": "Web araması",
+  "Search engine": "Arama motoru",
+  "Switch to chat to attach files": "Dosya eklemek için sohbete geçin",
+  "Tasks": "Görevler",
+  "Add a task": "Görev ekle",
+  "In progress": "Devam ediyor",
+  "The board changed. Try again.": "Pano değişti. Tekrar deneyin.",
+  "No recent sessions yet": "Henüz son oturum yok",
   "Open session": "Oturum aç",
   "Open process": "İşlem aç",
   "Profile settings": "Profil ayarları",

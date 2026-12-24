@@ -15,6 +15,14 @@ export function isBrowserPlaceholder(raw?: string) {
     url === "clawbrowser://verify";
 }
 
+export async function openPinnedSite(target: LocalLiveTarget, address: string) {
+  const url = new URL(address);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid shortcut.');
+  const args = ["--runtime", target.runtime, ...(target.profile ? ["--profile", target.profile] : [])];
+  const result = await nextctlRun([...args, "open", url.href, "--new-tab", "--format", "json"]);
+  if (result.code !== 0) throw new Error(nextctlErrorMessage(result));
+}
+
 export async function showLiveStartPage(target: LocalLiveTarget, current: () => boolean, workspaceId?: string) {
   const args = ["--runtime", target.runtime, ...(target.profile ? ["--profile", target.profile] : [])];
   const { tabs } = await nextctlJson<TabsList>([...args, "tabs", "list"]);

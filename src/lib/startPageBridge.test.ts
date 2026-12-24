@@ -30,6 +30,16 @@ it('offers up to three recent nonempty local chats for the selected workspace pr
     expect(chatStartProfile({ ...state, ...changed }, state.workspaces[0])).toBeUndefined();
   }
 });
+it('only authorizes Desktop shortcuts for the current local profile', async () => {
+  const state = mocked.state;
+  const check = () => handleStartPageRequest(scope, { type: 'authorize-pins' });
+  Object.assign(state, { activeWorkspaceId: 'one', selectedProfile: 'browser' });
+  await expect(check()).resolves.toEqual({});
+  for (const change of [{ selectedProfile: 'other' }, { activeWorkspaceId: 'two' }, { authed: false }]) {
+    mocked.state = { ...state, ...change };
+    await expect(check()).rejects.toThrow();
+  }
+});
 it('opens a draft in the owning chat without enqueuing or moving the browser', async () => {
   await handleStartPageRequest(scope, { type: 'draft', text: ' Compare products ' });
   expect(mocked.state.selectConversation).toHaveBeenCalledWith('chat');

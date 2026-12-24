@@ -3,24 +3,46 @@ import { useStore } from '../store';
 import { invoke } from '../electronBridge';
 import { agentById } from '../agents';
 import { stageStartPageDraft } from './startPageDraft';
-import { startPageConversations, startScopeWorkspace, type StartScope, type StartProfileSummary } from './startPageModel';
+import { activeMultiloginSelectionForWorkspace } from './multiloginSelection';
+import { localStartScope, startPageConversations, startScopeWorkspace, type StartScope, type StartProfileSummary } from './startPageModel';
 import type { Workspace } from '../types';
 
 type DesktopState = ReturnType<typeof useStore.getState>;
 
+export function chatStartScope(state: DesktopState, workspace: Workspace) {
+  if (!state.authed || state.activeWorkspaceId !== workspace.id || activeMultiloginSelectionForWorkspace(workspace.id)) return;
+  // Only null means a deliberate workspace-wide view. An unresolved selection is unavailable.
+  if (state.selectedProfile === undefined && !workspace.profileNames.includes('__default')) return null;
+  return localStartScope(workspace, state.profiles, state.selectedProfile ?? '__default');
+}
+
 export function chatStartProfile(state: DesktopState, workspace: Workspace) {
-  const profile = state.selectedProfile || '__default';
-  if (!state.authed || state.activeWorkspaceId !== workspace.id || !workspace.profileNames.includes(profile) ||
-      (profile !== '__default' && !state.profiles.some(p => p.name === profile))) return;
-  const scope = { workspaceId: workspace.id, profile, runtime: workspace.profileToolsets[profile] || 'clawbrowser' };
+  const scope = chatStartScope(state, workspace);
+  if (!scope) return scope;
   const conversations = startPageConversations(scope, state.conversations, state.profileChatOwners);
   return { scope, data: profileSummary(state, scope, workspace, conversations) };
 }
 
-export async function handleStartPageRequest(scope: StartScope, action: { type: string; text?: string; id?: string }) {
+export async function handleStartPageRequest(scope: StartScope, action: { type: string; text?: string; id?: string },
+  source: 'browser' | 'desktop' = 'browser') {
   let state = useStore.getState();
-  startScopeWorkspace(scope, state.workspaces, state.profiles);
+  const initialWorkspace = startScopeWorkspace(scope, state.workspaces, state.profiles);
   if (!state.authed) throw new Error('Sign in to Nextbrowser to use this profile.');
+  if (source === 'desktop') {
+    const local = chatStartProfile(state, initialWorkspace);
+    const session = local?.scope.profile === scope.profile && local.data.sessions.find(item => item.id === action.id);
+    if (action.type !== 'resume' || !session) throw new Error('This session no longer belongs to the profile.');
+    // Selection restores the saved mode. Forcing chat mode would edit the session and its timestamp.
+    state.selectConversation(session.id);
+    state.setTab('chat');
+    return { opened: true };
+  }
+  if (action.type === 'authorize-pins') {
+    if (chatStartScope(state, initialWorkspace)?.profile !== scope.profile) {
+      throw new Error('The active browser profile changed.');
+    }
+    return {};
+  }
   if (action.type === 'authorize') return {};
   if (action.type === 'refresh') await state.refreshProfileStatuses();
   state = useStore.getState();
@@ -57,6 +79,13 @@ export async function handleStartPageRequest(scope: StartScope, action: { type: 
   };
 }
 
+export function recentStartSessions(conversations: DesktopState['conversations']): StartProfileSummary['sessions'] {
+  return conversations.filter(c => c.messages.length).slice(0, 3).map(c => ({
+    id: c.id, title: c.sessionTitle || c.title, updatedAt: c.updatedAt, messages: c.messages.length,
+    preview: [...c.messages].reverse().find(m => m.role === 'user' && m.text)?.text.slice(0, 180) || '',
+  }));
+}
+
 function profileSummary(state: DesktopState, scope: StartScope, workspace: Workspace,
   conversations: DesktopState['conversations']): StartProfileSummary {
   const profile = state.profiles.find(p => p.name === scope.profile);
@@ -68,8 +97,7 @@ function profileSummary(state: DesktopState, scope: StartScope, workspace: Works
     country: identity?.country || profile?.country || undefined, ip: identity?.ip,
     verified: !!identity?.ip && !identity.unverified,
     status: state.statuses[scope.profile] || state.profileSessions[scope.profile]?.status || (scope.profile === '__default' ? state.defaultSession?.status : undefined) || 'unknown',
-    sessions: conversations.filter(c => c.messages.length).slice(0, 3).map(c => ({ id: c.id, title: c.sessionTitle || c.title, updatedAt: c.updatedAt,
-      preview: [...c.messages].reverse().find(m => m.role === 'user' && m.text)?.text.slice(0, 180) || '', messages: c.messages.length })),
+    sessions: recentStartSessions(conversations),
   };
 }
 

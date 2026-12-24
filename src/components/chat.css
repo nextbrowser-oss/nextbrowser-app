@@ -110,13 +110,21 @@
   margin-inline: auto;
   padding-bottom: var(--chat-bottom-inset);
 }
+/* Keep a single composer mounted when the surrounding home content disappears. */
 .chat-composer-dock.is-centered {
-  /* Center against the pane itself, even before the widget grid finishes measuring. */
   inset-block: 0;
-  margin-block: auto;
-  height: fit-content;
+  /* Keep the scrollport as tall as the pane so upward menus can use the free space. */
+  height: 100%;
+  justify-content: safe center;
+  width: 100%;
+  padding-inline: max(20px, (100% - 960px) / 2);
   padding-top: var(--chat-bottom-inset);
+  overflow: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
 }
+.chat-composer-dock.is-centered > * { flex: none; min-width: 0; }
 .chat-composer-dock .composer {
   position: relative;
   display: flex;
@@ -180,6 +188,7 @@
 @media (max-width: 640px) {
   :root { --chat-bottom-inset: 12px; }
   .chat-composer-dock { width: calc(100% - 24px); }
+  .chat-composer-dock.is-centered { padding-inline: 12px; }
 }
 @media (max-height: 500px) {
   :root { --chat-bottom-inset: 10px; }

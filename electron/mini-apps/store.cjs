@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 
 const PACKAGE_BYTES = 256 * 1024;
 const STATE_BYTES = 128 * 1024;
@@ -23,7 +24,10 @@ const shippedSwipeForgeHashes = new Map([
   ['1.0.1', 'e7b92caa3544d3c8a81db36fd7bd4bc1276327661783011ed960f4fc4c55caa9'],
   ['1.0.0', '982e10f059580c0ddc78c88cdd6d7d53d9debc9187c1c4c1fa43d04c480b10d3'],
 ]);
-const shippedCatalogHashes = { 'music-player': shippedMusicHashes, swipeforge: shippedSwipeForgeHashes };
+const shippedKanbanHashes = new Map([
+  ['2.0.0', '068ebbfabc150b2f1dd24acad2f9aeed94477d444876f7eb187fb0d15cf3e4a3'],
+]);
+const shippedCatalogHashes = { kanban: shippedKanbanHashes, 'music-player': shippedMusicHashes, swipeforge: shippedSwipeForgeHashes };
 function validateWidgets(pkg) {
   if (pkg.skill !== undefined && (typeof pkg.skill !== 'string' || !pkg.skill.trim() || pkg.skill.length > 2400)) throw Error('Invalid mini app skill.');
   if (pkg.widgets === undefined) return;
@@ -69,6 +73,13 @@ function parsePackage(raw) {
   return p;
 }
 function metadata({ html, ...info }) { return info; }
+// The shipped boards share the same manifest, except v1 predates WebMCP.
+// Matching HTML alone must not promote a fork with different permissions.
+function matchesBoardManifest(pkg, updated) {
+  const expected = { ...metadata(updated), version: pkg.version };
+  if (pkg.version === '1.0.0') { expected.apiVersion = 1; delete expected.tools; }
+  return isDeepStrictEqual(metadata(pkg), expected);
+}
 function createStore(root, catalog, onInstalled) {
   function directory(owner) {
     if (typeof owner !== 'string' || !owner || owner.length > 512) throw Error('Account unavailable.');
@@ -91,7 +102,9 @@ function createStore(root, catalog, onInstalled) {
     if (id === 'kanban' && record.pkg.apiVersion === 1 && catalog && record.pkg.version === '1.0.0') {
       const hash = createHash('sha256').update(record.pkg.html).digest('hex');
       if (hash === 'afcea1a4c6bdece7974faa48e8ad4c3baf9d76c5f43383916c2308d3202a4445') {
-        record.pkg = catalog();
+        const updated = catalog('kanban');
+        if (!matchesBoardManifest(record.pkg, updated)) return record;
+        record.pkg = updated;
         record.generation = randomUUID();
         write(file, record);
       }
@@ -103,6 +116,7 @@ function createStore(root, catalog, onInstalled) {
         createHash('sha256').update(record.pkg.html.replace(/\r\n/g, '\n')).digest('hex') ===
           shipped.get(record.pkg.version)) {
       const updated = catalog(id);
+      if (id === 'kanban' && !matchesBoardManifest(record.pkg, updated)) return record;
       if (updated.id === id && updated.version !== record.pkg.version) {
         const legacySize = id === 'music-player' && record.pkg.version === '1.0.0';
         record.pkg = updated;
@@ -133,7 +147,14 @@ function createStore(root, catalog, onInstalled) {
           railIndex: position < 0 ? order.length + index : position, placements: record.placements ?? {} };
       });
   }
-  function install(owner, raw, previousGeneration, sourcePublication) {
+  // Mini apps belong to an account, so first sign-in is the first safe installation point.
+  function ensureDefaultBoard(owner) {
+    if (!owner.startsWith('account/') || !catalog || fs.existsSync(location(owner, 'kanban')) ||
+        fs.existsSync(path.join(directory(owner), 'kanban-removed.json')) || list(owner).length >= 32) return false;
+    install(owner, JSON.stringify(catalog('kanban')), undefined, undefined, true);
+    return true;
+  }
+  function install(owner, raw, previousGeneration, sourcePublication, automatic = false) {
     const pkg = parsePackage(raw);
     const file = location(owner, pkg.id);
     if (fs.existsSync(file)) {
@@ -147,7 +168,7 @@ function createStore(root, catalog, onInstalled) {
     fs.mkdirSync(directory(owner), { recursive: true, mode: 0o700 });
     if (list(owner).length >= 32) throw Error('The limit is 32 installed mini apps.');
     write(file, { pkg, generation: randomUUID(), revision: 0, value: null, sourcePublication });
-    if (owner.startsWith('account/')) onInstalled?.(owner);
+    if (!automatic && owner.startsWith('account/')) onInstalled?.(owner);
     return metadata(pkg);
   }
   function save(owner, id, generation, expected, value) {
@@ -188,6 +209,11 @@ function createStore(root, catalog, onInstalled) {
     }
     write(location(owner, id), { ...record, placements });
   }
-  return { list, read, install, save, setPinned, movePinned, setWidget, remove(owner, id) { fs.unlinkSync(location(owner, id)); } };
+  function remove(owner, id) {
+    const file = location(owner, id);
+    if (id === 'kanban') write(path.join(directory(owner), 'kanban-removed.json'), true);
+    fs.unlinkSync(file);
+  }
+  return { list, read, install, ensureDefaultBoard, save, setPinned, movePinned, setWidget, remove };
 }
 module.exports = { parsePackage, metadata, createStore, PACKAGE_BYTES, STATE_BYTES };

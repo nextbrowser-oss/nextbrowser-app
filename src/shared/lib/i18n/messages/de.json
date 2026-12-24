@@ -1,4 +1,13 @@
 {
+  "Agent chat": "Agentenchat",
+  "Web search": "Websuche",
+  "Search engine": "Suchmaschine",
+  "Switch to chat to attach files": "Zum Anhängen von Dateien zum Chat wechseln",
+  "Tasks": "Aufgaben",
+  "Add a task": "Aufgabe hinzufügen",
+  "In progress": "In Arbeit",
+  "The board changed. Try again.": "Das Board hat sich geändert. Versuche es erneut.",
+  "No recent sessions yet": "Noch keine kürzlichen Sitzungen",
   "Open session": "Sitzung öffnen",
   "Open process": "Prozess öffnen",
   "Profile settings": "Profileinstellungen",

@@ -14,6 +14,20 @@ describe('start page context', () => {
     const c: Conversation = { id: 'one', agent: 'codex', title: 'Research', messages: [], createdAt: 1, updatedAt: 1, workspaceId: 'work', profileNames: ['work-profile'] };
     expect(startPageConversations(scope, [c, { ...c, id: 'other', profileNames: ['other'] }, { ...c, id: 'foreign', workspaceId: 'other' }, { ...c, id: 'remote', executionTarget: 'vps' }, { ...c, id: 'owned', profileNames: [], updatedAt: 2 }], { 'work-profile': 'owned' }).map(c => c.id)).toEqual(['owned', 'one']);
   });
+  it.each([
+    ['google', 'https://www.google.com/search', 'q'],
+    ['bing', 'https://www.bing.com/search', 'q'],
+    ['duckduckgo', 'https://duckduckgo.com/', 'q'],
+  ] as const)('searches with %s without interpreting query characters as extra parameters', (engine, base, param) => {
+    const query = 'C++ & коты #1 / ?x=42';
+    const url = new URL(webDestination(`  ${query}  `, engine)!);
+    expect(url.origin + url.pathname).toBe(base);
+    expect([...url.searchParams]).toEqual([[param, query]]);
+    expect(url.hash).toBe('');
+    expect(webDestination('example.org/path', engine)).toBe('https://example.org/path');
+    expect(webDestination('javascript:alert(1)', engine)).toBeUndefined();
+    expect(webDestination('https://user:pass@example.org', engine)).toBeUndefined();
+  });
   it('distinguishes website addresses from searches and blocks active schemes and credentials', () => {
     expect(webDestination('example.com/docs')).toBe('https://example.com/docs');
     expect(webDestination('http://localhost:8181/')).toBe('http://localhost:8181/');

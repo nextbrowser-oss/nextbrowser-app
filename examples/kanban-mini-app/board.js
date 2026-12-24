@@ -1,7 +1,7 @@
 const stages = ['To do', 'In progress', 'Done'];
 const byId = id => document.getElementById(id);
 const board = byId('columns'), editor = byId('editor'), add = byId('add');
-let cards = [], revision = 0, editing = null, busy = true;
+let cards = [], revision = -1, editing = null, busy = true;
 const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 function button(text, click) {
   const node = element('button', text);
@@ -10,7 +10,8 @@ function button(text, click) {
   return node;
 }
 function openEditor(card) {
-  editing = card?.id ?? null;
+  editing = card;
+  byId('edit-notice').textContent = '';
   byId('editor-title').textContent = card ? 'Edit task' : 'New task';
   byId('task-title').value = card?.title ?? '';
   byId('notes').value = card?.notes ?? '';
@@ -61,12 +62,18 @@ function render() {
     board.append(lane);
   }
 }
+// A refresh can overtake another read or the acknowledgement of our own save.
+function applyBoard(nextRevision, next) {
+  if (nextRevision <= revision) return false;
+  revision = nextRevision;
+  cards = next;
+  return true;
+}
 async function load() {
   const response = await fetch('/state');
   if (!response.ok) throw Error('Could not load the board. Reopen Kanban to retry.');
   const snapshot = await response.json();
-  cards = snapshot.value?.cards ?? [];
-  revision = snapshot.revision;
+  return applyBoard(snapshot.revision, snapshot.value?.cards ?? []);
 }
 async function save(next) {
   if (busy) throw Error('Board is busy. Read the board before retrying.');
@@ -77,14 +84,13 @@ async function save(next) {
       body: JSON.stringify({ revision, value: { cards: next } }) });
     if (response.status === 409) {
       await load();
-      editor.close();
       throw Error('The board changed in another window. Review the latest tasks and try again.');
     }
     if (!response.ok) throw Error('Could not save the board. Check the storage limit and try again.');
-    revision = (await response.json()).revision;
-    cards = next;
+    const saved = (await response.json()).revision;
+    applyBoard(saved, next);
     byId('notice').textContent = '';
-    return true;
+    return saved;
   } finally { busy = false; render(); }
 }
 const id = { type: 'string', description: 'Task ID returned by list_tasks.' };
@@ -101,8 +107,7 @@ async function edit({ id, ...changes }) {
   if (!Object.keys(changes).length) throw Error('Supply a title, notes or column.');
   const previous = task(id);
   const card = { ...previous, ...changes };
-  await save(cards.map(item => item.id === id ? card : item));
-  return { revision, card };
+  return { revision: await save(cards.map(item => item.id === id ? card : item)), card };
 }
 function tool(description, properties, required, run) {
   return { description, inputSchema: { type: 'object', properties, required, additionalProperties: false }, run };
@@ -118,8 +123,7 @@ const operations = {
   get_task: tool('Read one task including its notes and the board revision.', { id }, ['id'], ({ id }) => ({ revision, card: task(id) })),
   create_task: tool('Create a task. The default column is To do.', { title, notes, stage }, ['title'], async input => {
     const card = { id: crypto.randomUUID(), notes: '', stage: stages[0], ...input };
-    await save([...cards, card]);
-    return { revision, card };
+    return { revision: await save([...cards, card]), card };
   }),
   edit_task: tool('Update one or more fields of an existing task.', { id, title, notes, stage }, ['id'], edit),
   move_task: tool('Move a task to any board column.', { id, stage }, ['id', 'stage'], edit),
@@ -128,8 +132,7 @@ const operations = {
   }, ['id', 'revision', 'confirm'], async input => {
     task(input.id);
     if (input.confirm !== true || input.revision !== revision) throw Error('Check the current task and revision before confirming deletion.');
-    await save(cards.filter(card => card.id !== input.id));
-    return { revision, deleted: input.id };
+    return { revision: await save(cards.filter(card => card.id !== input.id)), deleted: input.id };
   }),
 };
 async function act(name, input) {
@@ -148,7 +151,7 @@ async function act(name, input) {
 }
 async function uiAction(name, input) {
   try { await act(name, input); return true; }
-  catch (error) { byId('notice').textContent = error.message; return false; }
+  catch (error) { byId(editor.open ? 'edit-notice' : 'notice').textContent = error.message; return false; }
 }
 byId('stage').append(...stages.map(stage => element('option', stage)));
 add.onclick = () => openEditor(null);
@@ -158,7 +161,15 @@ byId('task-form').onsubmit = async event => {
   const title = byId('task-title').value.trim();
   if (!title) { byId('task-title').focus(); return; }
   const fields = { title, notes: byId('notes').value, stage: byId('stage').value };
-  if (await uiAction(editing ? 'edit_task' : 'create_task', editing ? { id: editing, ...fields } : fields)) editor.close();
+  if (editing) {
+    // The live board can advance while the form still shows the original fields.
+    const current = cards.find(card => card.id === editing.id);
+    if (!current || Object.keys(fields).some(key => current[key] !== editing[key])) {
+      byId('edit-notice').textContent = 'This task changed. Copy your draft and reopen the task to review it.';
+      return;
+    }
+  }
+  if (await uiAction(editing ? 'edit_task' : 'create_task', editing ? { id: editing.id, ...fields } : fields)) editor.close();
 };
 try {
   await load();
@@ -171,5 +182,10 @@ try {
     } });
   }
   busy = false; render();
+  const changes = new EventSource('/state');
+  changes.onmessage = async () => {
+    try { if (await load()) render(); }
+    catch (error) { byId('notice').textContent = error.message; }
+  };
 }
 catch (error) { byId('notice').textContent = error.message; }

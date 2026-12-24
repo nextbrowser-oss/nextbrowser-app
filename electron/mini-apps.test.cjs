@@ -23,6 +23,61 @@ test('widget block manifests and saved placements respect their declared bounds 
   store.setWidget('one',sample.id,block.id,'chat.panel',null);
   assert.deepEqual(store.list('one')[0].placements,{});
 });
+test('a signed-in desktop gets the bundled task board once, without counting a manual install', async t => {
+  const root = fixture(t), owner = 'account/first', workspaceId = 'local';
+  const window = { webContents: { id: 1, send() {} } };
+  const makeHost = () => require('./mini-apps/host.cjs').createHost({ root, libraryChanged() {},
+    onInstalled: () => assert.fail('automatic setup is not a user install') });
+  const db = createStore(root);
+  const host = makeHost();
+  await host.command('mini_apps_context', { owner, workspaceId }, window);
+  assert.deepEqual(db.list(owner).map(app => app.id), ['kanban']);
+  const { generation } = db.read(owner, 'kanban');
+  assert.ok(db.save(owner, 'kanban', generation, 0, { cards: [{ title: 'keep' }] }));
+  await makeHost().command('mini_apps_context', { owner, workspaceId }, window);
+  assert.equal(db.read(owner, 'kanban').value.cards[0].title, 'keep');
+  await host.command('mini_apps_remove', { owner, id: 'kanban' }, window);
+  await makeHost().command('mini_apps_context', { owner, workspaceId }, window);
+  assert.deepEqual(db.list(owner), []);
+  await host.command('mini_apps_context', { owner: 'account/second', workspaceId }, window);
+  assert.equal(db.read('account/second', 'kanban').value, null);
+  assert.deepEqual(db.list(owner), []);
+});
+
+test('home tasks round trip through the existing Kanban store with scope, revision and generation checks', async t => {
+  const root = fixture(t), owner = 'account/home', workspaceId = 'local';
+  const signals = [];
+  const window = { webContents: { id: 7, send: name => signals.push(name) }, isDestroyed: () => false };
+  const host = require('./mini-apps/host.cjs').createHost({ root, libraryChanged() {} });
+  const db = createStore(root);
+  const invoke = options => host.command('mini_apps_todo', { owner, workspaceId, ...options }, window);
+  await host.command('mini_apps_context', { owner, workspaceId }, window);
+  const { generation } = db.read(owner, 'kanban');
+  const saved = { id: 'first', title: 'Read', notes: 'Private', stage: 'In progress' };
+  db.save(owner, 'kanban', generation, 0, { cards: [saved] });
+  const board = await invoke({ action: 'list' });
+  assert.deepEqual(board, { generation, revision: 1, cards: [{ id: 'first', title: 'Read', stage: 'In progress' }] });
+  const next = await invoke({ action: 'add', generation, revision: 1, title: '  Review  ' });
+  assert.equal(next.revision, 2);
+  assert.equal(next.cards[1].title, 'Review');
+  assert.equal(next.cards[1].stage, 'To do');
+  assert.ok(next.cards[1].id);
+  const move = { action: 'move', generation, revision: 2, cardId: 'first', stage: 'Done' };
+  assert.ok((await invoke({ ...move, revision: 1 })).conflict);
+  await assert.rejects(invoke({ ...move, owner: 'account/other' }));
+  await assert.rejects(invoke({ ...move, workspaceId: 'different' }));
+  await assert.rejects(invoke({ ...move, generation: 'old' }));
+  await assert.rejects(invoke({ ...move, stage: 'Archived' }));
+  await assert.rejects(invoke({ ...move, action: 'add', title: 'x'.repeat(161) }));
+  assert.equal((await invoke(move)).revision, 3);
+  assert.deepEqual(db.read(owner, 'kanban').value.cards[0], { ...saved, stage: 'Done' });
+  assert.equal((await invoke({ ...move, revision: 3, stage: 'To do' })).cards[0].stage, 'To do');
+  assert.equal(signals.filter(name => name === 'mini-apps:kanban-changed').length, 3);
+  await host.command('mini_apps_remove', { owner, id: 'kanban' }, window);
+  db.install(owner, JSON.stringify({ ...pkg, html: '<main>Custom</main>' }));
+  await assert.rejects(invoke({ action: 'list' }));
+});
+
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-app-unit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

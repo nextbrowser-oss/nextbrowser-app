@@ -9,6 +9,7 @@ h1 { font-size: 24px; letter-spacing: -.04em; }
 h2 { font-size: 15px; }
 #counts, .empty, .lane-heading span { opacity: .74; }
 #notice:not(:empty) { margin: 12px 0; }
+#edit-notice:empty { display: none; }
 #columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
 .lane { padding: 12px; border-radius: 12px; background: var(--lane); min-height: 180px; }
 .lane-heading { justify-content: flex-start; margin-bottom: 12px; border-top: 3px solid #848cae; padding-top: 9px; }

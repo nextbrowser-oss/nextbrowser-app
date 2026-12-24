@@ -104,8 +104,9 @@ try {
   for (const sizes of railIcons) assert.deepEqual(sizes, [18, 18, 40, 40]);
   const bar = page.locator(".chat-composer-dock .composer");
   const chat = await page.locator(".chat .overlay-scroll-area").boundingBox();
-  const empty = await bar.boundingBox();
-  assert.ok(Math.abs(empty.y + empty.height / 2 - chat.y - chat.height / 2) <= 1, "the empty chat starts centered");
+  const brand = await page.locator(".chat-home-brand").boundingBox();
+  const home = await page.locator(".chat-home").boundingBox() ?? await bar.boundingBox();
+  assert.ok(Math.abs(brand.y + home.y + home.height - 2 * chat.y - chat.height) <= 2, "the entire empty chat group starts centered");
   // Mount saved history without contacting an agent. Opening a thread is not a first send.
   await page.evaluate(async () => {
     const { useStore } = await import("/src/store.ts");

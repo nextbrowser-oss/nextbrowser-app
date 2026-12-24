@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../electronBridge";
-import { showLiveStartPage } from "../lib/liveStartPage";
+import { openPinnedSite, showLiveStartPage } from "../lib/liveStartPage";
 import { TooltipProvider } from "../shared/ui";
 import { LiveView } from "./LiveView";
 import { clawbrowserTargetKey } from "../lib/liveProfileSwitch";
@@ -16,11 +16,14 @@ const state = vi.hoisted(() => ({
   tab: "live",
   startProfile: vi.fn(),
   startRemoteStream: vi.fn(),
+  liveSession: undefined as { workspaceId: string; key: string; pinnedSite: { runtime: string; url: string } } | undefined,
 }));
 
-vi.mock("../store", () => ({ useStore: Object.assign(() => state, { getState: () => state }) }));
+vi.mock("../store", () => ({ useStore: Object.assign(() => state, {
+  getState: () => state, setState: (patch: object) => Object.assign(state, patch),
+}) }));
 vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
-vi.mock("../lib/liveStartPage", () => ({ showLiveStartPage: vi.fn(async () => {}) }));
+vi.mock("../lib/liveStartPage", () => ({ openPinnedSite: vi.fn(async () => {}), showLiveStartPage: vi.fn(async () => {}) }));
 
 const session = { id: "native-session", attached: true };
 const onControlsClose = () => {};
@@ -31,6 +34,7 @@ const mount = () => render(<TooltipProvider><LiveView active controlsAnchor={doc
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.liveSession = undefined;
   vi.stubGlobal("nextbrowser", { platform: "win32" });
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 });
@@ -58,6 +62,19 @@ it("opens an already running profile inside Live after Windows attaches its wind
   expect(state.startProfile).not.toHaveBeenCalled();
   expect(state.startRemoteStream).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Restart in Processes" })).toBeNull();
+});
+
+it("opens a desktop shortcut once after the requested profile attaches", async () => {
+  state.liveSession = { key: localKey, workspaceId: "work", pinnedSite: { runtime: "clawbrowser", url: "https://example.org/docs" } };
+  vi.mocked(invoke).mockImplementation(async command => command === "live_window_available" ? true : session);
+  const view = mount();
+  await screen.findByRole("button", { name: "Open in separate window" });
+  expect(openPinnedSite).toHaveBeenCalledWith({ runtime: "clawbrowser", profile: "local" }, "https://example.org/docs");
+  expect(showLiveStartPage).not.toHaveBeenCalled();
+  view.unmount();
+  mount();
+  await screen.findByRole("button", { name: "Open in separate window" });
+  expect(openPinnedSite).toHaveBeenCalledTimes(1);
 });
 
 it("offers a restart when the running profile has no window to attach", async () => {

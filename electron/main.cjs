@@ -2664,14 +2664,16 @@ async function invokeCommand(command, args = {}, sender) {
       if (!available || appQuitting) return null;
       return liveWindows.handle(window, args);
     }
+    case "start_page_pins":
     case "live_start_page_url": {
       const window = sender && BrowserWindow.fromWebContents(sender);
       if (!window || !chromeWindows.has(window) || window.webContents !== sender ||
           !['clawbrowser', 'camoufox', 'dasbrowser'].includes(args.runtime) || typeof args.workspaceId !== 'string' ||
           (args.profile != null && (typeof args.profile !== 'string' || args.profile.length > 256))) throw userError('Select a browser profile in this workspace.');
       const scope = { sender, workspaceId: args.workspaceId, runtime: args.runtime, profile: args.profile || '__default' };
-      await requestStartPageDesktop(scope, { type: 'authorize' });
       startPageServer ??= createStartPageServer({ distDir: path.join(__dirname, '..', 'dist'), storageDir: dataDir(), requestDesktop: requestStartPageDesktop });
+      if (command === "start_page_pins") return startPageServer.desktopPins(scope, args.pins, args.expectedRevision);
+      await requestStartPageDesktop(scope, { type: 'authorize' });
       const url = await startPageServer.open(scope);
       if (args.runtime !== 'camoufox') {
         const result = await executeNextctl(['--runtime', args.runtime, ...(args.profile ? ['--profile', args.profile] : []), 'status', '--format', 'json'], { timeoutMs: 8_000 });
@@ -4426,6 +4428,7 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
         }
         return workspaceApps.list(args?.owner);
       }
+      if (command === "start_page_pins" && event.senderFrame !== event.sender.mainFrame) throw Error("Shortcuts require the main desktop window.");
       if (command === "app_input_languages" || command === "app_set_interface_language") {
         const owner = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(owner) || event.sender !== owner.webContents || event.senderFrame !== event.sender.mainFrame) {

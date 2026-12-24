@@ -1,4 +1,13 @@
 {
+  "Agent chat": "エージェントとチャット",
+  "Web search": "ウェブ検索",
+  "Search engine": "検索エンジン",
+  "Switch to chat to attach files": "ファイルを添付するにはチャットに切り替えてください",
+  "Tasks": "タスク",
+  "Add a task": "タスクを追加",
+  "In progress": "進行中",
+  "The board changed. Try again.": "ボードが変更されました。もう一度お試しください。",
+  "No recent sessions yet": "最近のセッションはありません",
   "Open session": "セッションを開く",
   "Open process": "プロセスを開く",
   "Profile settings": "プロファイル設定",

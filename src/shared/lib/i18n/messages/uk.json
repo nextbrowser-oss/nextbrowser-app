@@ -1,4 +1,13 @@
 {
+  "Agent chat": "Чат з агентом",
+  "Web search": "Вебпошук",
+  "Search engine": "Пошукова система",
+  "Switch to chat to attach files": "Перейдіть до чату, щоб прикріпити файли",
+  "Tasks": "Завдання",
+  "Add a task": "Додати завдання",
+  "In progress": "У роботі",
+  "The board changed. Try again.": "Дошка змінилася. Спробуйте ще раз.",
+  "No recent sessions yet": "Ще немає нещодавніх сеансів",
   "Open session": "Відкрити сесію",
   "Open process": "Відкрити процес",
   "Profile settings": "Налаштування профілю",

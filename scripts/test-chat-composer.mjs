@@ -11,6 +11,7 @@ const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ChatView} from '/src/components/ChatView.tsx';
+import {SessionMiniApps} from '/src/components/SessionMiniApps.tsx';
 import {TooltipProvider} from '/src/shared/ui/index.ts';
 import {useStore} from '/src/store.ts';
 import {applyLanguage} from '/src/shared/lib/i18n/index.ts';
@@ -35,7 +36,9 @@ function FixtureChat() {
   const id = useStore(state => state.activeConversation()?.id);
   return React.createElement(ChatView, { key: id ?? 'new' });
 }
-createRoot(document.getElementById('root')).render(React.createElement(TooltipProvider,null,React.createElement(bySession ? FixtureChat : ChatView)));
+const apps = { apps: [{ id: 'kanban', generation: 'fixture' }], open: () => {} };
+createRoot(document.getElementById('root')).render(React.createElement(TooltipProvider,null,
+  React.createElement(SessionMiniApps.Provider, { value: apps }, React.createElement(bySession ? FixtureChat : ChatView))));
 `;
 const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", chromium.executablePath()].find(path => path && existsSync(path));
@@ -572,7 +575,28 @@ try {
       const store = window.fixtureStore;
       const current = store.getState().activeConversation();
       // Queue through the real store, but never launch an agent.
-      store.setState({ conversations: fresh ? [] : [{ ...current, messages: [] }],
+      const saved = { ...current, id: 'saved', sessionTitle: 'План поездки', profileNames: ['work'], updatedAt: 20,
+        messages: [{ role: 'user', text: 'Подбери маршруты на выходные', id: 'old', status: 'done', createdAt: 10 }] };
+      const pins = { work: [{ id: 'docs', name: 'Docs', url: 'https://example.org/docs' }], second: [] };
+      const revisions = { work: 'initial', second: 'initial' };
+      const invoke = window.nextbrowser.invoke;
+      window.nextbrowser.invoke = async (cmd, args) => {
+        if (cmd === 'mini_apps_todo') return { generation: 'fixture', revision: 1, cards: [
+          { id: '1', title: 'Проверить макет', stage: 'To do' }, { id: '2', title: 'Согласовать план', stage: 'In progress' },
+          { id: '3', title: 'Собрать ссылки', stage: 'Done' }] };
+        if (cmd !== 'start_page_pins') return invoke(cmd, args);
+        if (args.workspaceId !== 'fixture' || args.runtime !== 'clawbrowser') throw new Error('Wrong pin scope');
+        if (args.pins) {
+          if (args.expectedRevision !== revisions[args.profile]) throw new Error('Wrong pin revision');
+          pins[args.profile] = args.pins;
+          revisions[args.profile] = crypto.randomUUID();
+        }
+        return { pins: pins[args.profile], pinsRevision: revisions[args.profile] };
+      };
+      store.setState({ accountOwnerId: 'tester', selectedProfile: 'work', profiles: [{ name: 'work' }, { name: 'second' }],
+        workspaces: [{ ...store.getState().workspaces[0], profileNames: ['work', 'second'] }],
+        conversations: fresh ? [] : [{ ...current, messages: [] }, saved, { ...saved, id: 'private', workspaceId: 'other' },
+          { ...saved, id: 'another', profileNames: ['second'], sessionTitle: 'Другая сессия' }],
         runtime: { codex: { ready: true, loggedIn: true, queue: [] } },
         enqueue: store.getInitialState().enqueue, startConsumer: () => {} });
       await document.fonts.ready;
@@ -581,19 +605,126 @@ try {
     const measure = () => composer.evaluate(el => {
       const area = el.closest(".overlay-scroll-area").getBoundingClientRect();
       const rect = el.getBoundingClientRect();
-      return { center: rect.y + rect.height / 2 - area.y - area.height / 2, bottom: area.bottom - rect.bottom,
+      const brand = el.closest(".chat-composer-dock").querySelector(".chat-home-brand");
+      const home = el.closest(".chat-composer-dock").querySelector(".chat-home");
+      const top = brand?.getBoundingClientRect().top ?? rect.top;
+      const bottom = home?.getBoundingClientRect().bottom ?? rect.bottom;
+      return { center: (top + bottom - area.top - area.bottom) / 2, barAbove: rect.top + rect.height / 2 < area.top + area.height / 2,
+        fits: bottom - top + 40 <= area.height, bottom: area.bottom - rect.bottom,
         inset: parseFloat(getComputedStyle(el).getPropertyValue("--chat-bottom-inset")) };
     });
     assert.equal(await page.locator(".chat-empty-state, .chat-start-heading, .chat-start-tools").count(), 0);
     assert.equal(await textarea.count(), 1);
+    const home = page.locator('.chat-home');
+    assert.equal(await home.count(), 1, 'only one panel under the empty composer');
+    await home.getByText('Docs', { exact: true }).waitFor({ timeout: 4000 });
+    await home.getByText('Проверить макет').waitFor();
+    assert.equal(await home.locator('.start-session').count(), fresh ? 0 : 1);
+    if (!fresh) {
+      await home.getByText('План поездки', { exact: true }).waitFor();
+      await home.getByRole('button', { name: /Добавить сайт/ }).click();
+      const editor = page.getByRole('dialog', { name: 'Добавить сайт' });
+      await editor.getByLabel('Имя', { exact: true }).fill('Wiki');
+      await editor.getByLabel('Сайт', { exact: true }).fill('example.org/wiki');
+      await editor.getByRole('button', { name: 'Сохранить ярлык' }).click();
+      await home.getByText('Wiki', { exact: true }).waitFor();
+      await page.evaluate(() => window.fixtureStore.setState({ selectedProfile: 'second' }));
+      await home.getByText('Другая сессия', { exact: true }).waitFor();
+      assert.equal(await home.locator('.start-pin').count(), 0, 'pins do not leak between profiles');
+      await page.evaluate(() => window.fixtureStore.setState({ selectedProfile: 'work' }));
+      await home.getByText('Wiki', { exact: true }).waitFor();
+    }
     for (const width of [360, 1100]) {
       await page.setViewportSize({ width, height: width === 360 ? 620 : 800 });
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-      assert.ok(Math.abs((await measure()).center) <= 1, `centered empty composer at ${width}`);
+      const group = await measure();
+      if (group.fits) assert.ok(Math.abs(group.center) <= 1, `center the entire start group at ${width}: ${JSON.stringify(group)}`);
+      assert.ok(group.barAbove, 'the composer sits above the middle of the group');
+      const logo = dock.locator('.chat-home-brand .brand-logo');
+      assert.ok(await logo.evaluate(img => img.complete && img.naturalWidth > 0));
+      const mark = await logo.boundingBox();
+      const title = await page.locator('.chat-project-title').boundingBox();
+      assert.ok(!title || mark.y >= title.y + title.height, `brand clears the chat title at ${width}`);
+      assert.ok(mark.y >= 0 && mark.y + mark.height < (await composer.boundingBox()).y, 'brand above the composer');
+      const pins = await home.locator('.start-shortcuts').boundingBox();
+      const bar = await composer.boundingBox();
+      assert.ok(pins.y >= bar.y + bar.height && await home.evaluate(el => el.scrollWidth <= el.clientWidth), 'pins below the input');
+      const sessions = await home.locator('.start-resume').boundingBox();
+      const tasks = await home.locator('.chat-todo').boundingBox();
+      assert.ok(sessions.y >= pins.y + pins.height && tasks.y >= pins.y + pins.height, 'widgets below pins');
+      if (width === 1100) assert.ok(tasks.x > sessions.x + sessions.width && Math.abs(tasks.y - sessions.y) < 1, 'aligned widget columns');
+      else assert.ok(tasks.y >= sessions.y + sessions.height, 'stack in narrow panes');
       await page.screenshot({ path: resolve(output, `${theme}-empty-chat-${width}.png`) });
+      const modes = dock.locator('.chat-input-modes');
+      const chatButton = modes.getByRole('button', { name: 'Чат с агентом' });
+      assert.equal(await chatButton.getAttribute('aria-pressed', { timeout: 2500 }), 'true');
+      const toggle = await modes.boundingBox();
+      assert.ok(Math.abs(toggle.x - bar.x) <= 1 && toggle.y + toggle.height <= bar.y && toggle.width < bar.width,
+        `mode switch at the left above the bar: ${JSON.stringify({ toggle, bar })}`);
+      await textarea.fill('Черновик чата');
+      await modes.getByRole('button', { name: 'Веб-поиск' }).click();
+      const field = dock.getByRole('searchbox');
+      const picker = dock.getByRole('combobox', { name: 'Поисковая система' });
+      assert.equal(await field.inputValue(), '');
+      const inputRect = await field.boundingBox(), engineRect = await picker.boundingBox();
+      assert.ok(engineRect.x + engineRect.width <= inputRect.x && inputRect.width >= 105 &&
+        Math.abs(inputRect.y + inputRect.height / 2 - engineRect.y - engineRect.height / 2) <= 1);
+      await picker.click();
+      const list = dock.getByRole('listbox');
+      await list.waitFor();
+      assert.deepEqual(await list.getByRole('option').allInnerTexts().then(labels => labels.map(s => s.trim())), ['Google', 'Bing', 'DuckDuckGo']);
+      await list.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+      const details = await list.evaluate(list => {
+        const popup = list.closest(':popover-open');
+        const rect = popup.getBoundingClientRect();
+        return { filter: getComputedStyle(popup).backdropFilter, icons: list.querySelectorAll('img').length,
+          inside: rect.x >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
+          readable: list.clientWidth >= 145 && list.scrollWidth <= list.clientWidth };
+      });
+      assert.ok(details.icons === 3 && details.filter.includes('blur(') && details.inside && details.readable, JSON.stringify(details));
+      await page.screenshot({ path: resolve(output, `${theme}-engines-${width}.png`) });
+      await picker.press('Escape');
+      await list.waitFor({ state: 'detached' });
+      await picker.click();
+      await picker.press('End');
+      await picker.press('Enter');
+      assert.equal((await picker.textContent()).trim(), 'DuckDuckGo');
+      assert.ok(await field.evaluate(node => node === document.activeElement));
+      if (width === 1100) {
+        await page.evaluate(() => {
+          window.searchCalls = [];
+          window.fixtureStore.setState({ openLiveSession: (...args) => window.searchCalls.push(args) });
+        });
+        await field.fill('C++ & тест');
+        await field.press('Enter');
+        assert.deepEqual(await page.evaluate(() => window.searchCalls), [["clawbrowser:work", {
+          runtime: "clawbrowser", url: "https://duckduckgo.com/?q=" + encodeURIComponent('C++ & тест'),
+        }]]);
+        assert.equal(await page.evaluate(() => window.fixtureStore.getState().activeConversation()?.messages.length ?? 0), 0);
+      }
+      await chatButton.click();
+      assert.equal(await textarea.inputValue(), 'Черновик чата');
+      await textarea.fill('');
+    }
+    if (!fresh && !reduce) {
+      await page.evaluate(() => window.fixtureStore.setState({ customScripts: Array.from({ length: 18 }, (_, i) =>
+        ({ id: 'local-' + i, title: 'Saved script ' + i, domain: 'example.org', js: '' })) }));
+      await dock.locator('.script-wrap > button').click();
+      const menu = dock.locator('.script-menu');
+      for (const last of [false, true]) {
+        assert.ok(await menu.evaluate(async (list, end) => {
+          list.scrollTop = end ? list.scrollHeight : 0;
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const item = [...list.querySelectorAll('button')].at(end ? -1 : 0);
+          const box = item.getBoundingClientRect();
+          return item.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        }, last), `The ${last ? 'last' : 'first'} script must not be clipped by the centered dock`);
+      }
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
     }
     await textarea.fill("Первое сообщение");
-    assert.ok(Math.abs((await measure()).center) <= 1, "typing keeps the composer centered");
+    assert.ok(Math.abs((await measure()).center) <= 1, "typing keeps the group centered");
     const start = await composer.boundingBox();
     if (fresh) await composer.getByRole("button", { name: "Отправить сообщение выбранному агенту" }).click();
     else await textarea.press("Enter");
@@ -615,6 +746,7 @@ try {
       assert.ok(Math.abs(motion[0] - start.y) <= 1 && motion[0] < motion[1] && motion[1] < motion[2], JSON.stringify(motion));
     }
     await page.getByText("Первое сообщение", { exact: true }).waitFor();
+    assert.equal(await page.locator('.chat-home-brand, .chat-home, .chat-todo, .chat-input-modes, .chat-web-search').count(), 0, "the start group leaves on first send");
     const end = await measure();
     assert.ok(Math.abs(end.bottom - end.inset) <= 1, "the final position uses the rail inset");
     await textarea.fill("Второе сообщение");

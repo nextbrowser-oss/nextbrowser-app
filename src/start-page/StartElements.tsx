@@ -49,16 +49,19 @@ export function StartSuggestions({ onChoose }: { onChoose: (text: string) => voi
   </div>;
 }
 
-export function StartSessions({ sessions, busy, onResume }: {
+export function StartSessions({ sessions, busy, onResume, caption, empty }: {
   sessions: StartProfileSummary['sessions'];
   busy: boolean;
   onResume: (id: string) => void;
+  caption?: string;
+  empty?: string;
 }) {
-  if (!sessions.length) return null;
+  if (!sessions.length && !empty) return null;
   return <section className="start-resume" aria-label={translate("Continue working")}>
     <div className="start-section-head">
-      <h2>{translate("Continue where you left off")}</h2><span>{translate("This profile’s sessions")}</span>
+      <h2>{translate("Continue where you left off")}</h2><span>{caption ?? translate("This profile’s sessions")}</span>
     </div>
+    {!sessions.length && <p className="start-no-sessions">{empty}</p>}
     <div className="start-session-grid">
       {sessions.map(session => <button key={session.id} className="start-session" disabled={busy} onClick={() => onResume(session.id)}>
         <span className="start-session-top">
