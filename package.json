@@ -140,10 +140,12 @@
     },
     "dmg": {
       "title": "Nextbrowser Setup",
+      "background": "build/dmg-background.png",
+      "iconSize": 96,
       "contents": [
-        { "x": 180, "y": 105, "type": "file", "name": "Install Nextbrowser.app" }
+        { "x": 180, "y": 185, "type": "file", "name": "Install Nextbrowser.app" }
       ],
-      "window": { "width": 360, "height": 210 }
+      "window": { "width": 540, "height": 380 }
     },
     "win": {
       "extraResources": [
