@@ -1754,6 +1754,8 @@ function initializeMultiloginCredential() {
       multiloginAccount = undefined;
       multiloginFolders = undefined;
       multiloginCredentialLoadError = error?.message || String(error);
+      // A locked keychain: load again on the next status check.
+      if (error?.transient) multiloginCredentialLoadPromise = undefined;
     }
   })();
   return multiloginCredentialLoadPromise;
@@ -1847,13 +1849,16 @@ async function multiloginStatus() {
     return { ...status, error: error?.message || String(error) };
   }
 }
-async function connectMultilogin({ bearerToken, credentials }) {
+// method ("password", "browser" or "token") picks the recovery step an
+// expired bearer names. Requests follow the system proxy like the window does.
+async function connectMultilogin({ bearerToken, credentials, method = credentials ? "password" : "token" }) {
   await initializeMultiloginCredential();
   if (!await multiloginCredentialStore?.available()) {
     throw userError("Secure credential storage is unavailable on this device.");
   }
-  const token = credentials ? await signInMultilogin(credentials) : bearerToken;
-  const automationToken = await exchangeAutomationToken({ bearerToken: token });
+  const fetchImpl = (...request) => systemProxy.fetch(...request);
+  const token = credentials ? await signInMultilogin(credentials, fetchImpl) : bearerToken;
+  const automationToken = await exchangeAutomationToken({ bearerToken: token, fetchImpl, method });
   const account = multiloginAccountFromTokens(token, automationToken);
   const folders = account?.workspaceId && account.workspaceId === multiloginAccount?.workspaceId ? multiloginFolders : undefined;
   const profiles = await loadMultiloginProfiles(automationToken, folders);
@@ -2782,10 +2787,15 @@ async function invokeCommand(command, args = {}, sender) {
       }
     }
     case "multilogin_status": return await multiloginStatus();
+    // The saved connection only, with no Multilogin API or nbc call.
+    case "multilogin_local_status": {
+      await initializeMultiloginCredential();
+      const status = await multiloginLocalStatus();
+      return { ...status, valid: status.connected && !status.error };
+    }
     case "multilogin_connect": return await connectMultilogin({ bearerToken: args.bearerToken });
     case "multilogin_login_password": return await connectMultilogin({ credentials: { email: args.email, password: args.password } });
-    case "multilogin_login_open": return await multiloginLogin.open(sender);
-    case "multilogin_login_complete": return await multiloginLogin.complete(sender, bearerToken => connectMultilogin({ bearerToken }));
+    case "multilogin_login_open": return await multiloginLogin.open(sender, bearerToken => connectMultilogin({ bearerToken, method: "browser" }));
     case "multilogin_login_cancel": return multiloginLogin.cancel(sender);
     case "multilogin_disconnect": return await disconnectMultilogin();
     case "multilogin_profile_create": return await createMultiloginProfile(args);
@@ -4408,7 +4418,8 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
     }
     ipcMain.handle("nextbrowser:invoke", async (event, command, args) => {
       if (miniApps().isGuest(event.sender) || workspaceApps.isGuest(event.sender)) throw Error("Desktop commands are unavailable.");
-      if (command === "multilogin_login_password") {
+      // Both connect without another click, so only the desktop window may start them.
+      if (command === "multilogin_login_password" || command === "multilogin_login_open") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
           throw userError("Open Multilogin in the desktop window.");
