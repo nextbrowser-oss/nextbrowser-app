@@ -126,7 +126,8 @@ test('Safari bookmarks and history are found and bookmarks import into a profile
   assert.deepEqual(roots.other.children.map(c => c.name),['Menu','Reading List']);
   assert.equal((await call('choose_source')).items.bookmarks.imported,true);
   // Without Full Disk Access macOS refuses to open the files; the scan asks for access instead of listing a broken source.
-  const history = path.join(safari.dir, 'History.db');
+  // Match inspectSource's canonical path even when TEMP has different casing or a short name.
+  const history = path.join(await fs.realpath(safari.dir), 'History.db');
   if (process.platform === 'win32') {
     // Windows chmod does not deny reads. Simulate macOS refusing this file only.
     const open = fs.open;
