@@ -46,6 +46,18 @@ function entry(key, value) {
   return Buffer.concat([varint(0), varint(keyBytes.length), varint(valueBytes.length), keyBytes, valueBytes]);
 }
 
+// Write-ahead log record: [key][vlen][0x01 + value] — no varint headers, no trailer.
+function logEntry(key, value) {
+  const varint = (n) => {
+    const out = [];
+    while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>= 7; }
+    out.push(n);
+    return Buffer.from(out);
+  };
+  const valueBytes = Buffer.concat([Buffer.from([0x01]), Buffer.from(value, "utf8")]);
+  return Buffer.concat([Buffer.from(key, "utf8"), varint(valueBytes.length), valueBytes]);
+}
+
 const KEY = "CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.idToken";
 
 function fakeFetch(handler) {
@@ -91,7 +103,7 @@ test("refreshes an expired token through Cognito and returns the new bearer", as
     await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, expired));
     await fs.writeFile(
       path.join(dir, "000006.log"),
-      entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque.refresh"),
+      logEntry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque.refresh"),
     );
     const got = await getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now });
     assert.equal(got, fresh);
@@ -127,7 +139,7 @@ test("treats a rejected refresh grant as no authorization available", async () =
     await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, expired));
     await fs.writeFile(
       path.join(dir, "000006.log"),
-      entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "dead"),
+      logEntry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "dead"),
     );
     const got = await getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now });
     assert.equal(got, null);
@@ -142,7 +154,7 @@ test("throws transient Cognito failures instead of hiding them", async () => {
     await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, expired));
     await fs.writeFile(
       path.join(dir, "000006.log"),
-      entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque"),
+      logEntry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque"),
     );
     await assert.rejects(
       getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now }),
@@ -189,9 +201,40 @@ test("takes the newest expiry when several token generations survive", async () 
   const fresh = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 3600 });
   await withSessionDir(async (dir) => {
     await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, old));
-    await fs.writeFile(path.join(dir, "000006.log"), entry(KEY, fresh));
+    await fs.writeFile(path.join(dir, "000006.log"), logEntry(KEY, fresh));
     const got = await getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl: async () => ({ ok: true, json: async () => ({}) }), now: () => now });
     assert.equal(got, fresh);
+  });
+});
+
+test("a torn later generation cannot mask a good earlier token", async () => {
+  const now = Date.now();
+  const good = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 3600 });
+  await withSessionDir(async (dir) => {
+    await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, good));
+    // A later table holds a value that scans as a token slot but decodes to nothing useful.
+    await fs.writeFile(path.join(dir, "000008.ldb"), entry(KEY, "not-a-real-token"));
+    const got = await getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl: async () => ({ ok: true, json: async () => ({}) }), now: () => now });
+    assert.equal(got, good);
+  });
+});
+
+test("matches the active identity despite trailing bytes on LastAuthUser", async () => {
+  const now = Date.now();
+  const older = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 1800 });
+  const newer = idToken({ username: "google_999", exp: Math.floor(now / 1000) + 3600 });
+  await withSessionDir(async (dir) => {
+    await fs.writeFile(
+      path.join(dir, "000005.ldb"),
+      Buffer.concat([
+        entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.idToken", older),
+        entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_999.idToken", newer),
+        // The stored run overshot the value by two bytes.
+        entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.LastAuthUser", "google_123S0"),
+      ]),
+    );
+    const got = await getMultiloginSessionToken({ platform: "win32", leveldbDir: dir, fetchImpl: async () => ({ ok: true, json: async () => ({}) }), now: () => now });
+    assert.equal(got, older);
   });
 });
 
@@ -285,7 +328,7 @@ test("getMultiloginSession refreshes an expired token and reports the new expiry
     await fs.writeFile(path.join(dir, "000005.ldb"), entry(KEY, expired));
     await fs.writeFile(
       path.join(dir, "000006.log"),
-      entry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque.refresh"),
+      logEntry("CognitoIdentityServiceProvider.11bidrrscoabcd565g7a7m163p.google_123.refreshToken", "opaque.refresh"),
     );
     const session = await getMultiloginSession({ platform: "win32", leveldbDir: dir, fetchImpl, now: () => now });
     assert.equal(session.token, fresh);

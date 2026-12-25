@@ -103,16 +103,43 @@ function sessionFileOrder(name) {
   return match ? { file: name, number: Number(match[1]), log: match[2].toLowerCase() === "log" } : null;
 }
 
-function readStoredValue(buffer, pattern) {
-  // The pattern is the tail of the stored key, so the value always starts len(pattern) bytes after
-  // the match plus the trailer. A match inside a token value or another key fails the marker check.
+function readVarint(buffer, pos) {
+  let result = 0;
+  let shift = 0;
+  let at = pos;
+  while (true) {
+    if (at >= buffer.length || shift > 35) return null;
+    const b = buffer[at];
+    at += 1;
+    result |= (b & 0x7f) << shift;
+    if (!(b & 0x80)) return { value: result, next: at };
+    shift += 7;
+  }
+}
+
+function readStoredValue(buffer, pattern, layout) {
+  // leveldb packs table entries as [shared][nonshared][vlen][key + 8-byte trailer][value], while
+  // the write-ahead log stores [key][vlen][value] per record. The log carries the exact value
+  // length, so it is read precisely; tables fall back to scanning the stored characters, which is
+  // exact for token values and re-validated by their contents anyway.
   const found = [];
   let from = 0;
   while (true) {
     const at = buffer.indexOf(pattern, from);
     if (at === -1) break;
     from = at + 1;
-    const valueStart = at + pattern.length + INTERNAL_KEY_TRAILER_BYTES;
+    const keyEnd = at + pattern.length;
+    if (layout === "log") {
+      const parsed = readVarint(buffer, keyEnd);
+      if (!parsed || parsed.value < 1 || parsed.next + parsed.value > buffer.length) continue;
+      if (buffer[parsed.next] !== STRING_VALUE_MARKER) continue;
+      found.push(buffer.subarray(parsed.next + 1, parsed.next + parsed.value).toString("utf8"));
+      continue;
+    }
+    // The pattern is the tail of the stored key, so the value always starts len(pattern) bytes
+    // after the match plus the trailer. A match inside a token value or another key fails the
+    // marker check.
+    const valueStart = keyEnd + INTERNAL_KEY_TRAILER_BYTES;
     if (valueStart >= buffer.length || buffer[valueStart] !== STRING_VALUE_MARKER) continue;
     let end = valueStart + 1;
     while (end < buffer.length && VALUE_CHARACTERS.has(String.fromCharCode(buffer[end]))) end += 1;
@@ -122,8 +149,6 @@ function readStoredValue(buffer, pattern) {
   return found;
 }
 
-// A file is read whole; a parse that walks off the end (torn write, compaction mid-read) only
-// drops candidates, and the caller re-checks every token's contents anyway.
 async function scanSessionFile(filePath) {
   let buffer;
   try {
@@ -131,9 +156,10 @@ async function scanSessionFile(filePath) {
   } catch {
     return null;
   }
+  const layout = /\.log$/i.test(filePath) ? "log" : "ldb";
   const scanned = {};
   for (const field of FIELDS) {
-    const values = readStoredValue(buffer, field);
+    const values = readStoredValue(buffer, field, layout);
     if (values.length) scanned[field] = values;
   }
   return Object.keys(scanned).length ? scanned : null;
@@ -207,6 +233,21 @@ async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
   return typeof idToken === "string" && idToken.trim() ? idToken.trim() : null;
 }
 
+// LastAuthUser names the active identity, but a table value run can overshoot its end by a couple
+// of bytes, so an identity is matched exactly first and then by a short trailing allowance.
+function pickLastAuthUser(values, identities) {
+  for (const value of values) {
+    if (identities.some((session) => session.username === value)) return value;
+  }
+  for (const value of values) {
+    const match = identities.find(
+      (session) => session.username && value.startsWith(session.username) && value.length - session.username.length <= 4,
+    );
+    if (match) return match.username;
+  }
+  return "";
+}
+
 /**
  * Returns the signed-in account's session from the Desktop app's storage: the bearer token,
  * its expiry (seconds since the epoch) and the username of the active identity, or null when no
@@ -235,16 +276,19 @@ async function getMultiloginSession(options = {}) {
     return null;
   }
 
-  // Later sources overwrite earlier per field, so the newest write of every field wins; token
-  // selection then re-checks expiries across whatever survives.
+  // Every source contributes its candidates: a superseded or torn generation can never mask a
+  // good one, because selection re-checks expiries and contents across the whole pool.
   let scanned = {};
   for (const { file } of files) {
     const part = await scanSessionFile(path.join(leveldbDir, file));
-    if (part) scanned = { ...scanned, ...part };
+    if (!part) continue;
+    for (const [field, values] of Object.entries(part)) {
+      scanned[field] = [...(scanned[field] || []), ...values];
+    }
   }
 
-  const lastAuthUser = scanned.LastAuthUser?.[scanned.LastAuthUser.length - 1] || "";
-  const best = selectBestSession(scanned, lastAuthUser, now);
+  const identities = (scanned.idToken || []).map((token) => tokenSession(token, "id")).filter(Boolean);
+  const best = selectBestSession(scanned, pickLastAuthUser(scanned.LastAuthUser || [], identities), now);
   if (!best) return null;
   if (best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) {
     return { token: best.token, exp: best.exp, username: best.username };
