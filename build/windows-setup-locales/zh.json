@@ -68,5 +68,19 @@
   "Invalid setup options": "安装选项无效",
   "Browser executable was not found": "找不到浏览器可执行文件",
   "Test page did not render": "无法显示测试页面",
-  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser 压缩包的 SHA-256 校验值不匹配"
+  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser 压缩包的 SHA-256 校验值不匹配",
+  "Stopping…": "正在停止…",
+  "Installing browsers…": "正在安装浏览器…",
+  "Connecting your account…": "正在连接帐户…",
+  "Installed": "已安装",
+  "Waiting": "等待中",
+  "Checking…": "正在检查…",
+  "Waiting for network…": "正在等待网络…",
+  "Installing…": "正在安装…",
+  "Preparing…": "正在准备…",
+  "Back": "返回",
+  "Already installed": "已安装",
+  "Updated": "已更新",
+  "Installation complete": "安装完成",
+  "Quit Nextbrowser and retry.": "请退出 Nextbrowser 后重试。"
 }
