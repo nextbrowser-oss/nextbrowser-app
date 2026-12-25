@@ -46,7 +46,11 @@ function fixture(overrides = {}) {
     desktopAgentContext: () => ({ desktopSettings: { effective: {} } }),
     mcpProfileScope: () => ({}), miniAppMcp: { turnContext: () => "" },
     fs: {
-      mkdir: async () => {}, writeFile: async file => files.add(file), unlink: async file => files.delete(file),
+      mkdir: async () => {}, unlink: async file => files.delete(file),
+      open: async file => {
+        files.add(file);
+        return { writeFile: async () => {}, close: async () => {} };
+      },
     },
     builtinAgentSettings: () => ({ provider: "custom", model: "fixture", baseURL: "https://agent.invalid/v1" }),
     managedAgentEndpoint: async () => undefined, builtinAgentKeys: () => ({ load: async () => "" }),
@@ -109,6 +113,55 @@ for (const [agentId, setup, boundary] of [
     app.assertClean();
   });
 }
+
+test("scope files use a private, exclusive name per run, independent of the stored reply ID", async () => {
+  const created = [], removed = [];
+  const app = fixture({ fs: {
+    mkdir: async () => {},
+    open: async (file, flags, mode) => {
+      created.push(file);
+      assert.equal(flags, "wx");
+      assert.equal(mode, 0o600);
+      return { writeFile: async () => {}, close: async () => {} };
+    },
+    unlink: async file => removed.push(file),
+  } });
+  await app.run("codex");
+  await app.run("codex");
+  assert.equal(new Set(created).size, 2);
+  for (const file of created) {
+    assert.equal(path.dirname(file), path.join("fixture", "chat-scopes"));
+    assert.match(path.basename(file), /^[a-f0-9-]{36}\.json$/);
+  }
+  assert.deepEqual(removed, created);
+});
+
+test("a failed scope creation cannot delete an existing file", async () => {
+  const removed = [];
+  const fail = async () => { throw Object.assign(Error("exists"), { code: "EEXIST" }); };
+  const app = fixture({ fs: { mkdir: async () => {}, open: fail, writeFile: fail, unlink: async file => removed.push(file) } });
+  await assert.rejects(app.run("codex"), { code: "EEXIST" });
+  assert.deepEqual(removed, []);
+  assert.deepEqual(app.calls, []);
+  app.assertClean();
+});
+
+test("a failed scope write closes and removes only the newly created file", async () => {
+  const steps = [];
+  const app = fixture({ fs: {
+    mkdir: async () => {},
+    open: async file => ({
+      writeFile: async () => { throw Error("disk full"); },
+      close: async () => steps.push(["close", file]),
+    }),
+    unlink: async file => steps.push(["remove", file]),
+  } });
+  await assert.rejects(app.run("codex"), /disk full/);
+  assert.deepEqual(steps.map(([op]) => op), ["close", "remove"]);
+  assert.equal(steps[0][1], steps[1][1]);
+  assert.deepEqual(app.calls, []);
+  app.assertClean();
+});
 
 test("failed setup releases the scope and reply ID without swallowing the error", async () => {
   const app = fixture({ resolveOrInstallNextctl: async () => { throw Error("setup failed"); } });

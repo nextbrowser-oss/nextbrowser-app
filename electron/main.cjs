@@ -3650,8 +3650,13 @@ async function invokeCommand(command, args = {}, sender) {
         const profileScopeDir = path.join(nextbrowserRuntimeRoot(), "chat-scopes");
         await fs.mkdir(profileScopeDir, { recursive: true });
         dispatch.signal.throwIfAborted();
-        profileScopeFile = path.join(profileScopeDir, `${args.replyId}.json`);
-        await fs.writeFile(profileScopeFile, JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection)), "utf8");
+        // A restored reply ID is data, not a filename. Only clean up a file
+        // we successfully created, including when writing its contents fails.
+        const scopePath = path.join(profileScopeDir, `${randomUUID()}.json`);
+        const scopeData = JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection));
+        const scopeHandle = await fs.open(scopePath, "wx", 0o600);
+        profileScopeFile = scopePath;
+        await scopeHandle.writeFile(scopeData, "utf8").finally(() => scopeHandle.close());
         dispatch.signal.throwIfAborted();
         // A plain run is a one-shot call with nothing of the chat around it: no
         // workspace instructions, no Clawbrowser MCP, and a working directory of
