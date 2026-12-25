@@ -1208,19 +1208,29 @@ function mergePendingProjects<T extends { id: string; updatedAt: number }>(activ
   return [...merged.values()];
 }
 
-async function restorePendingProjects(ownerId: string): Promise<void> {
+// Only issued disk writes hold up the next handoff. A slow archive read can
+// be abandoned; a rejected write must not hide a still-running sibling.
+let handoffWriteTail = Promise.resolve();
+function trackHandoffWrites(...writes: Promise<unknown>[]) {
+  handoffWriteTail = Promise.allSettled([handoffWriteTail, ...writes]).then(() => {});
+  return Promise.all(writes);
+}
+
+async function restorePendingProjects(ownerId: string, isCurrent: () => boolean): Promise<void> {
   const name = await projectRecoveryFile(ownerId);
+  if (!isCurrent()) return;
   const raw = await invoke<string | null>("app_data_read", { name });
-  if (!raw) return;
+  if (!isCurrent() || !raw) return;
   const pending: ProjectRecovery | null = JSON.parse(raw);
   if (!pending) return;
   const active = useStore.getState();
   const workspaces = mergePendingProjects(active.workspaces, pending.workspaces);
   const conversations = mergePendingProjects(active.conversations, pending.conversations.map(normalizeConversation));
-  await Promise.all([
-    saveWorkspaces(workspaces),
+  await trackHandoffWrites(
+    saveWorkspaces(workspaces, isCurrent),
     invoke("app_data_write", { name: "conversations.json", content: JSON.stringify(accountSnapshot(conversations)) }),
-  ]);
+  );
+  if (!isCurrent()) return;
   const activeWorkspaceId = [active.activeWorkspaceId, pending.activeWorkspaceId].find(
     id => workspaces.some(workspace => workspace.id === id),
   ) ?? workspaces[0]?.id;
@@ -1230,45 +1240,59 @@ async function restorePendingProjects(ownerId: string): Promise<void> {
     projectRevisions: { ...pending.projectRevisions, ...active.projectRevisions },
     workspaceRevisions: { ...pending.workspaceRevisions, ...active.workspaceRevisions },
   });
-  await invoke("app_data_write", { name, content: "null" });
+  if (isCurrent()) await trackHandoffWrites(invoke("app_data_write", { name, content: "null" }));
 }
 
 // Schedules are local-only. The active-account cache is wiped on sign-out to
 // prevent another account from seeing it, so retain a separate copy keyed by
 // the verified account owner before that wipe.
-async function archiveAccountSchedules(ownerId: string, runs: ScheduledRun[]): Promise<void> {
+async function archiveAccountSchedules(ownerId: string, runs: ScheduledRun[], isCurrent = () => true): Promise<void> {
   const archive = await loadJson<Record<string, ScheduledRun[]>>(ACCOUNT_SCHEDULE_ARCHIVE_FILE, {});
+  if (!isCurrent()) return;
   archive[ownerId] = serializeSchedules(runs);
-  await saveJson(ACCOUNT_SCHEDULE_ARCHIVE_FILE, archive);
-}
-
-async function restoreAccountSchedules(ownerId: string): Promise<void> {
-  const archive = await loadJson<Record<string, ScheduledRun[]>>(ACCOUNT_SCHEDULE_ARCHIVE_FILE, {});
-  if (!Object.prototype.hasOwnProperty.call(archive, ownerId)) return;
-  const runs = Array.isArray(archive[ownerId]) ? archive[ownerId].map(normalizeSchedule) : [];
-  useStore.setState({ scheduledRuns: runs });
-  await saveJson("scheduled-runs.json", serializeSchedules(runs));
+  await trackHandoffWrites(saveJson(ACCOUNT_SCHEDULE_ARCHIVE_FILE, archive));
 }
 
 // Private scripts and workflow skills have a cloud copy, but their editable
 // source lives in the local cache. Preserve that source across sign-out while
 // keeping it isolated from other accounts.
-async function archiveAccountAuthoredContent(ownerId: string, scripts: CustomScript[], skills: BrowserWorkflowSkill[]): Promise<void> {
+async function archiveAccountAuthoredContent(ownerId: string, scripts: CustomScript[], skills: BrowserWorkflowSkill[], isCurrent = () => true): Promise<void> {
   const archive = await loadJson<Record<string, { scripts: CustomScript[]; skills: BrowserWorkflowSkill[] }>>(ACCOUNT_AUTHORING_ARCHIVE_FILE, {});
+  if (!isCurrent()) return;
   archive[ownerId] = { scripts, skills };
-  await saveJson(ACCOUNT_AUTHORING_ARCHIVE_FILE, archive);
+  await trackHandoffWrites(saveJson(ACCOUNT_AUTHORING_ARCHIVE_FILE, archive));
 }
 
-async function restoreAccountAuthoredContent(ownerId: string): Promise<void> {
-  const archive = await loadJson<Record<string, { scripts: CustomScript[]; skills: BrowserWorkflowSkill[] }>>(ACCOUNT_AUTHORING_ARCHIVE_FILE, {});
-  if (!Object.prototype.hasOwnProperty.call(archive, ownerId)) return;
-  const scripts = Array.isArray(archive[ownerId]?.scripts) ? archive[ownerId].scripts.map(normalizeScript) : [];
-  const skills = Array.isArray(archive[ownerId]?.skills) ? archive[ownerId].skills.map(normalizeWorkflowSkill) : [];
-  useStore.setState({ customScripts: scripts, localSkills: skills });
-  await Promise.all([
-    saveJson("custom-scripts.json", serializeScripts(scripts)),
-    saveJson("local-skills.json", serializeWorkflowSkills(skills)),
+async function restoreAccountArchives(ownerId: string, isCurrent: () => boolean): Promise<void> {
+  // Do not stamp a half-restored cache: the next login would archive empty
+  // arrays over the owner's unread schedules or scripts.
+  const [schedules, authored] = await Promise.all([
+    loadJson<Record<string, ScheduledRun[]>>(ACCOUNT_SCHEDULE_ARCHIVE_FILE, {}),
+    loadJson<Record<string, { scripts: CustomScript[]; skills: BrowserWorkflowSkill[] }>>(ACCOUNT_AUTHORING_ARCHIVE_FILE, {}),
   ]);
+  if (!isCurrent()) return;
+  const restored: Partial<State> = {};
+  if (Object.prototype.hasOwnProperty.call(schedules, ownerId)) {
+    restored.scheduledRuns = Array.isArray(schedules[ownerId]) ? schedules[ownerId].map(normalizeSchedule) : [];
+  }
+  if (Object.prototype.hasOwnProperty.call(authored, ownerId)) {
+    restored.customScripts = Array.isArray(authored[ownerId]?.scripts) ? authored[ownerId].scripts.map(normalizeScript) : [];
+    restored.localSkills = Array.isArray(authored[ownerId]?.skills) ? authored[ownerId].skills.map(normalizeWorkflowSkill) : [];
+  }
+  settingsStorage.setItem(CACHED_ACCOUNT_OWNER_KEY, ownerId);
+  useStore.setState(restored);
+  if (isCurrent()) await trackHandoffWrites(...restoredContentWrites(restored));
+}
+
+function restoredContentWrites(restored: Partial<State>, cleared?: Set<string>) {
+  const writes: Promise<void>[] = [];
+  const restore = (name: string, data: unknown) => {
+    if (!cleared || cleared.has(name)) writes.push(saveJson(name, data));
+  };
+  if (restored.scheduledRuns) restore("scheduled-runs.json", serializeSchedules(restored.scheduledRuns));
+  if (restored.customScripts) restore("custom-scripts.json", serializeScripts(restored.customScripts));
+  if (restored.localSkills) restore("local-skills.json", serializeWorkflowSkills(restored.localSkills));
+  return writes;
 }
 
 function activeConversationStorageKey(agentId: string, workspaceId?: string): string {
@@ -1346,17 +1370,28 @@ async function nextctlEnvelope<T>(
 
 // Workspace changes must reach the desktop file. A localStorage fallback can
 // otherwise appear successful but be shadowed by the old file after restart.
-async function saveWorkspaces(workspaces: Workspace[]): Promise<void> {
-  await invoke("app_data_write", { name: "workspaces.json", content: JSON.stringify(workspaces, null, 2) });
+let workspaceWriteTail: Promise<void> = Promise.resolve();
+function saveWorkspaces(workspaces: Workspace[], isCurrent = () => true): Promise<void> {
+  const content = JSON.stringify(workspaces, null, 2);
+  workspaceWriteTail = workspaceWriteTail.catch(() => {}).then(() =>
+    isCurrent() ? invoke<void>("app_data_write", { name: "workspaces.json", content }) : undefined,
+  );
+  return workspaceWriteTail;
 }
 
 // Account-owned entities must never survive a successful account switch. The
 // backend is the source of truth; these files are only the active account's
 // working cache and must not be offered to the next account for sync.
-async function clearAccountEntityCache(): Promise<void> {
+async function clearAccountEntityCache(isCurrent = () => true, cleared?: Set<string>): Promise<void> {
+  // An epoch check cannot cancel a disk write already sent to Electron.
+  // Queue the wipe behind those writes, not behind the entire network sync.
+  const clearFile = async (name: string, content: string) => {
+    await invoke("app_data_write", { name, content });
+    cleared?.add(name);
+  };
+  await trackHandoffWrites(saveWorkspaces([], isCurrent).then(() => cleared?.add("workspaces.json")));
+  if (!isCurrent()) return;
   const emptyFiles: Record<string, string> = {
-    "conversations.json": JSON.stringify(accountSnapshot([])),
-    "workspaces.json": "[]",
     "scheduled-runs.json": "[]",
     "custom-scripts.json": "[]",
     "local-skills.json": "[]",
@@ -1375,9 +1410,15 @@ async function clearAccountEntityCache(): Promise<void> {
     [REDDIT_MONITOR_FEED_FILE]: "null",
     ...Object.fromEntries(socialEngines().flatMap((spec) => [[spec.files.state, "null"], [spec.files.feed, "null"]])),
   };
-  await Promise.all(Object.entries(emptyFiles).map(([name, content]) =>
-    invoke("app_data_write", { name, content }),
-  ));
+  await trackHandoffWrites(...Object.entries(emptyFiles).map(([name, content]) => clearFile(name, content)));
+  if (!isCurrent()) return;
+  // A workspace-less draft may have no cloud copy. Keep the stamped file
+  // intact if any other part of the wipe fails.
+  await trackHandoffWrites(clearFile("conversations.json", JSON.stringify(accountSnapshot([]))));
+}
+
+// Commit the stamp change synchronously with unmounting the former owner.
+function clearAccountCacheSettings() {
   for (let index = settingsStorage.length - 1; index >= 0; index -= 1) {
     const key = settingsStorage.key(index);
     if (key?.startsWith("activeConversationId:") || key === "activeWorkspaceId" || key === CACHED_ACCOUNT_OWNER_KEY) {
@@ -1403,6 +1444,9 @@ function emptyAccountOwnedCaches(): Partial<State> {
     workspaces: [],
     activeWorkspaceId: undefined,
     activeConvId: {},
+    terminalChat: false,
+    projectRevisions: {},
+    workspaceRevisions: {},
     scheduledRuns: [],
     customScripts: [],
     localSkills: [],
@@ -1434,9 +1478,12 @@ function emptyAccountOwnedCaches(): Partial<State> {
   };
 }
 
-// An expired identity can leave account drafts but no workspace. Keep them
-// out of the local home while waiting for their owner to reconnect.
-let suspendedAccountChats: Pick<State, "conversations" | "activeConvId" | "terminalChat"> | undefined;
+// An expired identity or a failed cache wipe can leave account drafts but no
+// workspace. Only the stamped owner may resume the suspended history.
+let suspendedAccountChats: Partial<State> | undefined;
+// Until the stamp is removed, an interrupted wipe can be repaired from the
+// still-mounted (or suspended) history, but only by its verified owner.
+let interruptedWipe: { ownerId: string; cleared: Set<string> } | undefined;
 
 // Agent connections belong to the machine; jobs belong to a single history.
 function idleRuntimes() {
@@ -1455,12 +1502,30 @@ function stoppedReply(message: ChatMessage): ChatMessage {
 
 // Once the credential has changed, no more writes may reach the old
 // account cache, even while the installation file is still being read.
-let discardingAccount = false;
+let discardingAccount: "clearing" | "loading-guest" | undefined;
 
-async function stopHistoryJobs() {
+// Project IPC reads the saved credential on each request. Retire the current
+// sync before replacing it, even if validation fails or returns the same owner.
+// Do not stop local agent turns until we know the history is actually changing.
+let credentialEpoch = 0;
+function retireProjectSync() {
+  if (projectSyncTimer) clearTimeout(projectSyncTimer);
+  projectSyncTimer = undefined;
+  applyingCloudProjects = false;
+}
+
+function beginCredentialChange() {
+  const credential = ++credentialEpoch;
+  retireProjectSync();
+  useStore.setState({ authed: false, projectsSyncing: false });
+  return credential;
+}
+
+async function stopHistoryJobs({ signedOut = false } = {}) {
   // Invalidate consumers before the first await: one may be waiting on a
   // login probe, a disk write or a process that won't settle until later.
   accountEpoch++;
+  retireProjectSync();
   vpsSetupReservations = 0;
   scheduledStartsInFlight.clear();
   scheduledStartRetryAt.clear();
@@ -1471,7 +1536,7 @@ async function stopHistoryJobs() {
       ? stoppedReply(m) : m);
     return messages.some((m, i) => m !== c.messages[i]) ? { ...c, messages, updatedAt: now() } : c;
   });
-  useStore.setState({ conversations, runtime: idleRuntimes(), profileChatOwners: {} });
+  useStore.setState({ conversations, runtime: idleRuntimes(), profileChatOwners: {}, projectsSyncing: false });
   if (state.localSessions && conversations.some((c, i) => c !== state.conversations[i])) {
     void persistConvs(conversations);
   }
@@ -1485,11 +1550,17 @@ async function stopHistoryJobs() {
   replyProfileBaselines.clear();
   await Promise.all(Object.values(state.runtime).map(async ({ runningReplyId: replyId }) => {
     if (!replyId) return;
-    await invoke("agent_terminate", { replyId });
+    try {
+      await invoke("agent_terminate", { replyId });
+    } catch (error) {
+      // A removed credential cannot be restored. Finish logout even when
+      // the process is already gone; its events were invalidated above.
+      if (!signedOut) throw error;
+    }
   }));
 }
 
-async function leaveLocalSessions() {
+async function leaveLocalSessions(isCurrent: () => boolean) {
   // A failed guest write must neither fail login nor poison the account's
   // durability boundary. Keep the latest edits in this renderer for retry.
   // An edit can arrive while an earlier snapshot is still being written.
@@ -1497,6 +1568,7 @@ async function leaveLocalSessions() {
   do {
     tail = flushConversations();
     await tail.catch(() => {});
+    if (!isCurrent()) return;
   } while (tail !== conversationWriteTail);
   const current = useStore.getState();
   unsavedLocal = current.localSessions === "ready" ? undefined : current.conversations;
@@ -1515,48 +1587,96 @@ async function leaveLocalSessions() {
 // re-authenticates without restarting — a token can expire mid-session and
 // reopen the sign-in modal for a different account without ever going
 // through logout()'s cache wipe.
-async function guardAgainstForeignAccountCache(): Promise<void> {
-  const { localSessions, accountOwnerId: ownerId } = useStore.getState();
+async function guardAgainstForeignAccountCache(credential: number): Promise<string | undefined> {
+  const { accountOwnerId: ownerId } = useStore.getState();
+  const isCurrent = () => credential === credentialEpoch && ownerId === useStore.getState().accountOwnerId;
+  await handoffWriteTail;
+  if (!ownerId || !isCurrent()) return;
+  const { localSessions } = useStore.getState();
   const cachedOwnerId = settingsStorage.getItem(CACHED_ACCOUNT_OWNER_KEY) || undefined;
-  const foreignOwner = ownerId && cachedOwnerId !== ownerId ? cachedOwnerId : undefined;
-  if (foreignOwner && !localSessions) discardingAccount = true;
+  const foreignOwner = cachedOwnerId !== ownerId ? cachedOwnerId : undefined;
+  // A verified login supersedes a pending guest read after either logout
+  // or a failed wipe, including a retry by the original cache owner.
+  if (discardingAccount === "loading-guest") {
+    accountEpoch++;
+    // A guest read can be abandoned. An issued migration, including its
+    // read/modify/write of conversations.json, must finish before handoff.
+    await flushConversations().catch(() => {});
+    if (!isCurrent()) return;
+    useStore.setState({ loggingOut: false });
+  }
+  const discardingForeignCache = foreignOwner && !localSessions;
+  // Take over the write gate from any cancelled attempt, even if its
+  // archive read is still pending and this is a same-owner retry.
+  discardingAccount = discardingForeignCache ? "clearing" : undefined;
   try {
     if (localSessions || foreignOwner) await stopHistoryJobs();
+    if (!isCurrent()) return;
     // Serialize marking with migration cleanup. Keep the guest mounted until
     // the shared file is safe, including edits made while it was busy.
     if (localSessions) {
-      conversationWriteTail = flushConversations().catch(() => {}).then(protectUnmigratedSessions);
+      conversationWriteTail = flushConversations().catch(() => {}).then(() => isCurrent() ? protectUnmigratedSessions() : undefined);
       await conversationWriteTail;
-    } else if (hasPendingLocalChanges()) await protectUnmigratedSessions();
+    } else if (hasPendingLocalChanges()) await trackHandoffWrites(protectUnmigratedSessions());
+    if (!isCurrent()) return;
     if (foreignOwner) {
       if (!localSessions) await flushConversations();
-      await archiveAccountSchedules(foreignOwner, useStore.getState().scheduledRuns);
-      await archiveAccountAuthoredContent(foreignOwner, useStore.getState().customScripts, useStore.getState().localSkills);
+      if (!isCurrent()) return;
+      const previous = { ...useStore.getState(), ...suspendedAccountChats };
+      await archiveAccountSchedules(foreignOwner, previous.scheduledRuns, isCurrent);
+      if (!isCurrent()) return;
+      await archiveAccountAuthoredContent(foreignOwner, previous.customScripts, previous.localSkills, isCurrent);
+      if (!isCurrent()) return;
       profileRefreshGeneration += 1;
-      await clearAccountEntityCache();
+      if (interruptedWipe?.ownerId !== foreignOwner) interruptedWipe = { ownerId: foreignOwner, cleared: new Set() };
+      await clearAccountEntityCache(isCurrent, interruptedWipe.cleared);
+      if (!isCurrent()) return;
     }
-    if (localSessions) await leaveLocalSessions();
+    if (localSessions) await leaveLocalSessions(isCurrent);
   } catch (error) {
+    if (!isCurrent()) return;
     setAnalyticsUserId(undefined);
-    useStore.setState({ authed: false, accountOwnerId: undefined, accountEmail: undefined, accountName: undefined, accountCreatedAt: undefined });
+    const signedOut = { authed: false, accountOwnerId: undefined, accountEmail: undefined, accountName: undefined, accountCreatedAt: undefined };
+    if (discardingForeignCache) {
+      // Never publish a guest identity with the old account's history or
+      // write destination, even for a single store notification.
+      const reset = emptyAccountOwnedCaches();
+      const previous = useStore.getState();
+      suspendedAccountChats = Object.fromEntries((Object.keys(reset) as (keyof State)[]).map(key => [key, previous[key]]));
+      discardingAccount = "loading-guest";
+      const local = await loadLocalSessions([], isCurrent);
+      if (isCurrent()) useStore.setState({ ...reset, ...local, ...signedOut });
+    } else useStore.setState(signedOut);
     throw error;
   } finally {
-    if (foreignOwner && !localSessions) discardingAccount = false;
+    if (discardingForeignCache && credential === credentialEpoch) discardingAccount = undefined;
   }
-  if (!ownerId) return;
+  if (!isCurrent()) return;
   if (foreignOwner) {
+    clearAccountCacheSettings();
     useStore.setState(emptyAccountOwnedCaches());
     trackEvent("foreign_account_cache_cleared");
   } else if (suspendedAccountChats) useStore.setState(suspendedAccountChats);
   suspendedAccountChats = undefined;
-  settingsStorage.setItem(CACHED_ACCOUNT_OWNER_KEY, ownerId);
+  if (interruptedWipe?.ownerId === ownerId && cachedOwnerId === ownerId) {
+    // The cancelled attempt may already have emptied conversations.json.
+    // Recommit the owner's draft before allowing new edits or cloud sync.
+    const active = useStore.getState();
+    const { cleared } = interruptedWipe;
+    const writes = restoredContentWrites(active, cleared);
+    if (cleared.has("workspaces.json")) writes.push(saveWorkspaces(active.workspaces, isCurrent));
+    if (cleared.has("conversations.json")) {
+      writes.push(invoke<void>("app_data_write", { name: "conversations.json", content: JSON.stringify(accountSnapshot(active.conversations)) }));
+    }
+    await trackHandoffWrites(...writes);
+    if (!isCurrent()) return;
+  }
+  interruptedWipe = undefined;
   // A same-account restart uses the newer active cache. Only a clean logout
   // or account switch needs the archive; otherwise deleted runs could return.
-  if (cachedOwnerId !== ownerId) {
-    await restoreAccountSchedules(ownerId);
-    await restoreAccountAuthoredContent(ownerId);
-  }
-  await restorePendingProjects(ownerId);
+  if (cachedOwnerId !== ownerId) await restoreAccountArchives(ownerId, isCurrent);
+  if (isCurrent()) await restorePendingProjects(ownerId, isCurrent);
+  return isCurrent() ? ownerId : undefined;
 }
 
 let workspaceMutationQueue: Promise<unknown> = Promise.resolve();
@@ -1762,19 +1882,24 @@ function scheduleProjectSync() {
 
 let unsavedLocal: Conversation[] | undefined;
 
-async function loadLocalSessions(legacy: Conversation[] = []) {
+async function loadLocalSessions(legacy: Conversation[] = [], isCurrent = () => true) {
+  const epoch = accountEpoch;
   let conversations = unsavedLocal ?? legacy;
   let localSessions: NonNullable<State["localSessions"]> = "read-error";
-  try {
-    const stored = await readLocalSessions();
+  const stored = await readLocalSessions().catch(() => undefined);
+  // Replay updates the guest baseline too. Discard a superseded read before
+  // replay, migration or changing the edits kept for retry.
+  if (epoch !== accountEpoch || !isCurrent()) return {};
+  if (stored) {
     conversations = replayLocalEdits(stored, conversations);
-    if (hasPendingLocalChanges() || unsavedLocal?.length) {
-      localSessions = "write-error";
-      await saveLocalSessions(conversations);
-    }
     localSessions = "ready";
-  } catch {
-    // Preserve the source and expose the failing operation to the local UI.
+    if (hasPendingLocalChanges() || unsavedLocal?.length) {
+      conversationWriteTail = flushConversations().catch(() => {})
+        .then(() => isCurrent() ? saveLocalSessions(conversations) : undefined)
+        .catch(() => { localSessions = "write-error"; });
+      await conversationWriteTail;
+      if (epoch !== accountEpoch || !isCurrent()) return {};
+    }
   }
   unsavedLocal = localSessions === "ready" ? undefined : conversations;
   const activeConvId: Record<string, string> = {};
@@ -1797,9 +1922,23 @@ function persistConvs(conversations: Conversation[]): Promise<void> {
     .then(async () => {
       // Capture the destination before queuing: sign-in may finish mid-write.
       if (!local) return saveJson("conversations.json", accountSnapshot(conversations));
-      if (local === "read-error") throw Error("Local session storage unavailable.");
+      const sessionState = useStore.getState().localSessions;
+      if (!sessionState || sessionState === "read-error") throw Error("Local session storage unavailable.");
+      // A write queued before the previous one failed can run after another
+      // window changed the file. Rebase just as for an explicit Retry.
+      if (sessionState === "write-error") {
+        const stored = await readLocalSessions().catch(() => undefined);
+        if (!stored) {
+          useStore.setState({ localSessions: "read-error" });
+          throw Error("Local session storage unavailable.");
+        }
+        const merged = replayLocalEdits(stored, useStore.getState().conversations);
+        useStore.setState({ conversations: merged });
+      }
       try {
-        await saveLocalSessions(conversations);
+        // Never write an older queued snapshot over the merged guest state.
+        // Sign-in drains this queue before unmounting the guest history.
+        await saveLocalSessions(useStore.getState().conversations);
         if (useStore.getState().localSessions === "write-error") useStore.setState({ localSessions: "ready" });
       } catch (error) {
         if (useStore.getState().localSessions) useStore.setState({ localSessions: "write-error" });
@@ -2237,12 +2376,16 @@ async function verifyProxyIdentity(profile?: string): Promise<ProxyIdentity | un
 
 async function refreshAnalyticsIdentity(): Promise<boolean> {
   const epoch = accountEpoch;
+  const credential = credentialEpoch;
   const wrap = await nextctlJson<{ identity: APIKeyIdentity }>(["identity"]);
-  if (epoch !== accountEpoch) return false;
+  if (epoch !== accountEpoch || credential !== credentialEpoch) return false;
   const valid = wrap.identity?.valid === true;
   const ownerId = valid ? wrap.identity.owner_id?.trim() : undefined;
   const accountEmail = valid ? wrap.identity.email?.trim() : undefined;
   setAnalyticsUserId(ownerId || undefined);
+  // An unverified key cannot own the cache. Do not relabel a mounted
+  // account history as a guest history on an unsuccessful reconnect.
+  if (!ownerId) return false;
   const accountName = valid ? wrap.identity.name?.trim() : undefined;
   const previousOwner = useStore.getState().accountOwnerId;
   useStore.setState({ accountEmail: accountEmail || undefined, accountName: accountName || undefined, accountOwnerId: ownerId || undefined,
@@ -2272,17 +2415,23 @@ async function startupCliSetupStage(startedAtWallClock: number): Promise<string 
 
 async function refreshLocalNextctlMetadata(): Promise<boolean> {
   if (pendingTarget(useStore.getState(), "vps")) return false;
+  const credential = credentialEpoch;
+  const epoch = accountEpoch;
+  const stale = () => credential !== credentialEpoch || epoch !== accountEpoch;
   startupStage = "cli_resolve";
   const nextctlPath = await runLocalNextctlOperation(() =>
     invoke<string | null>("nextctl_resolve").catch(() => null),
   );
+  if (stale()) return false;
   useStore.setState({ nextctlAvailable: !!nextctlPath });
   trackEvent("nextctl_resolve", { found: !!nextctlPath });
   try {
     startupStage = "cli_version";
     const ver = await runLocalNextctlOperation(() => invoke<string>("nextctl_version"));
+    if (stale()) return false;
     startupStage = "cli_skill";
     const supportsSkill = await runLocalNextctlOperation(() => invoke<boolean>("nextctl_supports_skill"));
+    if (stale()) return false;
     useStore.setState({
       nextctlVersion: normalizeNextctlVersion(ver),
       nextctlSupportsSkill: supportsSkill,
@@ -2293,24 +2442,23 @@ async function refreshLocalNextctlMetadata(): Promise<boolean> {
     try {
       startupStage = "account_identity";
       const valid = await refreshAnalyticsIdentity();
+      if (stale()) return false;
       if (!valid) {
         trackEvent("analytics_identity_unavailable", { phase: "bootstrap", reason: "invalid" });
       }
       return valid;
     } catch {
+      if (stale()) return false;
+      // A failed probe is not a logout: the mounted history still has an owner.
       setAnalyticsUserId(undefined);
-      useStore.setState({ accountEmail: undefined, accountName: undefined, accountOwnerId: undefined, accountCreatedAt: undefined });
       trackEvent("analytics_identity_unavailable", { phase: "bootstrap" });
       return false;
     }
   } catch (error) {
+    if (stale()) return false;
     setAnalyticsUserId(undefined);
     const incompatible = String(error).includes("VERIFY_REQUIRED");
     useStore.setState({
-      accountEmail: undefined,
-      accountName: undefined,
-      accountOwnerId: undefined,
-      accountCreatedAt: undefined,
       nextctlVersion: incompatible ? "update required" : "not found",
       nextctlSupportsSkill: false,
       nextctlAvailable: false,
@@ -2324,7 +2472,9 @@ async function refreshLocalNextctlMetadata(): Promise<boolean> {
 }
 
 async function finishAPIKeyLogin(apiKey: string): Promise<void> {
+  const credential = credentialEpoch;
   await nextctlRunChecked(["config", "set", "--api-key", apiKey]);
+  if (credential !== credentialEpoch) return;
   const valid = await refreshAnalyticsIdentity().catch(() => {
     trackEvent("analytics_identity_unavailable", { phase: "login" });
     return false;
@@ -2334,22 +2484,23 @@ async function finishAPIKeyLogin(apiKey: string): Promise<void> {
 
 async function refreshCompletedAccountPairing(
   method: "pairing" | "pairing_json",
-  alreadyValidated = false,
+  credential: number,
 ): Promise<void> {
   // The api_key path already validated the key (config set + identity) inside
   // finishAPIKeyLogin, so don't block the modal on a second round-trip. Sign the
   // user in immediately and refresh local nextctl metadata (version/skill) in the
   // background. The pairing_json path has no prior validation, so verify first.
-  if (!alreadyValidated) {
+  if (method === "pairing_json") {
     const valid = await refreshLocalNextctlMetadata();
+    if (credential !== credentialEpoch) return;
     if (!valid) {
-      useStore.setState({ authed: false });
       throw new Error("Browser sign-in completed, but the account identity could not be verified.");
     }
   }
-  await guardAgainstForeignAccountCache();
+  const ownerId = await guardAgainstForeignAccountCache(credential);
+  if (!ownerId || credential !== credentialEpoch || useStore.getState().accountOwnerId !== ownerId) return;
   // A background identity probe must not undo a rejected history switch.
-  if (alreadyValidated) void refreshLocalNextctlMetadata();
+  if (method === "pairing") void refreshLocalNextctlMetadata();
   useStore.setState({
     authed: true,
     nextctlAvailable: true,
@@ -2848,8 +2999,14 @@ export const useStore = create<State>((set, get) => {
     const { localSessions } = get();
     if (!localSessions || localSessions === "ready") return;
     const epoch = accountEpoch;
+    // Autosave may already be rebasing after a write error. Never apply a
+    // competing read across that write or a change of owner.
+    const tail = flushConversations();
+    const stale = () => accountEpoch !== epoch || get().localSessions !== localSessions || tail !== flushConversations();
+    await tail.catch(() => {});
+    if (stale()) return;
     const stored = await readLocalSessions().catch(() => undefined);
-    if (accountEpoch !== epoch || get().localSessions !== localSessions) return;
+    if (stale()) return;
     if (!stored) return set({ localSessions: "read-error" });
     const pending = get().conversations;
     const conversations = replayLocalEdits(stored, pending);
@@ -3142,9 +3299,11 @@ export const useStore = create<State>((set, get) => {
         void get().pollAccountPairing();
       });
 
+      const credential = credentialEpoch;
       let authenticated = !pendingTarget(get(), "vps")
         ? await refreshLocalNextctlMetadata()
         : false;
+      if (credential !== credentialEpoch) return set({ checking: false, startupError: undefined });
 
       // The caches loaded above were hydrated before identity was known
       // (a clean logout wipes them, but a crash or a credential change
@@ -3156,8 +3315,10 @@ export const useStore = create<State>((set, get) => {
       startupStage = "account_cache";
       if (authenticated) {
         try {
-          await guardAgainstForeignAccountCache();
+          const ownerId = await guardAgainstForeignAccountCache(credential);
+          if (!ownerId || ownerId !== get().accountOwnerId) return set({ checking: false, startupError: undefined });
         } catch (error) {
+          if (credential !== credentialEpoch) return set({ checking: false, startupError: undefined });
           // Only a failed guest migration has a safe, retryable local home.
           if (!migrated || workspaces.length || convs.length || get().accountOwnerId) throw error;
           authenticated = false;
@@ -3166,8 +3327,10 @@ export const useStore = create<State>((set, get) => {
       }
       if (!authenticated && !workspaces.length && !get().accountOwnerId) {
         if (convs.length) suspendedAccountChats = { conversations: convs, activeConvId, terminalChat: get().terminalChat };
-        set(migrated ?? await loadLocalSessions());
+        const local = migrated ?? await loadLocalSessions([], () => credential === credentialEpoch);
+        if (credential === credentialEpoch) set(local);
       }
+      if (credential !== credentialEpoch) return set({ checking: false, startupError: undefined });
       set({ authed: authenticated, checking: false, startupError: undefined });
       get().startTimers();
 
@@ -3779,10 +3942,9 @@ export const useStore = create<State>((set, get) => {
     );
     const a = agentById(agentId);
     const firstUser = itemConversation?.messages.find(message => message.role === "user");
-    // The title runner receives prompt text too. For guest chats it must
-    // observe the same durable dispatch boundary as the main agent.
-    if (get().localSessions && firstUser) void nameFromFirstMessage(itemConversation, firstUser);
-    const askForTitle = !hasTitleRunner(agentId) && itemConversation && needsSessionTitle(itemConversation) &&
+    // Guest prompts must stay within the one cancellable turn. A separate
+    // title job could outlive Stop or a change of account during setup.
+    const askForTitle = (get().localSessions || !hasTitleRunner(agentId)) && needsSessionTitle(itemConversation) &&
       firstUser && !hasVPSPromptMarker(firstUser.text) && itemConversation.messages[itemConversation.messages.indexOf(firstUser) + 1]?.id === item.replyId;
     if (askForTitle) titleHeaders.set(item.replyId, new SessionTitleHeader());
     const agentPrompt = askForTitle ? sessionTitleInstruction + "\n\n" + prompt : prompt;
@@ -4003,15 +4165,19 @@ export const useStore = create<State>((set, get) => {
       trackTiming("dashboard_key_save_failed", startedAt, { reason: "empty_key" });
       return;
     }
+    const credential = beginCredentialChange();
     set({ loginError: undefined, isLoggingIn: true });
     try {
       await finishAPIKeyLogin(apiKey);
+      if (credential !== credentialEpoch) return;
       // This can be a re-authentication mid-session (e.g. a token expired,
       // reopening the sign-in modal) rather than a fresh launch — the
       // caches already in memory may belong to whatever account was
       // previously signed in here.
-      await guardAgainstForeignAccountCache();
+      const ownerId = await guardAgainstForeignAccountCache(credential);
+      if (!ownerId || credential !== credentialEpoch || get().accountOwnerId !== ownerId) return;
       await get().loadProxy();
+      if (credential !== credentialEpoch || get().accountOwnerId !== ownerId) return;
       set({ authed: true, nextctlAvailable: true, accountPairing: undefined });
       reportJourney("login_succeeded");
       get().startTimers();
@@ -4022,10 +4188,11 @@ export const useStore = create<State>((set, get) => {
       trackEvent("login", { method: "dashboard_key" });
       trackTiming("dashboard_key_save_succeeded", startedAt);
     } catch {
+      if (credential !== credentialEpoch) return;
       set({ loginError: internalError("We couldn't connect your account.", "ACCOUNT_CONNECT_FAILED") });
       trackTiming("dashboard_key_save_failed", startedAt);
     } finally {
-      set({ isLoggingIn: false });
+      if (credential === credentialEpoch) set({ isLoggingIn: false });
     }
   },
 
@@ -4069,6 +4236,7 @@ export const useStore = create<State>((set, get) => {
   pollAccountPairing: async () => {
     const pairing = get().accountPairing;
     if (!pairing || get().isLoggingIn) return;
+    let credential = credentialEpoch;
     set({ isLoggingIn: true, loginError: undefined });
     try {
       const result = await invoke<PairingPollResponse>("pairing_poll", {
@@ -4082,7 +4250,8 @@ export const useStore = create<State>((set, get) => {
       // cannot, abort it. Applying a stale result here would clobber the
       // newer pairing's state and, worse, sign the session into whichever
       // account this stale poll belongs to.
-      if (get().accountPairing?.pairingId !== pairing.pairingId) return;
+      if (credential !== credentialEpoch || get().accountPairing?.pairingId !== pairing.pairingId) return;
+      if (result.api_key || result.status === "completed") credential = beginCredentialChange();
       set({
         accountPairing: {
           ...pairing,
@@ -4092,21 +4261,24 @@ export const useStore = create<State>((set, get) => {
       });
       if (result.api_key) {
         await finishAPIKeyLogin(result.api_key);
-        await refreshCompletedAccountPairing("pairing", true);
+        if (credential !== credentialEpoch) return;
+        await refreshCompletedAccountPairing("pairing", credential);
       } else if (result.status === "completed") {
-        await refreshCompletedAccountPairing("pairing_json");
+        await refreshCompletedAccountPairing("pairing_json", credential);
       } else if (result.status === "expired" || result.status === "rejected") {
         set({ loginError: result.status === "expired" ? "The sign-in request expired. Start again." : "The sign-in request was rejected." });
       }
     } catch {
+      if (credential !== credentialEpoch) return;
       set({ loginError: internalError("We couldn't finish browser sign-in.", "ACCOUNT_SIGN_IN_FINISH_FAILED") });
     } finally {
-      set({ isLoggingIn: false });
+      if (credential === credentialEpoch) set({ isLoggingIn: false });
     }
   },
 
   cancelAccountPairing: () => {
     trackEvent("account_pairing_cancelled", { has_pairing: !!get().accountPairing });
+    if (get().isLoggingIn && !get().authed) credentialEpoch++;
     set({ accountPairing: undefined, loginError: undefined, isLoggingIn: false });
   },
 
@@ -4116,6 +4288,7 @@ export const useStore = create<State>((set, get) => {
     // loggingOut gates the sync-status UI (App.tsx): background sync is
     // silent the rest of the time, but a sync blocking the account switch
     // is worth surfacing.
+    let guestEpoch: number | undefined;
     set({ loggingOut: true });
     try {
       await flushConversations();
@@ -4148,10 +4321,12 @@ export const useStore = create<State>((set, get) => {
       }
       // Keep the running session intact if sync, recovery or credential
       // removal failed. Otherwise invalidate producers before the wipe.
-      discardingAccount = true;
-      await stopHistoryJobs();
+      discardingAccount = "clearing";
+      await stopHistoryJobs({ signedOut: true });
       await flushConversations();
+      await handoffWriteTail;
       await clearAccountEntityCache();
+      clearAccountCacheSettings();
       clearActiveAutomationExecution();
       trackEvent("dashboard_logout");
       setAnalyticsUserId(undefined);
@@ -4176,6 +4351,8 @@ export const useStore = create<State>((set, get) => {
       pendingProfileLaunches.clear();
       pendingProfileStarts.clear();
       verifyingProfileStarts.clear();
+      guestEpoch = accountEpoch;
+      discardingAccount = "loading-guest";
       set({
         authed: false,
         accountEmail: undefined,
@@ -4236,10 +4413,15 @@ export const useStore = create<State>((set, get) => {
         skillState: {},
         tab: "account",
       });
-      set(await loadLocalSessions());
+      const local = await loadLocalSessions();
+      // A login without a mounted guest need not change accountEpoch.
+      if (guestEpoch !== accountEpoch || get().accountOwnerId || get().authed) return;
+      set(local);
     } finally {
-      discardingAccount = false;
-      set({ loggingOut: false });
+      if (guestEpoch === undefined || guestEpoch === accountEpoch) {
+        discardingAccount = undefined;
+        set({ loggingOut: false });
+      }
     }
     // Only the newly loaded local history and the reset runtimes may participate.
     get().reconcileQueues();
@@ -5743,18 +5925,23 @@ export const useStore = create<State>((set, get) => {
       if (get().nextctlCompatibilityError) {
         // The old executable cannot run even update under mandatory verify.
         // The host installs and validates a release without launching browsers.
+        const credential = credentialEpoch;
         await invoke("nextctl_reinstall");
+        if (credential !== credentialEpoch) return get().nextctlAvailable;
         let authed = await refreshLocalNextctlMetadata();
+        if (credential !== credentialEpoch) return get().nextctlAvailable;
         if (authed) {
           try {
-            await guardAgainstForeignAccountCache();
+            const ownerId = await guardAgainstForeignAccountCache(credential);
+            if (!ownerId || ownerId !== get().accountOwnerId) return get().nextctlAvailable;
           } catch (error) {
+            if (credential !== credentialEpoch) return get().nextctlAvailable;
             // A locked history is a sign-in error, not a failed CLI repair.
             authed = false;
             set({ loginError: internalError("We couldn't connect your account.", "ACCOUNT_CONNECT_FAILED", error) });
           }
         }
-        set({ authed });
+        if (credential === credentialEpoch) set({ authed });
         await recordNextctlUpdateAttempt({ rateLimitedUntil: 0 });
         return get().nextctlAvailable;
       }
@@ -5849,8 +6036,12 @@ export const useStore = create<State>((set, get) => {
   },
 
   syncProjects: async () => {
-    if (workspaceResetPending || !get().authed || get().projectsSyncing) return;
+    if (workspaceResetPending || discardingAccount || !get().authed || get().projectsSyncing) return;
     const epoch = accountEpoch;
+    const credential = credentialEpoch;
+    const ownerId = get().accountOwnerId;
+    const ownsSlot = () => epoch === accountEpoch && credential === credentialEpoch;
+    const isCurrent = () => ownsSlot() && get().authed && get().accountOwnerId === ownerId;
     set({ projectsSyncing: true });
     const initialWorkspaces = get().workspaces;
     const initialConversations = get().conversations;
@@ -5861,7 +6052,7 @@ export const useStore = create<State>((set, get) => {
         id: string; name: string; document: Partial<Workspace>; revision: number; updated_at: string; created_at: string;
       }> }>("workspaces_list");
       const remoteWorkspaces = workspaceResponse?.workspaces ?? [];
-      if (epoch !== accountEpoch || !get().authed) return;
+      if (!isCurrent()) return;
       const remoteWorkspaceById = new Map(remoteWorkspaces.map((workspace) => [workspace.id, workspace]));
       const workspaceRevisions = { ...get().workspaceRevisions };
       let workspaces = [...get().workspaces];
@@ -5902,7 +6093,7 @@ export const useStore = create<State>((set, get) => {
       }
       for (const id of remoteWorkspaceById.keys()) syncedWorkspaceIds.add(id);
       for (const workspace of workspaces) {
-        if (epoch !== accountEpoch || !get().authed) return;
+        if (!isCurrent()) return;
         if (deletingWorkspaceIds.has(workspace.id) || deletedWorkspaceIds.has(workspace.id)) continue;
         const cloud = remoteWorkspaceById.get(workspace.id);
         if (cloud && workspace.updatedAt <= Date.parse(cloud.updated_at)) continue;
@@ -5923,6 +6114,7 @@ export const useStore = create<State>((set, get) => {
         try {
           saved = await saveWorkspace(candidate, workspaceRevisions[workspace.id] ?? 0);
         } catch (error) {
+          if (!isCurrent()) return;
           // A 404 means the backend has no such workspace for this account.
           // Handle it like a revision conflict (refresh, then retry as a
           // create) instead of failing the user's profile action.
@@ -5933,6 +6125,7 @@ export const useStore = create<State>((set, get) => {
           const refreshed = await invoke<{ workspaces?: Array<{
             id: string; name: string; document: Partial<Workspace>; revision: number; updated_at: string; created_at: string;
           }> }>("workspaces_list");
+          if (!isCurrent()) return;
           const latest = refreshed.workspaces?.find((item) => item.id === workspace.id);
           if (!latest) {
             // The backend already uses this id, but not for this account: the
@@ -5943,6 +6136,7 @@ export const useStore = create<State>((set, get) => {
             try {
               saved = await saveWorkspace(workspace, 0);
             } catch (retryError) {
+              if (!isCurrent()) return;
               if (!isWorkspaceRevisionConflict(retryError) && !isWorkspaceNotFound(retryError)) throw retryError;
               unownedWorkspaceIds.push(workspace.id);
               unownedWorkspaces.push(workspace.name);
@@ -5967,6 +6161,7 @@ export const useStore = create<State>((set, get) => {
             saved = await saveWorkspace(candidate, latest.revision);
           }
         }
+        if (!isCurrent()) return;
         if (saved) {
           workspaceRevisions[workspace.id] = saved.revision;
           pendingWorkspaceProfileRemovals.delete(workspace.id);
@@ -5986,7 +6181,7 @@ export const useStore = create<State>((set, get) => {
         workspace_id: string; document: Conversation; revision: number; updated_at: string;
       }> }>("projects_list");
       const remote = response?.projects ?? [];
-      if (epoch !== accountEpoch || !get().authed) return;
+      if (!isCurrent()) return;
       const remoteById = new Map(remote.map((project) => [project.id, project]));
       // A previously synced entity missing from the authoritative list was
       // deleted on another client. Never upload it again from the local cache.
@@ -6067,7 +6262,9 @@ export const useStore = create<State>((set, get) => {
         workspaceRevisions,
       });
       await saveWorkspaces(workspaces);
+      if (!isCurrent()) return;
       await persistConvs(conversations);
+      if (!isCurrent()) return;
       applyingCloudProjects = false;
 
       set({
@@ -6076,7 +6273,7 @@ export const useStore = create<State>((set, get) => {
       });
 
       for (const conversation of conversations) {
-        if (epoch !== accountEpoch || !get().authed) return;
+        if (!isCurrent()) return;
         if (deletingProjectIds.has(conversation.id) || deletedProjectIds.has(conversation.id)) continue;
         if (!conversation.workspaceId) continue;
         const cloud = remoteById.get(conversation.id);
@@ -6096,6 +6293,7 @@ export const useStore = create<State>((set, get) => {
         try {
           saved = await putProject(revisions[conversation.id] ?? 0);
         } catch (error) {
+          if (!isCurrent()) return;
           if (!isProjectRevisionConflict(error)) throw error;
           // Another device may have advanced the chat, or its id may belong to a
           // different Nextbrowser account, where no revision can ever match.
@@ -6105,16 +6303,19 @@ export const useStore = create<State>((set, get) => {
             id: string; title: string; agent: string; chat_mode: "chat" | "terminal";
             workspace_id: string; document: Conversation; revision: number; updated_at: string;
           }> }>("projects_list");
+          if (!isCurrent()) return;
           const latest = refreshed.projects?.find((item) => item.id === conversation.id);
           try {
             saved = await putProject(latest?.revision ?? 0);
           } catch (retryError) {
+            if (!isCurrent()) return;
             if (!isProjectRevisionConflict(retryError)) throw retryError;
             unownedChatIds.push(conversation.id);
             unownedChats.push(conversation.title);
             continue;
           }
         }
+        if (!isCurrent()) return;
         if (saved) revisions[conversation.id] = saved.revision;
       }
       if (unownedChats.length) {
@@ -6126,26 +6327,35 @@ export const useStore = create<State>((set, get) => {
           !conversation.workspaceId || !unownedWorkspaceIds.includes(conversation.workspaceId),
         );
         await saveWorkspaces(workspaces);
+        if (!isCurrent()) return;
         await persistConvs(conversations);
+        if (!isCurrent()) return;
         set({ workspaces, conversations, projectRevisions: revisions, workspaceRevisions });
         throw new Error("Some local workspace data belongs to another account. Sign in to its original account before switching accounts.");
       }
       set({ projectRevisions: revisions, workspaceRevisions });
       trackEvent("projects_synced", { project_count: conversations.length });
+    } catch (error) {
+      // Do not report a superseded sync's failure to the new session.
+      if (ownsSlot()) throw error;
     } finally {
-      applyingCloudProjects = false;
-      const state = get();
-      set({
-        projectsSyncing: false,
-        workspacesLoaded: true,
-        workspaceSetupRequired: requiresWorkspaceSetup(
-          state.workspaces,
-          state.conversations,
-          state.activeWorkspaceId,
-          state.accountOwnerId,
-        ),
-      });
-      if (retryWorkspaceSync && !get().loggingOut) void get().syncProjects().catch(() => {});
+      // A history switch releases the slot immediately. A late completion
+      // must not release the new owner's slot or trigger another sync.
+      if (ownsSlot()) {
+        applyingCloudProjects = false;
+        const state = get();
+        set({
+          projectsSyncing: false,
+          workspacesLoaded: true,
+          workspaceSetupRequired: requiresWorkspaceSetup(
+            state.workspaces,
+            state.conversations,
+            state.activeWorkspaceId,
+            state.accountOwnerId,
+          ),
+        });
+        if (retryWorkspaceSync && isCurrent() && !get().loggingOut) void get().syncProjects().catch(() => {});
+      }
     }
   },
 
