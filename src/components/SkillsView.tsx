@@ -118,21 +118,21 @@ export function SkillsView({ onOpenAgentSettings }: { onOpenAgentSettings: () =>
       <SkillsNavigation selected={category} onSelect={setCategory} items={[
         { id: "__skills__", get label() { return translate("All skills"); }, count: skillCount },
         { id: "my-skills", get label() { return translate("My skills"); }, count: s.localSkills.length + s.privateCloudSkills.filter((cloud) => !s.localSkills.some((local) => local.serverSlug === cloud.id)).length },
-        ...categories.map((item) => ({ id: item.id, label: item.title, count: item.entries.length })),
+        ...categories.map((item) => ({ id: item.id, label: translate(item.title), count: item.entries.length })),
         { id: "my-scripts", get label() { return translate("Scripts"); }, count: publishedScripts.length + s.customScripts.length },
       ]} />
       <div className="skills-main" id="skills-panel" role="tabpanel" aria-labelledby={`skills-tab-${category}`} tabIndex={0}>
         <div className="skills-main-head">
           <h2 className="skills-category-title">
             <Icon name={isScripts ? "scroll.fill" : isMySkills ? "person.crop.circle" : cat?.icon ?? "sparkles"} size={22} className="accent-icon" />
-            {isScripts ? translate("Scripts") : isMySkills ? translate("My skills") : cat?.title ?? translate("Skills")}
+            {isScripts ? translate("Scripts") : isMySkills ? translate("My skills") : cat ? translate(cat.title) : translate("Skills")}
           </h2>
           <p className="muted">
             {isScripts
               ? translate("Quick reusable commands for common browser tasks.")
               : isMySkills
                 ? translate("Browser workflows saved locally on this device.")
-              : cat?.blurb ?? translate("Extend your agents with reusable browser capabilities.")}
+              : cat ? translate(cat.blurb) : translate("Extend your agents with reusable browser capabilities.")}
           </p>
           {!isScripts && !isMySkills && (
             <p className="skills-apply-hint muted small">

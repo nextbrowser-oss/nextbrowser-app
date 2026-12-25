@@ -50,7 +50,7 @@ export const ARTICLES: Article[] = [
         {
           heading: translate("The left bar"),
           paragraphs: [
-            translate("Your profile is at the top. Below it: Projects, personal proxies, Extensions, Schedules, this Guide and Processes."),
+            translate("The logo opens nextbrowser.com. Below it are your profile, Projects, personal proxies, Extensions, Schedules, this Guide and Processes."),
             translate("Settings and Sign out are at the bottom."),
           ],
           image: image(projects, () => translate("The Projects list opened from the left bar")),
@@ -64,7 +64,7 @@ export const ARTICLES: Article[] = [
         {
           heading: translate("The way back"),
           paragraphs: [
-            translate("The Nextbrowser logo at the top left always brings you back to the chat of the current project."),
+            translate("Select a session tab at the top to return to its chat. If all tabs are closed, use + to reopen a session."),
           ],
         },
       ];

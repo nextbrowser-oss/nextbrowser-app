@@ -96,6 +96,78 @@ it("uses the wide split only when both history and Kanban are present", async ()
   expect(grid.matches(split)).toBe(true);
 });
 
+it("retries local history without replacing an unreadable file or dropping a new draft", async () => {
+  useStore.setState({ authed: false, checking: false, workspaces: [], activeWorkspaceId: undefined,
+    accountOwnerId: undefined, selectedProfile: undefined, profiles: [], localSessions: "read-error" });
+  let stored = '[{"id":"damaged"}]';
+  let writable = false;
+  const writes: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "local_home_pins") return { pins: [], pinsRevision: "initial" };
+    if (cmd === "mini_apps_todo") return { generation: "local", revision: 0, cards: [] };
+    if (cmd === "local_home_sessions") {
+      if (typeof args?.content !== "string") return stored;
+      writes.push(args.content);
+      if (!writable) throw Error("read only");
+      stored = args.content;
+    }
+  });
+  try {
+    const id = useStore.getState().newChat();
+    await act(async () => { render(<TooltipProvider><ChatHome onOpenBrowser={vi.fn()} /></TooltipProvider>); });
+    const retry = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+    expect(screen.getByRole("alert").textContent).toContain("Session storage");
+    expect(screen.getByRole("alert").textContent).toContain("Could not load");
+    await retry();
+    expect(writes).toHaveLength(0);
+    expect(useStore.getState().localSessions).toBe("read-error");
+    stored = JSON.stringify([{ ...useStore.getState().activeConversation(), id: "repaired", workspaceId: null, messages: [
+      { id: "msg", role: "user", text: "Recovered chat", status: "done", createdAt: 1 },
+    ] }]);
+    await retry();
+    expect(screen.getByRole("alert").textContent).toContain("Could not save this change on your device.");
+    expect(screen.queryByRole("button", { name: /Recovered chat/ })).toBeTruthy();
+    writable = true;
+    await retry();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(JSON.parse(stored)).toMatchObject([{ id: "repaired" }, { id }]);
+    expect(useStore.getState().activeConversation()?.id).toBe(id);
+  } finally { vi.mocked(invoke).mockReset(); }
+});
+
+it("offers local pins, recent chats and the bundled board by default without an account or profile", async () => {
+  useStore.setState({ authed: false, checking: false, workspaces: [], activeWorkspaceId: undefined,
+    accountOwnerId: undefined, selectedProfile: undefined, profiles: [] });
+  const state = useStore.getState();
+  state.enqueue("Local research");
+  const sent = state.activeConversation()!;
+  state.newChat();
+  const other = { ...sent, id: "other", workspaceId: "private", sessionTitle: "Account research" };
+  const remote = { ...sent, id: "remote", executionTarget: "vps" as const, sessionTitle: "Remote research" };
+  useStore.setState(s => ({ conversations: [...s.conversations, other, remote] }));
+  const openBrowser = vi.fn();
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === "local_home_pins") return { pins: [{ id: "doc", name: "Manual", url: "https://example.org/" }], pinsRevision: "initial" };
+    if (command === "mini_apps_todo") return { generation: "local", revision: 0, cards: [] };
+  });
+  try {
+    render(<TooltipProvider><ChatHome onOpenBrowser={openBrowser} /></TooltipProvider>);
+    expect(screen.getByText("Pinned sites")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Add a task" })).toBeTruthy();
+    fireEvent.click(await screen.findByText("Manual"));
+    expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://example.org/" });
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("mini_apps_todo", expect.objectContaining({ owner: "local/home", action: "list" }));
+    expect(invoke).not.toHaveBeenCalledWith("start_page_pins", expect.anything());
+    expect(screen.queryByText("Account research")).toBeNull();
+    expect(screen.queryByText("Remote research")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Local research/ }));
+    expect(state.activeConversation()?.id).toBe(sent.id);
+    fireEvent.click(screen.getByRole("button", { name: /Open Kanban/ }));
+    expect(useStore.getState().selectedMiniApp).toEqual({ owner: "local/home", id: "kanban" });
+  } finally { vi.mocked(invoke).mockReset(); }
+});
+
 it.each(["signed out", "VPS", "nonempty"])("does not load local home widgets in a %s chat", async guard => {
   const state = useStore.getState();
   state.newChat();

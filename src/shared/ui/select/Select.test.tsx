@@ -80,3 +80,14 @@ it("focuses search, filters by substring, and restores focus after choosing", ()
   expect(change).toHaveBeenCalledWith("openrouter");
   expect(document.activeElement).toBe(trigger);
 });
+it("keeps field appearance and keyboard selection on regular surfaces", () => {
+  const change = vi.fn();
+  render(<Select appearance="field" label="Language" value="nvidia" options={options} onChange={change} />);
+  const trigger = screen.getByRole("combobox", { name: "Language" });
+  expect(trigger.classList.contains("shared-select-trigger--field")).toBe(true);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "End" });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(change).toHaveBeenCalledWith("deepseek");
+  expect(document.activeElement).toBe(trigger);
+});

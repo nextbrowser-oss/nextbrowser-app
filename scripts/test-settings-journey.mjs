@@ -19,7 +19,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || (process.platform === "win32" ? path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome"), headless: true });
-  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
   page.setDefaultTimeout(10_000);
   page.on("console", (message) => { if (message.type() === "error") console.error(message.text().slice(0, 2000)); });
   const errors = [];
@@ -121,8 +121,12 @@ try {
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const rail = await page.locator("#app-sidebar").boundingBox();
     const input = await page.locator(".chat-composer-dock .composer").boundingBox();
-    const gap = rail.y + rail.height - input.y - input.height;
-    assert.ok(Math.abs(gap) <= 1, `Rail and composer bottom edges differ by ${gap}px at ${width}×${height}`);
+    const actions = await page.locator('.app-titlebar-actions').boundingBox();
+    const strip = await page.locator('.titlebar-tabs .live-workspace-pill').first().boundingBox();
+    assert.ok(actions.y > 0 && rail.y === actions.y && strip.y === actions.y && height - rail.y - rail.height === actions.y,
+      `Rail, tabs and app actions at ${width}×${height}: ${JSON.stringify({ rail, strip, actions })}`);
+    const inset = await bar.evaluate(el => parseFloat(getComputedStyle(el.closest('.chat-composer-dock')).paddingBottom));
+    assert.ok(Math.abs(height - input.y - input.height - inset) <= 1, `Composer bottom inset at ${width}×${height}`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: /^Settings(?:,|$)/ }).click();
@@ -199,6 +203,8 @@ try {
   await corners.focus();
   await corners.press("Home");
   const preview = modal.getByRole("region", { name: "Dark chat preview" });
+  assert.equal(await preview.locator(".preview-rail > .brand-logo:first-child").count(), 1);
+  assert.equal(await preview.locator(".preview-desktop > header").count(), 0);
   assert.deepEqual(await paint(cover("Light", "light")), initialLight);
   assert.deepEqual(await paint(cover("System", "light")), initialLight);
   assert.deepEqual(await paint(cover("System", "dark")), await paint(cover("Dark", "dark")));
@@ -209,7 +215,7 @@ try {
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(24, 45, 36)");
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundSize), "14px 14px");
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundImage), await preview.locator(".preview-layer").evaluate(el => getComputedStyle(el).backgroundImage));
-  assert.equal(await page.locator(".app-titlebar-name").evaluate(el => getComputedStyle(el).color), "rgb(255, 255, 255)");
+  assert.equal(await page.locator(".app-titlebar").evaluate(el => getComputedStyle(el).color), "rgb(255, 255, 255)");
   // All surfaces between the chat and the wallpaper must let the same image show through.
   const paintedLayers = await messages.evaluate(el => {
     const layers = [document.querySelector(".app-titlebar")];

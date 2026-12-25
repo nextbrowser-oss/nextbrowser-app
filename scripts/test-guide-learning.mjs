@@ -60,7 +60,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
 
   await page.goto(`${url}/?preview=main`);
-  await page.getByRole("button", { name: "Back to main view" }).waitFor();
+  await page.getByRole("button", { name: "Open nextbrowser.com" }).waitFor();
   await page.evaluate(async () => {
     const { useStore } = await import("/src/store.ts");
     const state = useStore.getState();

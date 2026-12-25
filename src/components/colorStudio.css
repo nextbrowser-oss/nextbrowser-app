@@ -50,8 +50,7 @@
 .studio-entry button { height: 26px; background: none; border-radius: 5px; font-weight: 600; font-size: 11px; color: var(--glass-inverse-muted); }
 .studio-entry button[aria-pressed=true], .studio-entry button:hover { background: var(--glass-inverse-control-hover); color: inherit; }
 .color-studio .studio-entry input { height: 26px; padding: 0 7px; background: transparent; border-radius: 5px; color: inherit; letter-spacing: .03em; }
-.studio-entry input:focus { outline: 1px solid var(--glass-inverse-muted); outline-offset: -1px; }
-.studio-entry input[aria-invalid=true] { outline: 1px solid var(--glass-inverse-warn); outline-offset: -1px; }
+.color-studio .studio-entry input[aria-invalid=true] { color: var(--glass-inverse-warn); }
 .studio-content .studio-apply:disabled { opacity: .45; cursor: default; }
 .studio-books { display: flex; }
 .studio-books button { flex: 1; height: 24px; background: none; color: var(--glass-inverse-muted); font-size: 11px; font-weight: 600; border-radius: 5px; }

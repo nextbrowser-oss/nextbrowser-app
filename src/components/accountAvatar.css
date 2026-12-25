@@ -76,3 +76,10 @@
 .agent-library-list { max-height:16rem; overflow:auto; }
 .agent-import-preview { max-height:55vh; overflow:auto; }
 .agent-import-preview p,.agent-import-preview pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.account-portrait .account-avatar-edit { background: var(--primary-action); color: var(--on-primary-action); }
+.account-portrait .account-avatar-edit:hover:not(:disabled) { background: var(--primary-action-hover); color: var(--on-primary-action); }
+.account-field-row input.shared-text-field { --field-text: var(--text); --field-surface: var(--surface-3); -webkit-text-fill-color: var(--text); }
+.shared-popover.account-photo-popover { width: max-content; color: var(--glass-inverse-text); background: var(--glass-inverse-solid); }
+.account-photo-popover .shared-button, .account-photo-popover .shared-icon-button { color: var(--glass-inverse-text); background: var(--glass-inverse-control); }
+.account-photo-popover .shared-button:hover:not(:disabled), .account-photo-popover .shared-icon-button:hover:not(:disabled) { color: var(--glass-inverse-text); background: var(--glass-inverse-control-hover); }

@@ -22,6 +22,25 @@
   user-select: none;
 }
 .chat-home-brand .brand-logo { width: 1.22em; height: 1.22em; }
+.chat-home-wordmark { position: relative; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.chat-home-version {
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--chat-toolbar-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Center the wordmark independently of the build suffix when the pane has room. */
+@container chat-start (min-width: 680px) {
+  .chat-home-version { position: absolute; inset-inline-start: calc(100% + 10px); bottom: .38em; max-width: 160px; }
+}
+@container chat-start (max-width: 420px) {
+  .chat-home-brand { font-size: clamp(18px, 6cqw, 25px); gap: 8px; }
+  .chat-home-version { font-size: 10px; }
+}
 .chat-home {
   container: chat-home / inline-size;
   color: var(--chat-toolbar-text);
@@ -74,7 +93,6 @@
   font: inherit;
 }
 .chat-todo form input::placeholder { color: var(--muted); opacity: 1; }
-.chat-todo form input:focus-visible { outline: 2px solid var(--accent); }
 .chat-todo-list { overflow-y: auto; max-height: 144px; overscroll-behavior: contain; }
 .chat-todo-list label { cursor: pointer; padding-inline: 4px; border-top: 1px solid var(--line); }
 .chat-todo-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -151,6 +151,16 @@ describe("mandatory proxy startup", () => {
       { NBC_START_HEADLESS: headless }, { requestId: "profile-start:work" },
     );
   });
+  it.each([['clawbrowser', true], [undefined, true], ['camoufox', false], ['dasbrowser', false]] as const)(
+    "requests managed headless launch only for opt-in local ClawBrowser Live (%s)", async (runtime, enabled) => {
+      await prepareSession({ ...options, selectedProfile: runtime ? 'work' : undefined, runtime, statuses: {},
+        verifyOnly: true, startupVerifies: true, forLive: true, liveWindow: false, headlessLive: true });
+      expect(commands()).toEqual([[
+        ...(runtime ? ['--profile', 'work', '--runtime', runtime] : []), 'start', '--format', 'json', '--no-remote',
+        ...(enabled ? ['--headless-live'] : []),
+      ]]);
+    },
+  );
   it("cancels without restarting when the user stops the pending startup", async () => {
     let active = true;
     nextctl.json.mockImplementation(async () => { active = false; return failed; });

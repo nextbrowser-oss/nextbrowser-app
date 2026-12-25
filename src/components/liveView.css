@@ -46,6 +46,37 @@
   border-radius: 0;
 }
 .live .remote-live-embed:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.live .headless-live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.live:has(.headless-live-canvas) .remote-live-embed { background: var(--bg); cursor: default; }
+/* Keep the viewport measurable for ResizeObserver without covering the connecting panel. */
+.live .remote-live-embed[aria-busy="true"] { visibility: hidden; }
+.live:has(.headless-live-canvas) .live-browser-toolbar {
+  background: var(--bg);
+  padding: 6px 10px 9px;
+  border-bottom: 1px solid var(--line);
+}
+.live:has(.headless-live-canvas) .live-browser-tab-row { min-height: 32px; }
+.live:has(.headless-live-canvas) .live-browser-tab {
+  min-width: 112px;
+  height: 30px;
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 10px;
+}
+.live:has(.headless-live-canvas) .live-browser-tab[data-active] {
+  color: var(--text);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.live:has(.headless-live-canvas) .live-browser-address input {
+  height: 32px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  outline: none;
+}
+.live:has(.headless-live-canvas) .live-browser-address input[aria-invalid] { border-color: var(--warn); }
+.live:has(.headless-live-canvas) .live-browser-address input::placeholder { color: var(--muted); }
 .live-detached-body { margin: 0; }
 .live-detached { height: 100dvh; }
 .live-detached .live-return-button { position: absolute; z-index: 2; bottom: 16px; left: 16px; border-radius: 999px; }
@@ -106,3 +137,13 @@
    window lies below it; see src/lib/liveWindowHole.ts. */
 :root[data-live-hole] body { background: transparent; }
 :root[data-live-hole] .desktop-shell { clip-path: var(--live-hole, none); }
+
+.session-name-form input.shared-text-field { background: var(--glass-inverse-control); color: var(--glass-inverse-text); border-radius: 8px; }
+.session-name-form .shared-icon-button { color: var(--glass-inverse-text); }
+.session-name-form .shared-icon-button:hover:not(:disabled) { color: var(--glass-inverse-text); background: var(--glass-inverse-control-hover); }
+.live-workspace-tabs button, .live-workspace-pill > .shared-icon-button { transition: background-color 150ms ease, transform 120ms ease, color 150ms ease; }
+.live-workspace-tabs button:active, .live-workspace-pill > .shared-icon-button:active { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) {
+  .live-workspace-tabs button, .live-workspace-pill > .shared-icon-button { transition: none; }
+  .live-workspace-tabs button:active, .live-workspace-pill > .shared-icon-button:active { transform: none; }
+}

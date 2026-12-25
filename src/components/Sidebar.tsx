@@ -1,6 +1,7 @@
 import { translate } from "../shared/lib/i18n";
 import { Button, Dialog, Popover, Select, Tooltip } from "../shared/ui";
 import { AccountAvatar } from "./AccountAvatar";
+import { BrandLogo } from "./BrandLogo";
 import { PersonalProxyNavigation } from "./PersonalProxyNavigation";
 import { EDIT_LIVE_PROFILE_EVENT, PROFILE_ACTIONS_EVENT } from "../lib/profileNavigation";
 import { RecentProjects, type LiveProjectsPanel } from "./RecentProjects";
@@ -1372,6 +1373,14 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
 
   return <>
     <div className="sidebar-mini">
+      <Tooltip content={translate("Open %1", "nextbrowser.com")} side="right">
+        <button type="button" className="sidebar-settings-button is-compact sidebar-site"
+          aria-label={translate("Open %1", "nextbrowser.com")} disabled={s.checking || s.showOnboarding}
+          onClick={() => void invoke("open_external", { url: "https://nextbrowser.com/" })
+            .catch(() => window.open("https://nextbrowser.com/", "_blank", "noopener,noreferrer"))}>
+          <BrandLogo size={28} />
+        </button>
+      </Tooltip>
       <Tooltip content={translate("My account")} side="right">
         <button className={"sidebar-settings-button is-compact" + (s.tab === "account" ? " active" : "")}
           aria-label={translate("Open Profile")} aria-current={s.tab === "account" ? "page" : undefined} onClick={() => s.setTab("account")}>

@@ -1,9 +1,9 @@
-const { spawn } = require("node:child_process");
+const childProcess = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { randomUUID } = require("node:crypto");
 
 function startHelper(executable, reportFocus, onEvent = () => {}) {
-  const child = spawn(executable, [], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  const child = childProcess.spawn(executable, [], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   const lines = createInterface({ input: child.stdout });
   let pending, failure;
   const fail = error => {
@@ -150,6 +150,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
   const queues = new WeakMap();
   const closing = new WeakSet();
   const boundsPending = new WeakSet();
+  const boundsDirty = new WeakSet();
   const serialize = (window, operation) => {
     const next = (queues.get(window) ?? Promise.resolve()).then(operation);
     const settled = next.catch(() => undefined);
@@ -294,15 +295,20 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
     },
     reset(window) { return serialize(window, () => release(window)); },
     syncBounds(window) {
-      if (!windows.get(window)?.attached || boundsPending.has(window)) return;
+      if (!windows.get(window)?.attached) return;
+      boundsDirty.add(window);
+      if (boundsPending.has(window)) return;
       boundsPending.add(window);
       void serialize(window, async () => {
+        boundsDirty.delete(window);
         const session = windows.get(window);
-        if (session?.attached && !closing.has(window)) {
-          if (platform === "darwin") session.layout = layoutFor(window, session.raw);
-          await session.helper.send({ operation: "layout", layout: session.layout });
-        }
-      }).catch(error => console.warn("[live-window]", error.message)).finally(() => boundsPending.delete(window));
+        if (!session?.attached || closing.has(window)) return;
+        if (platform === "darwin") session.layout = layoutFor(window, session.raw);
+        await session.helper.send({ operation: "layout", layout: session.layout });
+      }).catch(error => console.warn("[live-window]", error.message)).finally(() => {
+        boundsPending.delete(window);
+        if (boundsDirty.has(window)) this.syncBounds(window);
+      });
     },
     hasWork(window) { return windows.has(window) || queues.has(window); },
   };

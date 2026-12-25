@@ -19,28 +19,14 @@ function cleanPins(value) {
   });
 }
 
-/** A loopback-only, profile-scoped start page. It never exposes Electron IPC to web content. */
-function createStartPageServer({ distDir, storageDir, requestDesktop }) {
-  const scopes = new Map();
+function createPinStore(fileFor, requestDesktop, readText = file => fs.readFile(file, 'utf8')) {
   const pinWrites = new Map();
-  let server, origin, starting;
-  const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2' };
-  const json = (res, code, value) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
-  async function body(req) {
-    let text = '';
-    for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 65536) throw new Error('Request too large.'); }
-    return JSON.parse(text);
-  }
-  function fileFor(scope) {
-    const key = createHash('sha256').update(JSON.stringify([scope.workspaceId, scope.runtime, scope.profile])).digest('hex');
-    return path.join(storageDir, 'start-page', `${key}.json`);
-  }
   // Hash the canonical, ordered list: no extra file or migration, and no second list in a PUT.
   function pinSnapshot(pins) {
     return { pins, pinsRevision: createHash('sha256').update(JSON.stringify(pins)).digest('hex') };
   }
   async function readPins(scope) {
-    try { return pinSnapshot(cleanPins(JSON.parse(await fs.readFile(fileFor(scope), 'utf8')))); }
+    try { return pinSnapshot(cleanPins(JSON.parse(await readText(fileFor(scope))))); }
     catch (error) { if (error.code === 'ENOENT') return pinSnapshot([]); throw error; }
   }
   async function writePins(scope, value, expectedRevision, authorization) {
@@ -61,6 +47,25 @@ function createStartPageServer({ distDir, storageDir, requestDesktop }) {
     try { return await write; }
     finally { if (pinWrites.get(file) === write) pinWrites.delete(file); }
   }
+  return { readPins, writePins };
+}
+
+/** A loopback-only, profile-scoped start page. It never exposes Electron IPC to web content. */
+function createStartPageServer({ distDir, storageDir, requestDesktop }) {
+  const scopes = new Map();
+  let server, origin, starting;
+  const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2' };
+  const json = (res, code, value) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); };
+  async function body(req) {
+    let text = '';
+    for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 65536) throw new Error('Request too large.'); }
+    return JSON.parse(text);
+  }
+  function fileFor(scope) {
+    const key = createHash('sha256').update(JSON.stringify([scope.workspaceId, scope.runtime, scope.profile])).digest('hex');
+    return path.join(storageDir, 'start-page', `${key}.json`);
+  }
+  const { readPins, writePins } = createPinStore(fileFor, requestDesktop);
   async function handle(req, res) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -131,4 +136,4 @@ function createStartPageServer({ distDir, storageDir, requestDesktop }) {
     async close() { scopes.clear(); if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } origin = undefined; starting = undefined; },
   };
 }
-module.exports = { createStartPageServer, cleanPins };
+module.exports = { createStartPageServer, createPinStore, cleanPins };

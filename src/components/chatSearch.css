@@ -84,9 +84,6 @@
   box-shadow: none;
 }
 .chat-web-search > input::placeholder { color: currentColor; opacity: .8; }
-.chat-composer-dock .composer:has(.chat-web-search input:focus-visible) {
-  box-shadow: var(--glass-inverse-shadow), 0 0 24px color-mix(in srgb, var(--accent) 16%, transparent);
-}
 .chat-web-search > .shared-icon-button { background: var(--composer-control-bg); }
 .chat-web-search > .shared-icon-button:hover:not(:disabled) { background: var(--composer-control-hover); }
 @container chat-start (max-width: 540px) {

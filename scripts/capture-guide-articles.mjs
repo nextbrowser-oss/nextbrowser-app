@@ -63,9 +63,9 @@ try {
     };
   }, theme);
   await page.goto(`${url}/?preview=main`);
-  await page.getByRole("button", { name: "Back to main view" }).waitFor();
+  await page.getByRole("button", { name: "Open nextbrowser.com" }).waitFor();
   // The build label says "dev" in previews; it is not part of what users see.
-  await page.addStyleTag({ content: ".app-titlebar-version { visibility: hidden; } *, *::before, *::after { caret-color: transparent !important; }" });
+  await page.addStyleTag({ content: ".chat-home-version { visibility: hidden; } *, *::before, *::after { caret-color: transparent !important; }" });
   const store = (patch) => page.evaluate(async (patch) => {
     const { useStore } = await import("/src/store.ts");
     const state = useStore.getState();

@@ -74,7 +74,7 @@ export function SettingsUpdates({ appVersion, appUpdate, appLabel, appActions, r
         return <div className="settings-runtime-entry" key={runtime.runtime}><div className="settings-runtime-row">
           <span className={"settings-runtime-dot " + (runtime.status === "available" ? "is-update" : runtime.status === "up-to-date" ? "is-ready" : "")} />
           <div className="settings-runtime-copy"><strong>{runtime.name}</strong><span className={runtime.status === "available" ? "warn small" : "muted small"}>{browserRuntimeUpdateLabel(runtime)}</span>{(runtime.availabilityMessage || runtime.error) && <span className="muted small settings-runtime-explanation">{runtime.availabilityMessage || runtime.error}</span>}</div>
-          {action && <button className="mini primary-mini" disabled={!canInstall || runtimeInstalling(operation, runtime.runtime)} onClick={() => onUpdateRuntime(runtime)}>{action}</button>}
+          {action && <button className="mini primary-mini" disabled={!canInstall || runtimeInstalling(operation, runtime.runtime)} onClick={() => onUpdateRuntime(runtime)}>{translate(action)}</button>}
         </div>{item && <RuntimeInstallationProgress item={item} onCancel={onCancel} />}</div>;
       })}
       {runtimes.runtimes.length === 0 && <p className="muted small">{checking ? translate("Checking browser toolsets…") : translate("Check for updates to load browser versions.")}</p>}

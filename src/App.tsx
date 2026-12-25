@@ -83,6 +83,7 @@ import { FeedbackModal } from "./components/FeedbackModal";
 import { feedbackPromptBlocked, feedbackPromptConfig, markFeedbackSubmitted, shouldPromptForFeedback } from "./lib/feedbackPrompt";
 import { multiloginSelectionForWorkspace } from "./lib/multiloginSelection";
 import { settingsStorage } from "./lib/settingsStorage";
+import { isLocalHome, LOCAL_HOME } from "./lib/localHome";
 import { useMiniAppLibrary, useMiniAppsOwner } from "./lib/miniAppLibrary";
 import { countWorkspaceProfiles } from "./lib/workspaceProfiles";
 
@@ -606,7 +607,7 @@ function SettingsModal({
                   <div className="settings-group">
                     <div className="settings-row">
                       <span className="small">{translate("Send error reports")}</span>
-                      <Tooltip content={errorReporting.available ? ERROR_REPORTING_HINT : translate("Development builds do not send error reports.")}><label className="toggle">
+                      <Tooltip content={errorReporting.available ? translate(ERROR_REPORTING_HINT) : translate("Development builds do not send error reports.")}><label className="toggle">
                         <input
                           type="checkbox"
                           aria-label={translate("Send error reports")}
@@ -617,7 +618,7 @@ function SettingsModal({
                       </label></Tooltip>
                     </div>
                     <p className="muted small settings-group-note">
-                      {ERROR_REPORTING_HINT}
+                      {translate(ERROR_REPORTING_HINT)}
                       {!errorReporting.available && translate(" Development builds do not send error reports.")}
                     </p>
                   </div>
@@ -902,6 +903,7 @@ export function App() {
   const utilityDialog = useStore(s => s.utilityDialog);
   const setTab = useStore((s) => s.setTab);
   const activeWorkspaceId = useStore(s => s.activeWorkspaceId);
+  const localHome = useStore(isLocalHome);
   const currentMiniAppOwner = useMiniAppsOwner();
   const miniAppOwner = authed || preview === 'main' ? currentMiniAppOwner : undefined;
   // The SwipeForge app publishes through this workspace's browser profiles; a
@@ -915,14 +917,15 @@ export function App() {
   useEffect(() => {
     if (!window.nextbrowser) return;
     const profiles = (JSON.parse(miniAppProfiles) as [string, string, string][]).map(([name, runtime, label]) => ({ name, runtime, label }));
-    void invoke('mini_apps_context', { owner: miniAppOwner, workspaceId: activeWorkspaceId, profiles }).catch(console.warn);
+    void invoke('mini_apps_context', localHome ? { owner: LOCAL_HOME } :
+      { owner: miniAppOwner, workspaceId: activeWorkspaceId, profiles }).catch(console.warn);
     return window.nextbrowser.on('mini-apps:agent-open', payload => {
       const target = payload as { owner: string; workspaceId: string; id: string };
       if (miniAppOwner && target.owner === miniAppOwner && target.workspaceId === activeWorkspaceId) {
         setTab('mini-apps', { owner: miniAppOwner, id: target.id });
       }
     });
-  }, [miniAppOwner, activeWorkspaceId, miniAppProfiles, setTab]);
+  }, [localHome, miniAppOwner, activeWorkspaceId, miniAppProfiles, setTab]);
   const openPermissionChat = useCallback((id: string) => {
     const state = useStore.getState();
     if (!state.conversations.some(conv => conv.id === id && (!conv.workspaceId || conv.workspaceId === state.activeWorkspaceId))) return;

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const { checkHomeDirectory, checkHomeFile, checkHomeHandle, HOME_READ_FLAGS } = require('../local-home.cjs');
 
 const PACKAGE_BYTES = 256 * 1024;
 const STATE_BYTES = 128 * 1024;
@@ -80,14 +81,34 @@ function matchesBoardManifest(pkg, updated) {
   if (pkg.version === '1.0.0') { expected.apiVersion = 1; delete expected.tools; }
   return isDeepStrictEqual(metadata(pkg), expected);
 }
-function createStore(root, catalog, onInstalled) {
+const LOCAL_HOME = 'local/home';
+function createStore(root, catalog, onInstalled, localHome) {
   function directory(owner) {
     if (typeof owner !== 'string' || !owner || owner.length > 512) throw Error('Account unavailable.');
+    if (owner === LOCAL_HOME) {
+      const dir = localHome();
+      checkHomeDirectory(dir, { optional: true });
+      return dir;
+    }
     return path.join(root, createHash('sha256').update(owner).digest('hex'));
+  }
+  function fileFor(owner, name, dir = directory(owner)) {
+    const file = path.join(dir, name);
+    if (owner === LOCAL_HOME) checkHomeFile(file);
+    return file;
+  }
+  function readFile(owner, file) {
+    if (owner !== LOCAL_HOME) return fs.readFileSync(file, 'utf8');
+    const fd = fs.openSync(file, HOME_READ_FLAGS);
+    try {
+      const opened = fs.fstatSync(fd, { bigint: true });
+      checkHomeHandle(directory(owner), file, opened);
+      return fs.readFileSync(fd, 'utf8');
+    } finally { fs.closeSync(fd); }
   }
   function location(owner, id) {
     if (!validId(id)) throw Error('Invalid app ID.');
-    return path.join(directory(owner), 'app-' + id + '.json');
+    return fileFor(owner, 'app-' + id + '.json');
   }
   function write(file, record) {
     const temporary = file + '.' + randomUUID() + '.tmp';
@@ -97,8 +118,19 @@ function createStore(root, catalog, onInstalled) {
     } finally { fs.rmSync(temporary, { force: true }); }
   }
   function read(owner, id) {
+    const record = readRecord(owner, id);
+    // A guest can fetch its HTML again after opening. Never serve code from
+    // writable local-data, even if a replacement kept the same generation.
+    if (owner === LOCAL_HOME) {
+      const bundled = id === 'kanban' && (catalog ? catalog(id) : require('./catalog/kanban.nbmini.json'));
+      if (!bundled || !isDeepStrictEqual(record.pkg, bundled)) throw Error('Invalid local board.');
+      record.pkg.html = bundled.html;
+    }
+    return record;
+  }
+  function readRecord(owner, id) {
     const file = location(owner, id);
-    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const record = JSON.parse(readFile(owner, file));
     if (id === 'kanban' && record.pkg.apiVersion === 1 && catalog && record.pkg.version === '1.0.0') {
       const hash = createHash('sha256').update(record.pkg.html).digest('hex');
       if (hash === 'afcea1a4c6bdece7974faa48e8ad4c3baf9d76c5f43383916c2308d3202a4445') {
@@ -131,11 +163,11 @@ function createStore(root, catalog, onInstalled) {
   function list(owner) {
     const dir = directory(owner);
     if (!fs.existsSync(dir)) return [];
-    const orderFile = path.join(dir, 'rail-order.json');
+    const orderFile = fileFor(owner, 'rail-order.json', dir);
     let order = [];
     if (fs.existsSync(orderFile)) {
       try {
-        const saved = JSON.parse(fs.readFileSync(orderFile, 'utf8'));
+        const saved = JSON.parse(readFile(owner, orderFile));
         if (Array.isArray(saved)) order = saved;
       } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
     }
@@ -147,10 +179,10 @@ function createStore(root, catalog, onInstalled) {
           railIndex: position < 0 ? order.length + index : position, placements: record.placements ?? {} };
       });
   }
-  // Mini apps belong to an account, so first sign-in is the first safe installation point.
+  // Only the bundled board may be provisioned without a signed-in account.
   function ensureDefaultBoard(owner) {
-    if (!owner.startsWith('account/') || !catalog || fs.existsSync(location(owner, 'kanban')) ||
-        fs.existsSync(path.join(directory(owner), 'kanban-removed.json')) || list(owner).length >= 32) return false;
+    if ((owner !== LOCAL_HOME && !owner.startsWith('account/')) || !catalog || fs.existsSync(location(owner, 'kanban')) ||
+        fs.existsSync(fileFor(owner, 'kanban-removed.json')) || list(owner).length >= 32) return false;
     install(owner, JSON.stringify(catalog('kanban')), undefined, undefined, true);
     return true;
   }
@@ -165,7 +197,10 @@ function createStore(root, catalog, onInstalled) {
       return metadata(pkg);
     }
     if (previousGeneration) throw Error('The previous installation changed.');
-    fs.mkdirSync(directory(owner), { recursive: true, mode: 0o700 });
+    const dir = directory(owner);
+    if (owner !== LOCAL_HOME || !checkHomeDirectory(dir, { optional: true })) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
     if (list(owner).length >= 32) throw Error('The limit is 32 installed mini apps.');
     write(file, { pkg, generation: randomUUID(), revision: 0, value: null, sourcePublication });
     if (!automatic && owner.startsWith('account/')) onInstalled?.(owner);
@@ -194,7 +229,7 @@ function createStore(root, catalog, onInstalled) {
     const [moved] = apps.splice(from, 1);
     const insertAt = apps.findIndex(app => app.generation === target) + (position === 'after' ? 1 : 0);
     apps.splice(insertAt, 0, moved);
-    write(path.join(directory(owner), 'rail-order.json'), apps.map(app => app.generation));
+    write(fileFor(owner, 'rail-order.json'), apps.map(app => app.generation));
   }
   function setWidget(owner, id, blockId, surface, size) {
     const record = read(owner, id);
@@ -211,9 +246,9 @@ function createStore(root, catalog, onInstalled) {
   }
   function remove(owner, id) {
     const file = location(owner, id);
-    if (id === 'kanban') write(path.join(directory(owner), 'kanban-removed.json'), true);
+    if (id === 'kanban') write(fileFor(owner, 'kanban-removed.json'), true);
     fs.unlinkSync(file);
   }
   return { list, read, install, ensureDefaultBoard, save, setPinned, movePinned, setWidget, remove };
 }
-module.exports = { parsePackage, metadata, createStore, PACKAGE_BYTES, STATE_BYTES };
+module.exports = { parsePackage, metadata, createStore, PACKAGE_BYTES, STATE_BYTES, LOCAL_HOME };

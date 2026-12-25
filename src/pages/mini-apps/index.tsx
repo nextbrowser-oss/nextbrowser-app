@@ -1,6 +1,7 @@
 import { translate } from "../../shared/lib/i18n";
 import { useRef, useState } from 'react';
 import { OpenInSession } from '../../components/SessionMiniApps';
+import { isLocalHome, LOCAL_HOME } from '../../lib/localHome';
 import { OpenGuest } from '../../components/MiniAppGuest';
 import { Button, Dialog, IconButton } from '../../shared/ui';
 import { ChevronLeft, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
@@ -21,6 +22,15 @@ type Review = { action: 'install' | 'remove'; app: AppInfo; raw?: string; previo
 
 export function MiniAppsPage() {
   const scope = useMiniAppsOwner();
+  const localBoard = useStore(s => isLocalHome(s) && s.selectedMiniApp?.owner === LOCAL_HOME && s.selectedMiniApp.id === 'kanban');
+  if (localBoard) return <section className="mini-apps mini-apps-open">
+    <TitlebarActions><div className="mini-app-titlebar">
+      <IconButton label={translate("Back")} text={translate("Back")} appearance="plain" size="small"
+        onClick={() => useStore.getState().setTab("chat")}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
+      <h2>Kanban</h2>
+    </div></TitlebarActions>
+    <OpenGuest id="kanban" owner={LOCAL_HOME} name="Kanban" />
+  </section>;
   if (!scope) return <section className="mini-apps"><h1>{translate("Mini Apps")}</h1><p>{translate("Sign in to manage your mini apps.")}</p></section>;
   return <LibraryView key={scope} owner={scope} />;
 }

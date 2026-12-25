@@ -5,6 +5,7 @@ export interface NextbrowserBridge {
   trackAccountActivity?(owner: string | null): void;
   readonly platform?: string;
   readonly customWindowControls?: boolean;
+  readonly headlessLive?: boolean;
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   filePathForFile?(file: File): string;
   on(channel: string, listener: (payload: unknown) => void): () => void;

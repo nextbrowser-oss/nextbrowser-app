@@ -18,17 +18,54 @@ function fixture(t) {
       webRequest: { onBeforeRequest() {} }, protocol: { handle(_, handler) { partitions.set(partition, handler); } },
     };
   } };
-  const host = createHost({ root, session, libraryChanged() {} });
+  const local = path.join(root, 'local-data');
+  const host = createHost({ root, localHome: () => local, session, libraryChanged() {} });
   async function open(owner, id = 1) {
     const window = { webContents: { id, send() {} }, isDestroyed: () => false };
-    const command = (name, args) => host.command(name, { owner, workspaceId: 'local', ...args }, window);
+    const workspaceId = owner === 'local/home' ? undefined : 'local';
+    const command = (name, args) => host.command(name, { owner, workspaceId, ...args }, window);
     await command('mini_apps_context');
     const { partition, src } = await command('mini_apps_open', { id: 'kanban' });
     const fetch = (url, init) => partitions.get(partition)(new Request(new URL(url, src), init));
     return { fetch, command, home: args => command('mini_apps_todo', args) };
   }
-  return { open, store: createStore(root) };
+  return { open, local, store: createStore(root) };
 }
+
+test('an open local guest never serves a replacement package from writable storage', async t => {
+  const { open, local } = fixture(t);
+  const { fetch } = await open('local/home');
+  const file = path.join(local, 'app-kanban.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(await (await fetch('/index.html')).text(), record.pkg.html);
+  record.pkg.html = '<main>Substituted after open</main>';
+  fs.writeFileSync(file, JSON.stringify(record));
+  const response = await fetch('/index.html');
+  assert.equal(response.status, 400);
+  assert.doesNotMatch(await response.text(), /Substituted/);
+});
+
+test('a guest refuses a board swapped for a hard link between validation and read', async t => {
+  const { open, local } = fixture(t);
+  const { fetch } = await open('local/home');
+  const file = path.join(local, 'app-kanban.json');
+  const other = path.join(local, '..', 'other.json');
+  fs.copyFileSync(file, other);
+  const lstat = fs.lstatSync;
+  let swapped = false;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    const entry = lstat(target, options);
+    if (target === file && !swapped) {
+      swapped = true;
+      fs.unlinkSync(file);
+      fs.linkSync(other, file);
+    }
+    return entry;
+  });
+  const response = await fetch('/state');
+  assert.ok(swapped);
+  assert.equal(response.status, 400);
+});
 
 // Run the served module, substituting only the browser's dialog, WebMCP and
 // EventSource APIs. All reads, invalidations and writes go through the host.
@@ -64,6 +101,92 @@ async function board(t, fetch) {
   await flush();
   return { document, events, tool: (name, args = {}) => tools.get(name)(args) };
 }
+
+test('local Home shares the bundled board without granting an agent or profile scope', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-kanban-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const local = path.join(root, 'installed', 'local-data');
+  const make = () => createHost({ root: path.join(root, 'account'), localHome: () => local, libraryChanged() {} });
+  const window = { webContents: { id: 8, send() {} }, isDestroyed: () => false };
+  const owner = 'local/home';
+  let host = make();
+  const command = (name, args = {}) => host.command(name, { owner, ...args }, window);
+  const home = args => command('mini_apps_todo', args);
+  await command('mini_apps_context', { profiles: [{ name: 'not-local', runtime: 'clawbrowser' }] });
+  assert.equal(host.agentScope(window.webContents, undefined), undefined);
+  const { generation, revision } = await home({ action: 'list' });
+  const first = await home({ action: 'add', generation, revision, title: 'Stored here' });
+  assert.equal(first.cards[0].title, 'Stored here');
+  assert.ok(fs.existsSync(path.join(local, 'app-kanban.json')));
+  assert.equal((await home({ action: 'add', generation, revision, title: 'Stale' })).conflict, true);
+  await assert.rejects(command('mini_apps_install', { id: 'music-player', catalog: true }));
+  await assert.rejects(command('mini_apps_remove', { id: 'kanban' }));
+  await command('mini_apps_context', { owner: 'account/one', workspaceId: 'w' });
+  await assert.rejects(home({ action: 'list' }));
+  assert.deepEqual((await home({ owner: 'account/one', workspaceId: 'w', action: 'list' })).cards, []);
+  host = make();
+  await command('mini_apps_context');
+  assert.deepEqual(await home({ action: 'list' }), first);
+});
+
+test('a linked local board cannot disclose cards or accept updates, even after opening Home', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-board-link-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { directory } = require('./local-home.cjs').createLocalHome({ isPackaged: true, getPath: () => path.join(root, 'Desktop.exe') });
+  const host = createHost({ root: path.join(root, 'account'), localHome: directory, libraryChanged() {} });
+  const window = { webContents: { id: 8, send() {} }, isDestroyed: () => false };
+  const owner = 'local/home';
+  await host.command('mini_apps_context', { owner }, window);
+  const home = args => host.command('mini_apps_todo', { owner, ...args }, window);
+  const initial = await home({ action: 'list' });
+  const saved = await home({ ...initial, action: 'add', title: 'Private' });
+  const file = path.join(directory(), 'app-kanban.json');
+  const other = path.join(root, 'other.json');
+  fs.renameSync(file, other);
+  fs.linkSync(other, file); // Works on NTFS without the Windows symlink privilege.
+  await assert.rejects(home({ action: 'list' }), /Invalid local Home file/);
+  await assert.rejects(home({ ...saved, action: 'add', title: 'Rejected' }), /Invalid local Home file/);
+  assert.equal(fs.lstatSync(file).nlink, 2);
+  fs.unlinkSync(file);
+  fs.renameSync(other, file);
+  assert.deepEqual(await home({ action: 'list' }), saved);
+  const reopened = createStore(root, undefined, undefined, directory).read(owner, 'kanban');
+  assert.equal(reopened.value.cards[0].title, 'Private');
+});
+
+test('local board storage rejects a junction returned by a directory provider', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-board-dir-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const local = path.join(root, 'local-data');
+  const other = path.join(root, 'other');
+  fs.mkdirSync(other);
+  fs.symlinkSync(other, local, 'junction');
+  const store = createStore(root, () => require('./mini-apps/catalog/kanban.nbmini.json'), undefined, () => local);
+  assert.throws(() => store.ensureDefaultBoard('local/home'), /Invalid local Home directory/);
+  assert.deepEqual(fs.readdirSync(other), []);
+  assert.throws(() => store.read('local/home', 'kanban'), /Invalid local Home directory/);
+});
+
+test('local board provisioning validates every file it consults before reading or replacing it', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-board-files-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const local = path.join(root, 'local-data');
+  fs.mkdirSync(local);
+  const other = path.join(root, 'other.json');
+  fs.writeFileSync(other, '[]');
+  const store = createStore(root, () => require('./mini-apps/catalog/kanban.nbmini.json'), undefined, () => local);
+  for (const name of ['rail-order.json', 'kanban-removed.json', 'app-kanban.json']) {
+    const file = path.join(local, name);
+    fs.linkSync(other, file);
+    assert.throws(() => store.ensureDefaultBoard('local/home'), /Invalid local Home file/);
+    assert.deepEqual(fs.readdirSync(local), [name]);
+    fs.unlinkSync(file);
+  }
+  const board = path.join(local, 'app-kanban.json');
+  fs.symlinkSync(path.join(root, 'missing'), board, process.platform === 'win32' ? 'junction' : 'file');
+  assert.throws(() => store.ensureDefaultBoard('local/home'), /Invalid local Home file/);
+  assert.ok(fs.lstatSync(board).isSymbolicLink());
+});
 
 test('home add and check update every open board and its existing WebMCP tools', async t => {
   const { open } = fixture(t);

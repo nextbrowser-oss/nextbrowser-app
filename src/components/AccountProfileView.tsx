@@ -6,6 +6,7 @@ import { Button } from "../shared/ui";
 import { UsageView } from "./UsageView";
 import { AccountNetworkData } from "./AccountNetworkData";
 import { AccountPreferences } from "./AccountPreferences";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 export function AccountProfileView({ onDevices }: { onDevices: () => void }) {
   const authed = useStore(s => s.authed);
@@ -26,6 +27,10 @@ export function AccountProfileView({ onDevices }: { onDevices: () => void }) {
             <p className="muted">{authed ? email || translate("Signed in") : translate("Sign in to sync your workspaces and proxies.")}</p>
           </div>
         </div>}
+      <div className="account-workspace-row">
+        <span>{translate("Workspaces")}</span>
+        <WorkspaceSwitcher />
+      </div>
     </section>
     {authed && ownerId && <AccountNetworkData key={ownerId} owner={ownerId} onDevices={onDevices} />}
     </div>

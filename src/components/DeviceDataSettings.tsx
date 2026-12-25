@@ -26,15 +26,15 @@ export function DeviceDataGroups({
       </div>
       <div className="settings-device-data-list">
         {DEVICE_DATA_GROUPS.map((group) => (
-          <Tooltip key={group.key} content={group.detail}><div className="settings-device-data-row">
+          <Tooltip key={group.key} content={translate(group.detail)}><div className="settings-device-data-row">
             <span className="settings-device-data-copy">
-              <span className="small">{group.label}</span>
-              <span className="muted small">{group.summary}</span>
+              <span className="small">{translate(group.label)}</span>
+              <span className="muted small">{translate(group.summary)}</span>
             </span>
             <label className="toggle">
               <input
                 type="checkbox"
-                aria-label={translate("Send %1 data", group.label.toLowerCase())}
+                aria-label={translate("Send %1 data", translate(group.label).toLowerCase())}
                 checked={status.groups[group.key]}
                 onChange={(event) => onChange(group.key, event.target.checked)}
               />

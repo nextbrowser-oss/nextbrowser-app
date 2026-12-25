@@ -122,6 +122,7 @@ button, input { font: inherit; }
 .setup-confirm p { color: var(--setup-muted); }
 .setup-confirm .primary { width: 100%; margin-top: 10px; }
 :focus-visible { outline: 2px solid var(--setup-focus); outline-offset: 2px; }
+.setup-detail:focus { outline: none; }
 @media (forced-colors: active) {
   .setup-content input:is([type=checkbox], [type=radio]) { appearance: auto; }
   .setup-content input::after { display: none; }

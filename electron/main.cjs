@@ -55,6 +55,7 @@ function miniAppProfilePublisher() {
 let miniAppsHost;
 function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
+    localHome: localHome.directory,
     root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, workspaceApps, libraryChanged: () => emit('mini-apps:changed'),
     onInstalled: owner => { void journeyReporter.report("mini_app_installed", owner.slice("account/".length)); },
     safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
@@ -74,6 +75,28 @@ function miniApps() {
 const { createStartPageServer } = require('./start-page-server.cjs');
 const startPageTransports = require('./start-page-transport.cjs').createStartPageTransports();
 let startPageServer;
+function desktopStartPages() {
+  return startPageServer ??= createStartPageServer({ distDir: path.join(__dirname, '..', 'dist'), storageDir: dataDir(), requestDesktop: requestStartPageDesktop });
+}
+
+async function openDesktopHome(scope, endpoint, expectedPid) {
+  await requestStartPageDesktop(scope, { type: 'authorize' });
+  const url = await desktopStartPages().open(scope);
+  // Headless passes the endpoint checked against its attached PID. Other
+  // local viewers resolve their managed profile here as before.
+  if (scope.runtime !== 'camoufox') {
+    if (!endpoint) {
+      const args = ['--runtime', scope.runtime, ...(scope.profile === '__default' ? [] : ['--profile', scope.profile])];
+      const result = await executeNextctl([...args, 'status', '--format', 'json'], { timeoutMs: 8_000 });
+      const status = result.code === 0 ? JSON.parse(result.stdout).data : null;
+      if (!managedBrowserPID(status, scope.runtime)) throw userError('Open this local browser profile first.');
+      endpoint = status.session.endpoint;
+    }
+    await startPageTransports.ensure(endpoint, url, expectedPid);
+  }
+  return url;
+}
+
 const startPageRequests = new Map();
 function requestStartPageDesktop(scope, action) {
   return new Promise((resolve, reject) => {
@@ -144,6 +167,7 @@ const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const localHome = require('./local-home.cjs').createLocalHome(app);
 const windowsSetup = require("./windows-setup.cjs");
 const macSetup = require("./macos-setup.cjs");
 const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
@@ -187,6 +211,12 @@ const checkingWindowClose = new WeakSet();
 const allowedWindowClose = new WeakSet();
 const isDevPackage = app.isPackaged && require("../package.json").nextBrowserBuildChannel === "dev";
 const isDevBuild = !app.isPackaged || isDevPackage;
+const headlessLive = isDevBuild && process.platform === 'win32' && process.env.NEXTBROWSER_HEADLESS_LIVE === '1'
+  ? require('./headless-live.cjs').createHeadlessLive({
+      scopeFor: (sender, workspaceId) => miniApps().agentScope(sender, workspaceId),
+      execute: args => executeNextctl(args),
+      resolveStartPage: (sender, target, endpoint, pid) => openDesktopHome({ sender, ...target, profile: target.profile || '__default' }, endpoint, pid),
+    }) : null;
 // Display branding must not move existing account/session storage.
 const existingUserDataPath = app.getPath("userData");
 const existingSessionDataPath = app.getPath("sessionData");
@@ -327,6 +357,8 @@ const { describeAutomationResult } = require("./automation-failure-report.cjs");
 const { userError } = require("./user-error.cjs");
 
 const children = new Map();
+// Stop can arrive during setup, before there is a child or a built-in run.
+const agentDispatches = new Map();
 // Agent runs the user stopped: their non-zero exit is not a failure. Runs the
 // app stopped because they took too long are a failure of their own.
 const stoppedAgentRuns = new Set();
@@ -2713,17 +2745,8 @@ async function invokeCommand(command, args = {}, sender) {
           !['clawbrowser', 'camoufox', 'dasbrowser'].includes(args.runtime) || typeof args.workspaceId !== 'string' ||
           (args.profile != null && (typeof args.profile !== 'string' || args.profile.length > 256))) throw userError('Select a browser profile in this workspace.');
       const scope = { sender, workspaceId: args.workspaceId, runtime: args.runtime, profile: args.profile || '__default' };
-      startPageServer ??= createStartPageServer({ distDir: path.join(__dirname, '..', 'dist'), storageDir: dataDir(), requestDesktop: requestStartPageDesktop });
-      if (command === "start_page_pins") return startPageServer.desktopPins(scope, args.pins, args.expectedRevision);
-      await requestStartPageDesktop(scope, { type: 'authorize' });
-      const url = await startPageServer.open(scope);
-      if (args.runtime !== 'camoufox') {
-        const result = await executeNextctl(['--runtime', args.runtime, ...(args.profile ? ['--profile', args.profile] : []), 'status', '--format', 'json'], { timeoutMs: 8_000 });
-        const status = result.code === 0 ? JSON.parse(result.stdout).data : null;
-        if (!managedBrowserPID(status, args.runtime)) throw userError('Open this local browser profile first.');
-        await startPageTransports.ensure(status.session.endpoint, url);
-      }
-      return url;
+      if (command === "start_page_pins") return desktopStartPages().desktopPins(scope, args.pins, args.expectedRevision);
+      return openDesktopHome(scope);
     }
     case "start_page_response": {
       const pending = startPageRequests.get(args.id);
@@ -2745,6 +2768,7 @@ async function invokeCommand(command, args = {}, sender) {
         throw userError("Type DROP in the emergency reset dialog to confirm.");
       }
       workspaceResetInProgress = true;
+      headlessLive?.resetAll();
       try {
         cancelAllCommands();
         for (const child of children.values()) child.kill();
@@ -3593,88 +3617,102 @@ async function invokeCommand(command, args = {}, sender) {
       const bin = builtin ? "" : resolveBinary(args.binary, args.envVar);
       if (!builtin && !bin) throw userError(`${args.binary} executable not found.`);
       const conversationId = String(args.conversationId || "");
+      // Keep the reply ID reserved through cleanup of its scope file.
+      if (agentDispatches.has(args.replyId)) throw userError("An agent is already running for this reply.");
       const controlToken = randomUUID();
-      const controlURL = await ensureAgentControlServer();
-      const profileScope = new Map(
-        (Array.isArray(args.browserProfiles) ? args.browserProfiles : [])
-          .filter((item) => item && typeof item.name === "string" && ["clawbrowser", "dasbrowser", "camoufox"].includes(item.runtime))
-          .map((item) => [item.name, {
-            runtime: item.runtime,
-            conversationId,
-            ownerConversationId: typeof item.ownerConversationId === "string" ? item.ownerConversationId : "",
-            wasRunning: item.running === true,
-          }]),
-      );
-      for (const [profile, access] of profileScope) {
-        if (access.ownerConversationId) agentControlProfileOwners.set(profile, access.ownerConversationId);
-      }
-      agentControlScopes.set(controlToken, profileScope);
-      const desktop = desktopAgentContext(args.agentId, sender, args.workspaceId, args.plain);
-      const {miniApps:desktopScope, desktopSettings} = desktop;
-      const artifactScope = args.workspaceId
-        ? { workspaceId: String(args.workspaceId), conversationId, agentId: String(args.agentId || "codex"),
-          ...desktop, replyId:args.replyId }
-        : null;
-      if (artifactScope) agentControlArtifactScopes.set(controlToken, artifactScope);
-      const profileScopeDir = path.join(nextbrowserRuntimeRoot(), "chat-scopes");
-      const profileScopeFile = path.join(profileScopeDir, `${args.replyId}.json`);
-      await fs.mkdir(profileScopeDir, { recursive: true });
-      await fs.writeFile(profileScopeFile, JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection)), "utf8");
-      // A plain run is a one-shot call with nothing of the chat around it: no
-      // workspace instructions, no Clawbrowser MCP, and a working directory of
-      // its own. The X reply engine drafts this way — what it hands the model
-      // is a stranger's post, and that post must not reach a browser tool.
-      const plain = args.plain === true;
-      if (!plain && args.workspaceId) activeChatProfileScopes.set(controlToken, {
-        workspaceId: String(args.workspaceId), conversationId, profileScope, profileScopeFile,
-        multiloginSelection: args.multiloginSelection, update: Promise.resolve(),
-      });
-      const cwd = plain ? await plainRunDir() : args.workingDir;
-      if (!plain && !builtin && args.workingDir) await ensureWorkspaceInstructions(args.workingDir, String(args.browserContext || ""));
-      let agentArgs = args.args || [];
-      let stdinText = args.stdinText;
-      if (!plain && (builtin || args.agentId === 'codex' || desktopSettings.effective.harness2Recovery)) {
-        let installed;
-        // The inventory is a hint. A changed workspace or unreadable package
-        // must not prevent a chat from starting or retain its control token.
-        if (desktopScope) {
-          try { installed = miniApps().installedApps(desktopScope).map(app => app.id); }
-          catch { /* The live MCP call reports discovery errors to the agent. */ }
-        }
-        const preamble = miniAppMcp.turnContext(desktopSettings, installed) + '\n\n';
-        if (typeof stdinText === 'string' || builtin || args.agentId === 'codex') stdinText = preamble + (stdinText ?? '');
-        else if (Number.isInteger(args.promptArgIndex) && typeof agentArgs[args.promptArgIndex] === 'string') {
-          agentArgs = [...agentArgs];
-          agentArgs[args.promptArgIndex] = preamble + agentArgs[args.promptArgIndex];
-        }
-      }
-      if (args.agentId === 'claude' && desktop.comparison) agentArgs = [...miniAppMcp.claudeArgs(controlURL), ...agentArgs];
-      let customMcpEnv = {};
-      if (!plain && args.agentId === "codex") {
-        await ensureCodexTerminalProfile();
-        const nextctlBin = await resolveOrInstallNextctl();
-        if (!nextctlBin) throw new Error("nextctl is required for Clawbrowser MCP.");
-        const requestedTraceFile = activeAutomationTraceFile();
-        const supportedTraceFile = requestedTraceFile && await nextctlHasAutomationTrace(nextctlBin)
-          ? requestedTraceFile
-          : "";
-        const browserMcpArgs = codexClawbrowserMCPArgs(nextctlBin, supportedTraceFile, String(args.workspaceId || ''), desktopSettings.effective.preferWebsiteWebMCP);
-        if (artifactScope?.miniApps) browserMcpArgs.push(...miniAppMcp.codexArgs(controlURL));
-        agentArgs = [...browserMcpArgs, ...agentArgs];
-        if (args.workspaceId) {
-          const custom = codexUserMcp(await userMcp().enabled(args.workspaceId));
-          agentArgs = [...browserMcpArgs, ...custom.args, ...(args.args || [])];
-          customMcpEnv = custom.env;
-        }
-      }
-      const emitStep = (step) => { if (step) emit("agent:step", [args.replyId, step]); };
-      const emitText = (text) => emit("agent:chunk", [args.replyId, text]);
-      const claudeStream = args.stepFormat === "claude-stream-json"
-        ? createClaudeStreamDecoder({ onText: emitText, onStep: emitStep })
-        : null;
-      const codexSteps = args.stepFormat === "codex-stderr" ? createCodexStepDecoder({ onStep: emitStep }) : null;
-      const startedAt = Date.now();
+      const dispatch = new AbortController();
+      agentDispatches.set(args.replyId, dispatch);
+      let profileScopeFile;
       try {
+        const controlURL = await ensureAgentControlServer();
+        dispatch.signal.throwIfAborted();
+        const profileScope = new Map(
+          (Array.isArray(args.browserProfiles) ? args.browserProfiles : [])
+            .filter((item) => item && typeof item.name === "string" && ["clawbrowser", "dasbrowser", "camoufox"].includes(item.runtime))
+            .map((item) => [item.name, {
+              runtime: item.runtime,
+              conversationId,
+              ownerConversationId: typeof item.ownerConversationId === "string" ? item.ownerConversationId : "",
+              wasRunning: item.running === true,
+            }]),
+        );
+        for (const [profile, access] of profileScope) {
+          if (access.ownerConversationId) agentControlProfileOwners.set(profile, access.ownerConversationId);
+        }
+        agentControlScopes.set(controlToken, profileScope);
+        const desktop = desktopAgentContext(args.agentId, sender, args.workspaceId, args.plain);
+        const {miniApps:desktopScope, desktopSettings} = desktop;
+        const artifactScope = args.workspaceId
+          ? { workspaceId: String(args.workspaceId), conversationId, agentId: String(args.agentId || "codex"),
+            ...desktop, replyId:args.replyId }
+          : null;
+        if (artifactScope) agentControlArtifactScopes.set(controlToken, artifactScope);
+        const profileScopeDir = path.join(nextbrowserRuntimeRoot(), "chat-scopes");
+        await fs.mkdir(profileScopeDir, { recursive: true });
+        dispatch.signal.throwIfAborted();
+        profileScopeFile = path.join(profileScopeDir, `${args.replyId}.json`);
+        await fs.writeFile(profileScopeFile, JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection)), "utf8");
+        dispatch.signal.throwIfAborted();
+        // A plain run is a one-shot call with nothing of the chat around it: no
+        // workspace instructions, no Clawbrowser MCP, and a working directory of
+        // its own. The X reply engine drafts this way — what it hands the model
+        // is a stranger's post, and that post must not reach a browser tool.
+        const plain = args.plain === true;
+        if (!plain && args.workspaceId) activeChatProfileScopes.set(controlToken, {
+          workspaceId: String(args.workspaceId), conversationId, profileScope, profileScopeFile,
+          multiloginSelection: args.multiloginSelection,
+        });
+        const cwd = plain ? await plainRunDir() : args.workingDir;
+        if (!plain && !builtin && args.workingDir) await ensureWorkspaceInstructions(args.workingDir, String(args.browserContext || ""));
+        dispatch.signal.throwIfAborted();
+        let agentArgs = args.args || [];
+        let stdinText = args.stdinText;
+        if (!plain && (builtin || args.agentId === 'codex' || desktopSettings.effective.harness2Recovery)) {
+          let installed;
+          // The inventory is a hint. A changed workspace or unreadable package
+          // must not prevent a chat from starting or retain its control token.
+          if (desktopScope) {
+            try { installed = miniApps().installedApps(desktopScope).map(app => app.id); }
+            catch { /* The live MCP call reports discovery errors to the agent. */ }
+          }
+          const preamble = miniAppMcp.turnContext(desktopSettings, installed) + '\n\n';
+          if (typeof stdinText === 'string' || builtin || args.agentId === 'codex') stdinText = preamble + (stdinText ?? '');
+          else if (Number.isInteger(args.promptArgIndex) && typeof agentArgs[args.promptArgIndex] === 'string') {
+            agentArgs = [...agentArgs];
+            agentArgs[args.promptArgIndex] = preamble + agentArgs[args.promptArgIndex];
+          }
+        }
+        if (args.agentId === 'claude' && desktop.comparison) agentArgs = [...miniAppMcp.claudeArgs(controlURL), ...agentArgs];
+        let customMcpEnv = {};
+        if (!plain && args.agentId === "codex") {
+          await ensureCodexTerminalProfile();
+          dispatch.signal.throwIfAborted();
+          const nextctlBin = await resolveOrInstallNextctl();
+          dispatch.signal.throwIfAborted();
+          if (!nextctlBin) throw new Error("nextctl is required for Clawbrowser MCP.");
+          const requestedTraceFile = activeAutomationTraceFile();
+          const supportedTraceFile = requestedTraceFile && await nextctlHasAutomationTrace(nextctlBin)
+            ? requestedTraceFile
+            : "";
+          dispatch.signal.throwIfAborted();
+          const browserMcpArgs = codexClawbrowserMCPArgs(nextctlBin, supportedTraceFile, String(args.workspaceId || ''), desktopSettings.effective.preferWebsiteWebMCP);
+          if (artifactScope?.miniApps) browserMcpArgs.push(...miniAppMcp.codexArgs(controlURL));
+          agentArgs = [...browserMcpArgs, ...agentArgs];
+          if (args.workspaceId) {
+            const custom = codexUserMcp(await userMcp().enabled(args.workspaceId));
+            agentArgs = [...browserMcpArgs, ...custom.args, ...(args.args || [])];
+            customMcpEnv = custom.env;
+          }
+        }
+        const emitStep = (step) => { if (step) emit("agent:step", [args.replyId, step]); };
+        const emitText = (text) => emit("agent:chunk", [args.replyId, text]);
+        const claudeStream = args.stepFormat === "claude-stream-json"
+          ? createClaudeStreamDecoder({ onText: emitText, onStep: emitStep })
+          : null;
+        const codexSteps = args.stepFormat === "codex-stderr" ? createCodexStepDecoder({ onStep: emitStep }) : null;
+        const startedAt = Date.now();
+        // Both runners register their live handle synchronously after this check.
+        dispatch.signal.throwIfAborted();
         if (builtin) {
           const browserProfiles = Array.isArray(args.browserProfiles) ? args.browserProfiles : [];
           const selected = browserProfiles.find((item) => item?.selected === true && profileScope.has(item.name));
@@ -3746,11 +3784,23 @@ async function invokeCommand(command, args = {}, sender) {
             emit("agent:done", [args.replyId, result.code, result.stderr, result.stdout, reason]);
           },
         });
+      } catch (error) {
+        if (!dispatch.signal.aborted) throw error;
+        const result = { code: 130, stdout: "", stderr: "", reason: "" };
+        emit("agent:done", [args.replyId, result.code, result.stderr, result.stdout, result.reason]);
+        return result;
       } finally {
+        const update = activeChatProfileScopes.get(controlToken)?.update;
         activeChatProfileScopes.delete(controlToken);
         agentControlScopes.delete(controlToken);
         agentControlArtifactScopes.delete(controlToken);
-        await fs.unlink(profileScopeFile).catch(() => undefined);
+        // A queued workspace_profile_created can still publish the scope and its file.
+        if (update) {
+          await update.catch(() => undefined);
+          agentControlScopes.delete(controlToken);
+        }
+        if (profileScopeFile) await fs.unlink(profileScopeFile).catch(() => undefined);
+        agentDispatches.delete(args.replyId);
       }
     }
     case "workflow_author_run": {
@@ -3813,7 +3863,9 @@ async function invokeCommand(command, args = {}, sender) {
         if (args.reason === "timeout") timedOutAgentRuns.add(args.replyId);
         else stoppedAgentRuns.add(args.replyId);
         await terminateProcessTree(child.pid, { includeRoot: true });
-        children.delete(args.replyId);
+        if (children.get(args.replyId) === child) children.delete(args.replyId);
+      } else {
+        agentDispatches.get(args.replyId)?.abort();
       }
       return null;
     }
@@ -4127,7 +4179,8 @@ function createWindow() {
     ...(process.platform === "win32" ? { autoHideMenuBar: true } : {}),
     ...(icon ? { icon } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, backgroundThrottling: false,
-      additionalArguments: process.platform === "darwin" ? [] : ["--nextbrowser-custom-caption"] },
+      additionalArguments: process.platform === "darwin" ? [] : ["--nextbrowser-custom-caption",
+        ...(headlessLive ? ["--nextbrowser-headless-live"] : [])] },
   });
   chromeWindows.add(window);
   if (process.platform === "win32") fitWindowSize(window, size);
@@ -4244,14 +4297,18 @@ function createWindow() {
     webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
   const windowWebContentsId = window.webContents.id;
+  const contents = window.webContents;
+  if (headlessLive) contents.once('destroyed', () => headlessLive.reset(contents));
   window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
+      headlessLive?.reset(contents);
       accountActivity.owner(window, null);
       killTerminalsForWebContents(windowWebContentsId);
       if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
     }
   });
   window.webContents.on("render-process-gone", () => {
+    headlessLive?.reset(contents);
     accountActivity.owner(window, null);
     killTerminalsForWebContents(windowWebContentsId);
     if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
@@ -4481,6 +4538,21 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
         return workspaceApps.list(args?.owner);
       }
       if (command === "start_page_pins" && event.senderFrame !== event.sender.mainFrame) throw Error("Shortcuts require the main desktop window.");
+      if (command === 'local_home_pins' || command === 'local_home_sessions') {
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (workspaceResetInProgress || !chromeWindows.has(window) || window.webContents !== event.sender ||
+            event.senderFrame !== event.sender.mainFrame) throw Error('Local Home requires the desktop window.');
+        return command === 'local_home_pins'
+          ? localHome.pins(event.sender, args?.pins, args?.expectedRevision)
+          : localHome.sessions(args?.content);
+      }
+      if (command === 'headless_live') {
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (!headlessLive || workspaceResetInProgress || !chromeWindows.has(window) || window.webContents !== event.sender ||
+            event.senderFrame !== event.sender.mainFrame) throw Error('Unavailable Live viewer');
+        // Never include raw URLs, browser input or subprocess errors in IPC diagnostics.
+        return headlessLive.invoke(event.sender, args ?? {}).catch(() => { throw Error('Could not operate the local Live viewer'); });
+      }
       if (command === "app_input_languages" || command === "app_set_interface_language") {
         const owner = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(owner) || event.sender !== owner.webContents || event.senderFrame !== event.sender.mainFrame) {
@@ -4519,6 +4591,7 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(window) || event.senderFrame !== event.sender.mainFrame || window.webContents !== event.sender) throw Error("Mini apps require the desktop window.");
         const result = await miniApps().command(command, args ?? {}, window);
+        if (command === 'mini_apps_context') headlessLive?.revalidate(event.sender);
         if (command === 'mini_apps_context' && args?.owner && !window.isDestroyed()) {
           window.webContents.send('stock-mcp:settings-changed', { owner: args.owner, workspaceId: args.workspaceId });
         }

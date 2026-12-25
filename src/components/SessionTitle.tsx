@@ -35,7 +35,7 @@ export function EditableTitle({ id, name, compact }: { id: string; name: string;
     event.stopPropagation();
     finish();
   }}>
-    <input aria-label={translate("Session name")} placeholder={translate("Session name")} autoFocus
+    <input className="shared-text-field" aria-label={translate("Session name")} placeholder={translate("Session name")} autoFocus
       autoComplete="off" spellCheck={false} onFocus={event => {
         event.target.select();
         event.currentTarget.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });

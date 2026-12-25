@@ -40,7 +40,6 @@
 .project-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 7px; margin-bottom: 3px; border-radius: 8px; background: var(--glass-inverse-control); }
 .project-search input { box-sizing: border-box; width: 100%; min-width: 0; height: 26px; border: 0; padding: 0; outline: none; background: transparent; color: inherit; box-shadow: none; font: inherit; font-size: 12px; }
 .project-search input::placeholder { color: inherit; opacity: .65; }
-.project-search:focus-within { outline: 1px solid var(--glass-inverse-muted); outline-offset: -1px; }
 .recent-project-list { max-height: min(400px, calc(100dvh - 70px)); overflow: auto; }
 .recent-project-option { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 7px; border: 0; border-radius: 8px; text-align: left; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .recent-project-option > span { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
@@ -159,7 +158,6 @@
   box-shadow: none;
   line-height: 1.5;
 }
-.chat-composer-dock .composer:has(textarea:focus-visible) { box-shadow: var(--glass-inverse-shadow), 0 0 24px color-mix(in srgb, var(--accent) 16%, transparent); }
 .chat-composer-dock .composer textarea::placeholder { color: var(--glass-inverse-text); opacity: 1; }
 .chat-composer-dock .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .chat-composer-dock .composer-actions > .shared-icon-button:last-child { margin-inline-start: auto; }
@@ -203,3 +201,7 @@
   .chat-composer-dock .composer { background: var(--glass-inverse-solid); backdrop-filter: none; }
   .chat-project-switcher { background: var(--tooltip-solid-bg); backdrop-filter: none; }
 }
+
+.chat-composer-dock .script-menu { width: min(220px, var(--script-menu-width, calc(100vw - 32px))); color: var(--glass-inverse-text); }
+.chat-composer-dock .script-menu-empty { margin: 0; padding: 9px 8px; color: var(--glass-inverse-muted); font-size: 12px; }
+.chat-composer-dock .script-menu button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; }

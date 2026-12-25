@@ -15,14 +15,14 @@ type SelectProps = {
   label: string; value: string; options: readonly SelectOption[]; onChange: (value: string) => void;
   disabled?: boolean; autoFocus?: boolean; searchPlaceholder?: string; triggerContent?: ReactNode;
   filterOptions?: (query: string) => readonly SelectOption[];
-  overlay?: boolean;
+  overlay?: boolean; appearance?: "glass" | "field";
 };
 
 export function Select(props: SelectProps) {
   return <SearchableList {...props} withTrigger />;
 }
 
-export function SearchableList({ withTrigger = false, label, value, options, onChange, disabled = false, autoFocus = false, searchPlaceholder, triggerContent, filterOptions, overlay = false }: SelectProps & { withTrigger?: boolean }) {
+export function SearchableList({ withTrigger = false, label, value, options, onChange, disabled = false, autoFocus = false, searchPlaceholder, triggerContent, filterOptions, overlay = false, appearance = "glass" }: SelectProps & { withTrigger?: boolean }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -91,7 +91,7 @@ export function SearchableList({ withTrigger = false, label, value, options, onC
           if (match) { setActive(match.value); setOpen(true); }
         }
       }}>
-    {withTrigger && <button ref={trigger} type="button" className="shared-select-trigger" role={expanded && searchPlaceholder ? undefined : "combobox"}
+    {withTrigger && <button ref={trigger} type="button" className={`shared-select-trigger${appearance === "field" ? " shared-select-trigger--field" : ""}`} role={expanded && searchPlaceholder ? undefined : "combobox"}
       aria-label={label} aria-expanded={expanded} aria-haspopup="listbox" aria-controls={expanded ? id : undefined}
       aria-activedescendant={searchPlaceholder ? undefined : activeDescendant}
       data-autofocus={autoFocus || undefined} disabled={disabled || !options.length}

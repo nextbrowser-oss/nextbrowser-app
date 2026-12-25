@@ -14,7 +14,6 @@
 .live-session-search { flex: 1; padding: 6px 8px; border-radius: 9px; background: var(--glass-inverse-control); }
 .live-session-search svg { flex: none; }
 .live-session-search input { width: 100%; min-width: 0; border: 0; padding: 0; color: inherit; background: transparent; font: inherit; }
-.live-session-search:focus-within { outline: 1px solid currentColor; }
 .live-session-search input:focus { outline: 0; }
 .live-session-tools .shared-icon-button { flex: none; color: inherit; }
 .live-session-rows { display: grid; gap: 2px; margin-top: 4px; }
@@ -58,13 +57,14 @@
 .profile-actions-popover .profile-menu-head { border: 0; margin-bottom: 4px; padding-bottom: 4px; }
 .profile-actions-popover select, .profile-actions-popover .profile-connection-edit-button, .profile-actions-popover .rotate-btn { background: var(--glass-inverse-control); color: inherit; border: 0; }
 .personal-proxy-popover { max-height: calc(100vh - 32px); overflow: auto; --text: var(--glass-inverse-text); --muted: var(--glass-inverse-muted); }
+.personal-proxy-popover .live-session-search input::placeholder { color: var(--glass-inverse-muted); opacity: 1; }
 .personal-proxy-popover .personal-proxy-list { max-height: 50vh; }
 .personal-proxy-popover .personal-proxy-item { background: transparent; border: 0; }
 .personal-proxy-popover .personal-proxy-copy small, .personal-proxy-popover .personal-proxy-empty { color: var(--glass-inverse-muted); }
 .personal-proxy-popover .plain-icon-btn { color: inherit; }
 .personal-proxy-popover .personal-proxy-row { padding: 8px; }
 .proxy-import-file { color: var(--accent); cursor: pointer; }
-.proxy-import-file input { width: 1px; height: 1px; position: absolute; opacity: 0; }
+.manual-proxy-modal .proxy-import-file input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; }
 .account-profile-page {
   flex: 1;
   min-height: 0;
@@ -209,4 +209,13 @@
 @container account (max-width: 510px) {
   .account-profile-summary { gap: 10px; }
   .personal-profile-label { display:grid; gap:1px; }
+}
+
+.live-session-open, .live-session-row { transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease; }
+.live-session-open:hover { background: var(--surface-2); }
+.live-session-open[data-selected] { box-shadow: inset 0 0 0 2px var(--accent); }
+.live-session-open:active, .live-session-row:active { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) {
+  .live-session-open, .live-session-row { transition: none; }
+  .live-session-open:active, .live-session-row:active { transform: none; }
 }

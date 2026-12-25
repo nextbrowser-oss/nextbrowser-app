@@ -62,7 +62,7 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce", locale: "en-US" });
   await page.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -643,6 +643,11 @@ try {
       const logo = dock.locator('.chat-home-brand .brand-logo');
       assert.ok(await logo.evaluate(img => img.complete && img.naturalWidth > 0));
       const mark = await logo.boundingBox();
+      const version = dock.locator('.chat-home-version');
+      const wordmark = await dock.getByText('Nextbrowser', { exact: true }).boundingBox();
+      const tag = await version.boundingBox();
+      assert.ok(tag && tag.x > wordmark.x + wordmark.width && tag.y < wordmark.y + wordmark.height, 'version sits beside the wordmark');
+      assert.ok(await version.evaluate(el => parseFloat(getComputedStyle(el).fontSize) <= 12 && el.textContent.trim().length > 0));
       const title = await page.locator('.chat-project-title').boundingBox();
       assert.ok(!title || mark.y >= title.y + title.height, `brand clears the chat title at ${width}`);
       assert.ok(mark.y >= 0 && mark.y + mark.height < (await composer.boundingBox()).y, 'brand above the composer');
@@ -651,6 +656,20 @@ try {
       assert.ok(pins.y >= bar.y + bar.height && await home.evaluate(el => el.scrollWidth <= el.clientWidth), 'pins below the input');
       const sessions = await home.locator('.start-resume').boundingBox();
       const tasks = await home.locator('.chat-todo').boundingBox();
+      const task = home.locator('.chat-todo form input');
+      await task.click();
+      const taskStyle = await task.evaluate(input => {
+        const css = getComputedStyle(input);
+        return { focused: document.activeElement === input, outline: css.outlineStyle, shadow: css.boxShadow };
+      });
+      assert.deepEqual(taskStyle, { focused: true, outline: 'none', shadow: 'none' }, `${theme} task input at ${width}`);
+      await task.fill('Проверить задачу');
+      assert.equal(await task.inputValue(), 'Проверить задачу');
+      await task.fill('');
+      await task.press('Shift+Tab');
+      assert.ok(await home.locator('.chat-todo-open').evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+      await page.keyboard.press('Tab');
+      assert.ok(await task.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'none'));
       assert.ok(sessions.y >= pins.y + pins.height && tasks.y >= pins.y + pins.height, 'widgets below pins');
       if (width === 1100) assert.ok(tasks.x > sessions.x + sessions.width && Math.abs(tasks.y - sessions.y) < 1, 'aligned widget columns');
       else assert.ok(tasks.y >= sessions.y + sessions.height, 'stack in narrow panes');

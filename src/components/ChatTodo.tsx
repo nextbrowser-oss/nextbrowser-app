@@ -1,6 +1,7 @@
 import { ArrowUpRight, Plus } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { invoke } from "../electronBridge";
+import { LOCAL_HOME } from "../lib/localHome";
 import { useMiniAppsOwner } from "../lib/miniAppLibrary";
 import { translate } from "../shared/lib/i18n";
 import { Button, IconButton } from "../shared/ui";
@@ -11,14 +12,15 @@ type Task = { id: string; title: string; stage: "To do" | "In progress" | "Done"
 type Board = { generation: string; revision: number; cards: Task[]; conflict?: boolean };
 type Edit = { action: "add"; title: string } | { action: "move"; cardId: string; stage: Task["stage"] };
 
-export function ChatTodo({ workspaceId }: { workspaceId: string }) {
+export function ChatTodo({ workspaceId }: { workspaceId?: string }) {
   const owner = useMiniAppsOwner();
   const installed = useContext(SessionMiniApps)?.apps.find(app => app.id === "kanban");
+  if (workspaceId === undefined) return <TaskList key={LOCAL_HOME} owner={LOCAL_HOME} />;
   if (!owner || !installed) return null;
   return <TaskList key={JSON.stringify([owner, workspaceId, installed.generation])} owner={owner} workspaceId={workspaceId} />;
 }
 
-function TaskList({ owner, workspaceId }: { owner: string; workspaceId: string }) {
+function TaskList({ owner, workspaceId }: { owner: string; workspaceId?: string }) {
   const [board, setBoard] = useState<Board>();
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");

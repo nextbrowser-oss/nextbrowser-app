@@ -93,6 +93,9 @@ it("never submits blank or unsafe searches and never falls back to another profi
 
 it("opens a fresh chat in agent mode after web search and never offers the switch in history", () => {
   mountSearch();
+  const version = screen.getByText(__APP_VERSION__);
+  expect(version.previousElementSibling?.textContent).toBe("Nextbrowser");
+  expect(version.closest(".chat-home-brand")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Web search" }));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "first query" } });
   act(() => { useStore.getState().newChat(); });
@@ -104,6 +107,7 @@ it("opens a fresh chat in agent mode after web search and never offers the switc
     { id: "sent", role: "user", text: "Earlier message", createdAt: 1, status: "done" },
   ] }] }));
   expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByText(__APP_VERSION__)).toBeNull();
   expect(screen.queryByRole("button", { name: "Web search" })).toBeNull();
   expect(message()).toBeTruthy();
 });

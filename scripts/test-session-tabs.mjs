@@ -197,7 +197,7 @@ try {
   await page.setViewportSize({width: 1280, height: 830});
   await add.click();
   await picker.waitFor();
-  await capture({path: "e2e-out/tab-create.png", clip: {x: 47, y: 35, width: 530, height: 390}});
+  await capture({path: "e2e-out/tab-create.png", clip: {x: 47, y: 0, width: 530, height: 390}});
   await page.keyboard.press("Escape");
   await pill.locator('.session-name-trigger').click();
   await pill.locator('input').fill("Редактирование");
@@ -210,7 +210,7 @@ try {
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; document.documentElement.style.colorScheme = "light"; });
   await pill.locator('.session-name-trigger').click();
   await pill.locator('input').fill("Маршрут на выходные");
-  await capture({path: "e2e-out/tab-rename-light.png", clip: {x: 47, y: 35, width: 460, height: 86}});
+  await capture({path: "e2e-out/tab-rename-light.png", clip: {x: 47, y: 0, width: 460, height: 86}});
   await page.mouse.click(580, 175);
   assert.equal(await root.innerText(), "Маршрут на выходные");
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; document.documentElement.style.colorScheme = "dark"; });
@@ -218,7 +218,10 @@ try {
   await pill.locator('input').fill(title);
   await pill.locator('input').press("Enter");
   await pill.locator('.live-tab-close').click();
-  await page.locator('.empty-tab-workspace .live-new-session').click();
+  const emptyAdd = page.locator('.app-titlebar .empty-tab-workspace .live-new-session');
+  const emptyBox = await emptyAdd.boundingBox();
+  assert.ok(emptyBox && emptyBox.x > (await page.locator('#app-sidebar').boundingBox()).width && emptyBox.y + emptyBox.height <= 40, 'last tab leaves + inside the caption');
+  await emptyAdd.click();
   await picker.getByRole('button', {name:title, exact:true}).click();
   await root.waitFor();
   assert.equal(await root.innerText(), title);

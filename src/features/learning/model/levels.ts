@@ -159,8 +159,8 @@ export const LEVELS: Level[] = [
       {
         id: "chat",
         get title() { return translate("Open the project chat"); },
-        get hint() { return translate("Click the Nextbrowser logo at the top left. It always brings you back to the chat."); },
-        target: "nav-home",
+        get hint() { return translate("Click a session tab at the top to return to chat."); },
+        target: ["nav-home", "new-tab"],
         check: ({ state }) => state.tab === "chat",
       },
       {
@@ -233,9 +233,8 @@ export const LEVELS: Level[] = [
       {
         id: "open",
         get title() { return translate("Open Automation"); },
-        get hint() { return translate("Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”."); },
-        // From anywhere but the chat, the way there starts at the logo.
-        target: ["view-automation", "new-tab", "nav-home"],
+        get hint() { return translate("Click + next to the tabs at the top and choose “Automation”."); },
+        target: ["view-automation", "new-tab"],
         check: ({ state }) => state.tab === "automation",
       },
       {

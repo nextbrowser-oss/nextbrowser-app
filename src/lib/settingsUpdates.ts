@@ -1,3 +1,4 @@
+import { translate } from "../shared/lib/i18n";
 import type { BrowserRuntimeUpdateEntry } from "../components/BrowserRuntimeUpdatePrompt";
 
 export interface AppUpdateStatus {
@@ -82,12 +83,12 @@ export function latestRuntimeOperation(current: BrowserRuntimeUpdateInstallStatu
 }
 
 export function browserRuntimeUpdateLabel(runtime: BrowserRuntimeUpdateEntry): string {
-  if (runtime.status === "available") return `${runtime.currentVersion ?? "Installed"} → ${runtime.latestVersion ?? "new version"}`;
-  if (runtime.status === "up-to-date") return `${runtime.currentVersion ?? runtime.latestVersion ?? "Installed"} · Up to date`;
-  if (runtime.status === "not-installed") return runtime.latestVersion ? `Not installed · Latest ${runtime.latestVersion}` : "Not installed";
-  if (runtime.status === "unavailable") return "No compatible download found";
-  if (runtime.status === "error") return `${runtime.currentVersion ? `Installed ${runtime.currentVersion} · ` : ""}Couldn't check for updates`;
-  return runtime.currentVersion ? `Installed ${runtime.currentVersion} · Update availability unknown` : "Installed version unknown";
+  if (runtime.status === "available") return `${runtime.currentVersion ?? translate("Installed")} → ${runtime.latestVersion ?? translate("new version")}`;
+  if (runtime.status === "up-to-date") return translate("%1 · Up to date", runtime.currentVersion ?? runtime.latestVersion ?? translate("Installed"));
+  if (runtime.status === "not-installed") return runtime.latestVersion ? translate("Not installed · Latest %1", runtime.latestVersion) : translate("Not installed");
+  if (runtime.status === "unavailable") return translate("No compatible download found");
+  if (runtime.status === "error") return runtime.currentVersion ? translate("Installed %1 · Couldn't check for updates", runtime.currentVersion) : translate("Couldn't check for updates");
+  return runtime.currentVersion ? translate("Installed %1 · Update availability unknown", runtime.currentVersion) : translate("Installed version unknown");
 }
 
 export function runtimeUpdateAction(runtime: BrowserRuntimeUpdateEntry, operation: BrowserRuntimeUpdateInstallStatus): string | undefined {

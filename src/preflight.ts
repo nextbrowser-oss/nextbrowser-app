@@ -216,6 +216,7 @@ export async function prepareSession(opts: {
   verifyOnly?: boolean;
   forLive?: boolean;
   liveWindow?: boolean;
+  headlessLive?: boolean;
   shouldContinue?: () => boolean;
   onVerificationFailure?: (failure: VerificationFailure) => Promise<VerificationFailureChoice>;
   /** The CLI verifies startup before returning success and stops on failure. */
@@ -225,6 +226,10 @@ export async function prepareSession(opts: {
 }): Promise<PrepareResult> {
   let args = profileArgs(opts.selectedProfile, opts.runtime);
   const liveStartArgs = opts.forLive ? ["--no-remote"] : [];
+  // Managed launch only: the verification gate rejects raw Chromium switches.
+  if (opts.forLive && opts.headlessLive && !opts.liveWindow && (opts.runtime ?? "clawbrowser") === "clawbrowser") {
+    liveStartArgs.push("--headless-live");
+  }
   const liveStartEnv = opts.forLive ? { NBC_START_HEADLESS: opts.liveWindow ? "0" : "1" } : undefined;
   const steps: string[] = [];
   let directFallback = false;

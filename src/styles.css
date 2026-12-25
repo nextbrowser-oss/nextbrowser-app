@@ -24,6 +24,11 @@ body {
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 button, input, textarea, select { color: var(--text); }
+/* Keep keyboard indicators on buttons, switches and other non-editable controls. */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="image"], [type="submit"], [type="reset"]):focus,
+textarea:focus, select:focus, [contenteditable]:not([contenteditable="false"]):focus {
+  outline: none;
+}
 .link { background: none; border: none; color: var(--accent); padding: 0; text-decoration: none; }
 .link:hover { text-decoration: underline; }
 .sync-link { display: inline-flex; align-self: flex-start; }
@@ -985,7 +990,6 @@ body.is-resizing-sidebar {
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme="light"] .proxy-usage-date-range input { color-scheme: light; }
-.proxy-usage-date-range input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .proxy-usage-source-badge {
   margin-left: auto;
   align-self: center;
@@ -2358,7 +2362,6 @@ body.is-resizing-sidebar {
   background: var(--surface-2);
   color: var(--muted);
 }
-.multilogin-chat-search:focus-within { border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); }
 .multilogin-chat-search input[type="search"] {
   min-width: 0;
   width: 100%;
@@ -2898,7 +2901,6 @@ body.is-resizing-sidebar {
   border-radius: var(--button-radius);
   background: var(--surface-1);
 }
-.watchlist-input:focus-within { border-color: var(--accent); }
 .watchlist-input input {
   flex: 1;
   min-width: 0;
@@ -3295,7 +3297,6 @@ body.is-resizing-sidebar {
   border-radius: var(--button-radius);
   background: var(--surface-1);
 }
-.rmon-terms-box:focus-within { border-color: var(--accent); }
 /* Scoped under the modal: .modal-card input, further down, boxes every field. */
 .watchlist-modal .rmon-terms-box input,
 .watchlist-modal .rmon-terms-box input:focus {
@@ -4161,7 +4162,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-modal-header strong { font-size: 14px; font-weight: 650; }
 .settings-layout { display: flex; flex: 1; min-height: 0; }
 .settings-rail {
-  width: 176px;
+  width: 200px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -4189,7 +4190,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-rail-item:hover { background: var(--surface-2); color: var(--text); }
 .settings-rail-item.is-active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .settings-rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; }
+.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.settings-rail-item > svg { flex: none; }
 .settings-rail-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .settings-panel {
   flex: 1;
@@ -4771,7 +4773,9 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 }
 .password-visibility:hover { background: var(--surface-4); color: var(--text); }
 .manual-proxy-paste { width: 100%; justify-content: center; margin: 0 0 10px; }
+.manual-proxy-bulk-field .modal-field-heading { flex-wrap: wrap; }
 .manual-proxy-bulk-field textarea {
+  box-sizing: border-box;
   min-height: 152px;
   max-height: min(34vh, 300px);
   margin-bottom: 6px;
@@ -6686,7 +6690,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   background: var(--surface-2);
   color: var(--muted);
 }
-.guide-search:focus-within { border-color: var(--accent); }
 .guide-search input {
   flex: 1;
   min-width: 0;
@@ -7516,7 +7519,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   background: var(--surface-2);
   color: var(--muted);
 }
-.profile-multilogin-search:focus-within { border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); }
 .profile-multilogin-search input[type="search"] {
   min-width: 0;
   width: 100%;
@@ -7903,14 +7905,6 @@ pre,
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--white) 5%, transparent);
 }
 
-.search-box:focus-within,
-.modal-card input:focus,
-.modal-card textarea:focus,
-.modal-card select:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
 
 .tabbar {
   min-height: 54px;
@@ -8473,10 +8467,8 @@ pre,
 }
 .workflow-domain-field:hover { border-color: var(--line-strong); }
 .workflow-domain-field:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong));
   background: var(--bg-elevated);
   color: var(--accent-text);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .workflow-domain-field > span { flex: none; font-size: 10px; font-weight: 650; }
 .workflow-domain-input {
@@ -8508,11 +8500,7 @@ pre,
 }
 .workflow-canvas textarea::placeholder { color: color-mix(in srgb, var(--muted) 76%, transparent); }
 .workflow-canvas textarea:hover { border-color: var(--line-strong); }
-.workflow-canvas textarea:focus {
-  border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong));
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 5%, transparent);
-}
+.workflow-canvas textarea:focus { background: var(--bg-elevated); }
 .workflow-goal-field {
   display: grid;
   gap: 8px;
@@ -8585,7 +8573,6 @@ pre,
 .workflow-step-body > label small { display: inline; opacity: .75; }
 .workflow-step-body select, .workflow-step-body input:not([type="checkbox"]) { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--input-border); border-radius: 8px; outline: none; background: var(--bg-elevated); color: var(--text); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--white) 4%, transparent); font-size: 11px; transition: border-color 140ms ease, box-shadow 140ms ease; }
 .workflow-step-body select { font-family: var(--font-ui); font-weight: 650; }
-.workflow-step-body select:focus, .workflow-step-body input:not([type="checkbox"]):focus { border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
 .workflow-step-body details { margin-top: 2px; }
 .workflow-step-body summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 .workflow-step-body input { font-family: var(--font-mono); font-weight: 500; }

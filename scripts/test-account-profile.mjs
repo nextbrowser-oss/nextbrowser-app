@@ -42,7 +42,8 @@ try {
     const {useStore} = await import('/src/store.ts');
     useStore.setState({accountOwnerId:'account-ui-fixture'});
   });
-  const firstRailButton = page.locator('#app-sidebar').getByRole('button').first();
+  const railButtons = page.locator('#app-sidebar').getByRole('button');
+  const profileButton = railButtons.nth(1);
   const projectSwitch = page.locator('#live-tab-chat');
   await page.locator('.live-new-session').click();
   await page.locator('.new-tab-menu').getByRole('button',{name:'Automation', exact:true}).click();
@@ -54,12 +55,14 @@ try {
     },tab);
     assert.equal(await page.locator('.main-view-navigation,.content > .tabbar,.content > .divider').count(),0,tab);
   }
-  await page.getByRole('button',{name:'Back to main view'}).click();
-  await projectSwitch.waitFor();
-  assert.equal(await firstRailButton.getAttribute('aria-label'),'Open Profile');
-  await firstRailButton.click();
+  assert.equal(await railButtons.first().getAttribute('aria-label'), 'Open nextbrowser.com');
+  await projectSwitch.click();
+  await page.locator('#live-side-chat .composer').waitFor();
+  assert.equal(await profileButton.getAttribute('aria-label'),'Open Profile');
+  await profileButton.click();
   await page.getByRole('heading',{name:'My account'}).waitFor();
-  assert.equal(await firstRailButton.getAttribute('aria-current'),'page');
+  assert.equal(await profileButton.getAttribute('aria-current'),'page');
+  await page.locator('.account-profile-summary').getByRole('button', {name: /^Switch workspace,/}).waitFor();
   // The fixture still has traffic. Opening pricing must not send an invitation or initiate checkout.
   await app.evaluate(({shell}) => {
     globalThis.__pricingLinks = [];
@@ -205,7 +208,7 @@ try {
   await summary.locator('.account-avatar img').waitFor();
   await avatar.getByRole('button',{name:'Save'}).click();
   const savedPhoto = await summary.locator('.account-avatar img').getAttribute('src');
-  assert.equal(await firstRailButton.locator('img').getAttribute('src'),savedPhoto);
+  assert.equal(await profileButton.locator('img').getAttribute('src'),savedPhoto);
   await editPhoto.click();
   await avatar.getByRole('button',{name:'Use initials'}).click();
   assert.equal(await summary.locator('.account-avatar img').count(),0);
@@ -350,6 +353,8 @@ try {
   assert.equal(await menu.getByRole('menuitem').count(),await menu.locator('[role=menuitem] svg').count());
   await page.keyboard.press('Escape');
   await menu.waitFor({state:'hidden'});
+  // React Aria restores focus after the closing popover is removed.
+  await page.waitForFunction(button => document.activeElement === button, await actions.elementHandle(), { timeout: 3000 });
   assert.ok(await actions.evaluate(button => document.activeElement === button));
   const recovery = page.getByRole('region',{name:'Recovery files'});
   await recovery.waitFor();

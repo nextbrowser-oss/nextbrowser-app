@@ -19,6 +19,7 @@ function renderedTargets(): Set<string> {
   const source = sourceFiles(path.resolve(__dirname, "../../../components")).map((file) => readFileSync(file, "utf8")).join("\n");
   const targets = new Set([...source.matchAll(/data-learn="([^"]+)"/g)].map((match) => match[1]));
   const dynamic: Array<[RegExp, string[]]> = [
+    [/data-learn=\{tab === returnTab \? "nav-home" : undefined\}/, ["nav-home"]],
     [/data-learn=\{`nav-\$\{item\.id\}`\}/, ["scheduled", "guide", "live", "skills", "mini-apps", "connectors", "mcp"].map((id) => `nav-${id}`)],
     [/data-learn=\{`skills-tab-\$\{item\.id\}`\}/, ["skills-tab-my-skills"]],
     [/data-learn=\{`automation-\$\{item\}`\}/, ["recorder", "workflows", "artifacts"].map((id) => `automation-${id}`)],

@@ -35,7 +35,6 @@
   background: var(--surface-1);
   color: var(--dialog-muted);
 }
-.faq-search:focus-within { border-color: var(--accent); }
 .faq-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--dialog-text); font: inherit; font-size: 13px; }
 .faq-panel .faq-search { margin: 4px 18px 10px; }
 

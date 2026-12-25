@@ -19,7 +19,8 @@ h2 { font-size: 15px; }
 .actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 8px; }
 button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; }
 button { cursor: pointer; } button:hover { border-color: var(--accent); }
-button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(input, select, textarea):focus { outline: none; background: var(--lane); }
 button:disabled { opacity: .55; cursor: default; }
 .actions button { font-size: 12px; }
 dialog { width: min(92vw, 380px); background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }

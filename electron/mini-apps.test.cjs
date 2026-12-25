@@ -23,6 +23,20 @@ test('widget block manifests and saved placements respect their declared bounds 
   store.setWidget('one',sample.id,block.id,'chat.panel',null);
   assert.deepEqual(store.list('one')[0].placements,{});
 });
+test('an empty startup context cannot install a Live profile or keep one after sign-out', async t => {
+  const host = require('./mini-apps/host.cjs').createHost({ root: fixture(t), libraryChanged() {} });
+  const window = { webContents: { id: 3, send() {} } };
+  const profiles = [{ name: 'lab', runtime: 'clawbrowser' }];
+  const update = args => host.command('mini_apps_context', { profiles, ...args }, window);
+  await update({});
+  assert.equal(host.agentScope(window.webContents, undefined), undefined);
+  await update({ owner: 'account/lab', workspaceId: 'workspace' });
+  assert.equal(host.agentScope(window.webContents, 'workspace').profiles[0].name, 'lab');
+  await update({});
+  await update({});
+  assert.equal(host.agentScope(window.webContents, 'workspace'), undefined);
+});
+
 test('a signed-in desktop gets the bundled task board once, without counting a manual install', async t => {
   const root = fixture(t), owner = 'account/first', workspaceId = 'local';
   const window = { webContents: { id: 1, send() {} } };

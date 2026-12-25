@@ -618,7 +618,13 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts, 
             endButtonLabel={followMessages ? "Scroll to latest message" : undefined}
             autoFollow={followMessages} resetKey={conversationKey} overlay={
             <>
-              {emptyChat && <div className="chat-home-brand"><BrandLogo size={52} /><span aria-hidden="true">Nextbrowser</span></div>}
+              {emptyChat && <div className="chat-home-brand">
+                <BrandLogo size={52} />
+                <div className="chat-home-wordmark">
+                  <span aria-hidden="true">Nextbrowser</span>
+                  <small className="chat-home-version">{__APP_VERSION__}</small>
+                </div>
+              </div>}
               {!ready && messages.length > 0 && (
                 <div className="chat-agent-error small" role="status">
                   <span>{agentName} · {agentNeedsLogin ? translate("Sign-in required") : builtinAgent ? translate("Not set up") : translate("Not connected")}</span>{" "}
@@ -787,8 +793,8 @@ export function ChatView({ headerAccessory, permission, conversationId, drafts, 
                                 </>
                               )}
                               {officialScripts.length === 0 && customScripts.length === 0 && (
-                                <Tooltip content={translate("Create a custom script")}><button onClick={openScriptCreator}>
-                                  <Icon name="plus" size={13} /> {translate("Create script")}</button></Tooltip>
+                                <><p className="script-menu-empty">{translate("No custom scripts yet. Create one bound to a domain and run it from chat.")}</p><Tooltip content={translate("Create a custom script")}><button onClick={openScriptCreator}>
+                                  <Icon name="plus" size={13} /> {translate("Create script")}</button></Tooltip></>
                               )}
                               {(officialScripts.length > 0 || customScripts.length > 0) && (
                                 <Tooltip content={translate("Create a new custom script")}><button onClick={openScriptCreator}>

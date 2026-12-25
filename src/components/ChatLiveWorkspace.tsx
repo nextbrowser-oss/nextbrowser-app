@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { useTitlebarTabs } from "./DesktopShell";
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefCallback } from "react";
 import { dockFrames, dockPanel, dockTarget, isChatPanel, isSessionPanel, dropAt, isMiniPanel, limitSplit, miniPanel, panelIds, resizeDock, type Divider, type Dock, type Edge, type LivePanel, type Rect } from "../lib/liveDock";
@@ -37,7 +39,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
 }) {
   const area = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ left: 0, top: 0, width: 0, height: 0 });
-  const [heights, setHeights] = useState<Record<string, number>>({});
+  const tabsHost = useTitlebarTabs();
   const { layout, focus, setLayout, sessions, active } = dock;
   const [menu, setMenu] = useState<TabMenuAnchor>();
   const [projectsClosed, setProjectsClosed] = useState(true);
@@ -72,48 +74,52 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
   useLayoutEffect(() => {
     const workspace = area.current;
     if (!visible || !workspace) return;
-    const bars = Array.from(workspace.querySelectorAll<HTMLElement>(".live-side-toolbar"));
     const measure = () => {
       const width = workspace.clientWidth, height = workspace.clientHeight;
       setBounds(prev => prev.width === width && prev.height === height ? prev : { left: 0, top: 0, width, height });
-      const measured = Object.fromEntries(bars.map(bar => [bar.dataset.group!, bar.offsetHeight]));
-      setHeights(prev => Object.keys(prev).length === bars.length && bars.every(bar => prev[bar.dataset.group!] === bar.offsetHeight) ? prev : measured);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(workspace);
-    bars.forEach(bar => observer.observe(bar));
     return () => observer.disconnect();
-  }, [visible, membership]);
+  }, [visible]);
   const selected = groups.map(g => g.selected).join("|");
   useLayoutEffect(() => {
-    if (!visible) return;
-    area.current?.querySelectorAll<HTMLElement>('.live-workspace-tabs [aria-selected="true"]').forEach(tab => {
-      tab.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    });
-  }, [selected, visible, membership]);
+    const root = tabsHost ?? area.current;
+    if (!root) return;
+    const lists = Array.from(root.querySelectorAll<HTMLElement>(".live-workspace-tabs"));
+    const reveal = (list: HTMLElement) => {
+      const entry = list.querySelector<HTMLElement>('.live-tab-entry[data-selected]');
+      if (!entry) return;
+      const item = entry.getBoundingClientRect(), box = list.getBoundingClientRect();
+      if (item.left < box.left) list.scrollLeft += item.left - box.left;
+      else if (item.right > box.right) list.scrollLeft += item.right - box.right;
+    };
+    const observer = new ResizeObserver(entries => entries.forEach(entry => reveal(entry.target as HTMLElement)));
+    lists.forEach(list => { reveal(list); observer.observe(list); });
+    return () => observer.disconnect();
+  }, [tabsHost, selected, visible, membership]);
   function dismissMenu() { setMenu(undefined); setHoverEdge(undefined); }
   useEffect(dismissMenu, [visible, membership, liveKey, sessions.get("chat")?.id]);
   const groupOf = (panel: LivePanel) => groups.find(group => group.selected === panel);
   const shownBrowser = Boolean(groupOf("live"));
   function contentStyle(panel: LivePanel) {
     const group = groupOf(panel);
-    if (!group) return;
-    const inset = heights[group.tabs.join("|")] ?? 0;
-    return rectStyle({ ...group, top: group.top + inset, height: Math.max(0, group.height - inset) });
+    return group && rectStyle(group);
   }
 
-  function activate(panel: LivePanel) {
+  function activate(panel: LivePanel, openingLive = false) {
     if (automation && panel === "chat") { dock.focusPanel("chat"); return; }
     const session = sessions.get(panel);
     const store = useStore.getState();
+    if (!visible && !openingLive) store.setTab("chat");
     if (session && session.id !== store.activeConversation()?.id) store.selectConversation(session.id);
     dock.focusPanel(panel);
   }
   function openSession(id: string) {
     dismissMenu();
     const state = useStore.getState();
-    if (automation) state.setTab("chat");
+    if (!visible || automation) state.setTab("chat");
     if (state.activeConversation()?.id === id) dock.showChat(id);
     else state.selectConversation(id);
   }
@@ -121,7 +127,10 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     const store = useStore.getState();
     const source = automation ? sessions.get(active) : sessions.get(target);
     const id = source ? store.createProjectSession(source.id) : store.newChat();
-    if (id) dock.addSession(id, target);
+    if (id) {
+      if (!visible) store.setTab("chat");
+      dock.addSession(id, target);
+    }
   }
   function closeTab(panel: LivePanel) {
     dismissMenu();
@@ -160,8 +169,8 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     };
   }
   function newTab(target: LivePanel) {
-    if (!visible) return null;
     const restore = () => {
+      if (!visible) useStore.getState().setTab("chat");
       if (active !== "chat") activate("chat");
       else dock.showChat();
     };
@@ -176,11 +185,12 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     if (dest.target === "chat" && dock.mainClosed) dock.showChat();
     onLiveMenu?.(null);
     setLayout(dockPanel(layout, panel, dest.target, dest.edge));
-    if (!browserOpen && (panel === "live" || dest.target === "live")) {
+    const openingLive = !browserOpen && (panel === "live" || dest.target === "live");
+    if (openingLive) {
       if (live) onToggle();
       else useStore.getState().openLiveSession();
     }
-    activate(panel);
+    activate(panel, openingLive);
   }
   function destination(panel: LivePanel, edge: Edge): Drop | undefined {
     const target = dockTarget(groups, panel, edge === "center") ??
@@ -212,7 +222,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
       y: (event.clientY - box.top) * bounds.height / (box.height || 1) };
   }
   function begin(event: PointerEvent<HTMLElement>, panel: LivePanel | Divider) {
-    if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+    if (!visible || !event.isPrimary || event.button !== 0 || gesture.current) return;
     const capture = event.currentTarget;
     capture.setPointerCapture(event.pointerId);
     const start = { id: event.pointerId, capture, ...point(event) };
@@ -236,17 +246,15 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     } else if (start.moved || Math.hypot(x - start.x, y - start.y) >= 5) {
       start.moved = true;
       suppressClick.current = true;
-      const dest = dropAt(groups, start.panel, x, y);
-      if (dest) {
-        const targetGroup = groups.find(group => group.tabs.includes(dest.target));
-        const bar = Array.from(area.current!.querySelectorAll<HTMLElement>(".live-side-toolbar"))
-          .find(bar => bar.dataset.group === targetGroup?.tabs.join("|"));
-        const overToolbar = Array.from(bar?.children ?? []).some(element => {
-          const box = element.getBoundingClientRect();
-          return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
-        });
-        if (overToolbar) dest.edge = "center";
-      }
+      // Caption tabs are outside the pane rectangle, including during pointer capture.
+      const over = tabsHost && Array.from(tabsHost.querySelectorAll<HTMLElement>(".live-side-toolbar")).find(bar => {
+        const box = bar.getBoundingClientRect();
+        return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
+      });
+      const targetGroup = over && groups.find(group => group.tabs.join("|") === over.dataset.group);
+      const target = targetGroup && (targetGroup.selected !== start.panel
+        ? targetGroup.selected : targetGroup.tabs.find(tab => tab !== start.panel));
+      const dest: Drop | undefined = target ? { target, edge: "center" } : dropAt(groups, start.panel, x, y);
       if (finish && dest) place(start.panel, dest);
       else { setDragging(start.panel); setPointer({ x, y }); setDrop(dest); }
     }
@@ -272,6 +280,62 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
     browserOpen || moving === "live" || dest.target === "live", [moving, ...focus], projectsPinned || !live,
     tab => tab === dest.target || available(tab))
     .groups.find(group => group.selected === moving) : undefined;
+  // Keep the same session tabs available when a rail page replaces the workspace.
+  const tabs = groups.flatMap(group => group.tabs);
+  const returnTab = tabs.includes(active) ? active : tabs.find(isChatPanel);
+  const bars = <>
+    {groups.length === 0 && <div className="empty-tab-workspace">
+      <div className={glassSurfaceClassName + " live-workspace-pill"}>{newTab("chat")}</div>
+    </div>}
+    {groups.map(group => <header key={group.tabs.join("|")} data-group={group.tabs.join("|")} className="live-side-toolbar">
+      <div className={glassSurfaceClassName + " live-workspace-pill"}>
+        <div className="live-workspace-tabs" role="tablist" aria-label={group.tabs.map(name).join(" / ")}
+          onWheel={e => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }}>
+          {group.tabs.map((tab, i) => {
+            const session = automation ? undefined : sessions.get(tab);
+            const openMenu = (anchor: HTMLElement, x?: number) => {
+              cancel(); onLiveMenu?.(null); setHoverEdge(undefined);
+              const box = anchor.getBoundingClientRect();
+              setMenu({ panel: tab, x: x || box.left, y: box.bottom + 7 });
+            };
+            const chosen = visible && group.selected === tab;
+            return <div className="live-tab-entry" key={tab} data-selected={chosen || undefined} role="presentation"
+              onContextMenu={event => {
+                if ((event.target as HTMLElement).closest(".session-name-form")) return;
+                event.preventDefault();
+                openMenu(event.currentTarget, event.clientX);
+              }}>
+              <Tooltip content={translate("Drag %1 to move panel. Right-click for options.", name(tab))}>
+                <button type="button" role="tab" id={"live-tab-" + tab} aria-controls={tab === "live" ? "live-browser-pane" : "live-side-" + tab}
+                  data-lifted={dragging === tab || undefined} aria-selected={chosen} tabIndex={group.selected === tab ? 0 : -1}
+                  data-learn={tab === returnTab ? "nav-home" : undefined}
+                  onClick={() => activate(tab)} aria-haspopup="menu"
+                  onPointerDown={event => { if (event.button === 0) onLiveMenu?.(null); begin(event, tab); }}
+                  onKeyDown={event => {
+                    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                      event.preventDefault(); openMenu(event.currentTarget); return;
+                    }
+                    if (dockShortcut(event, tab) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                    event.preventDefault();
+                    const tabs = group.tabs;
+                    const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[tabs.length - 1]
+                      : tabs[(i + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+                    activate(next);
+                    document.getElementById("live-tab-" + next)?.focus();
+                  }}>{tab === "live" && <Glyph name="activity" size={14} />}{isMiniPanel(tab) && <MiniAppIcon app={appByPanel.get(tab)!} />}<span>{name(tab)}</span></button>
+              </Tooltip>
+              {chosen && session && <EditableTitle compact key={session.id} id={session.id} name={name(tab)} />}
+              {chosen && <IconButton className="live-tab-close" label={translate("Close %1", name(tab))}
+                hint={translate("Close tab")} appearance="plain" size="small" onClick={() => closeTab(tab)}>
+                <X aria-hidden="true" size={11} strokeWidth={2.3} />
+              </IconButton>}
+            </div>;
+          })}
+        </div>
+        {newTab(group.selected)}
+      </div>
+    </header>)}
+  </>;
   return <div ref={area} className="chat-live-workspace" hidden={!visible} data-live
     data-dock-dragging={dragging} data-dock-resizing={resizing ? true : undefined}
     onPointerDownCapture={() => { suppressClick.current = false; }} onPointerMove={event => move(event)}
@@ -297,60 +361,11 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
         }} />;
     })}
     <div className="live-side-pane">
-      {groups.length === 0 && <div className="empty-tab-workspace">
-        <div className={glassSurfaceClassName + " live-workspace-pill"}>{newTab("chat")}</div>
-        <button type="button" className={glassSurfaceClassName + " empty-tab-projects"}
-          onClick={() => window.dispatchEvent(new CustomEvent("nextbrowser:open-projects"))}>
-          <Glyph name="folder" size={15} />{translate("Open Projects")}
-        </button>
-      </div>}
-      {groups.map(group => <header key={group.tabs.join("|")} data-group={group.tabs.join("|")} className="live-side-toolbar" style={{ left: group.left, top: group.top, width: group.width }}>
-        <div className={glassSurfaceClassName + " live-workspace-pill"}>
-          <div className="live-workspace-tabs" role="tablist" aria-label={group.tabs.map(name).join(" / ")}
-            onWheel={e => { if (!e.deltaX && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY; }}>
-            {group.tabs.map((tab, i) => {
-              const session = automation ? undefined : sessions.get(tab);
-              const openMenu = (anchor: HTMLElement, x?: number) => {
-                cancel(); onLiveMenu?.(null); setHoverEdge(undefined);
-                const box = anchor.getBoundingClientRect();
-                setMenu({ panel: tab, x: x || box.left, y: box.bottom + 7 });
-              };
-              const chosen = group.selected === tab;
-              return <div className="live-tab-entry" key={tab} data-selected={chosen || undefined} role="presentation"
-                onContextMenu={event => {
-                  if ((event.target as HTMLElement).closest(".session-name-form")) return;
-                  event.preventDefault();
-                  openMenu(event.currentTarget, event.clientX);
-                }}>
-                <Tooltip content={translate("Drag %1 to move panel. Right-click for options.", name(tab))}>
-                  <button type="button" role="tab" id={"live-tab-" + tab} aria-controls={tab === "live" ? "live-browser-pane" : "live-side-" + tab}
-                    data-lifted={dragging === tab || undefined} aria-selected={chosen} tabIndex={chosen ? 0 : -1}
-                    onClick={() => activate(tab)} aria-haspopup="menu"
-                    onPointerDown={event => { if (event.button === 0) onLiveMenu?.(null); begin(event, tab); }}
-                    onKeyDown={event => {
-                      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-                        event.preventDefault(); openMenu(event.currentTarget); return;
-                      }
-                      if (dockShortcut(event, tab) || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                      event.preventDefault();
-                      const tabs = group.tabs;
-                      const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[tabs.length - 1]
-                        : tabs[(i + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
-                      activate(next);
-                      document.getElementById("live-tab-" + next)?.focus();
-                    }}>{tab === "live" && <Glyph name="activity" size={14} />}{isMiniPanel(tab) && <MiniAppIcon app={appByPanel.get(tab)!} />}<span>{name(tab)}</span></button>
-                </Tooltip>
-                {chosen && session && <EditableTitle compact key={session.id} id={session.id} name={name(tab)} />}
-                {chosen && <IconButton className="live-tab-close" label={translate("Close %1", name(tab))}
-                  hint={translate("Close tab")} appearance="plain" size="small" onClick={() => closeTab(tab)}>
-                  <X aria-hidden="true" size={11} strokeWidth={2.3} />
-                </IconButton>}
-              </div>;
-            })}
-          </div>
-          {newTab(group.selected)}
-        </div>
-      </header>)}
+      {tabsHost ? createPortal(bars, tabsHost) : bars}
+      {groups.length === 0 && <button type="button" className={glassSurfaceClassName + " empty-tab-projects"}
+        onClick={() => window.dispatchEvent(new CustomEvent("nextbrowser:open-projects"))}>
+        <Glyph name="folder" size={15} />{translate("Open Projects")}
+      </button>}
       {panelIds(layout).filter(isChatPanel).map(panel => {
         const current = automation ? panel === "chat" : panel === active;
         const shown = !!groupOf(panel);

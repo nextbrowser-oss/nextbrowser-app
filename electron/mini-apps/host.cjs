@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
 const { entry, preferences, bounded, discover, invokeTool } = require('./webmcp.cjs');
-const { createStore, parsePackage, metadata, STATE_BYTES } = require('./store.cjs');
+const { createStore, parsePackage, metadata, STATE_BYTES, LOCAL_HOME } = require('./store.cjs');
 
 // This origin is served entirely by the guest's in-memory Electron session.
 const origin = 'https://mini-app.invalid';
@@ -50,9 +50,9 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, onInstalled, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
+function createHost({ root, localHome, session, dialog, WebContentsView, BrowserWindow, libraryChanged, onInstalled, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
-  const store = createStore(root, id => parsePackage(catalog(id)), onInstalled);
+  const store = createStore(root, id => parsePackage(catalog(id)), onInstalled, localHome);
   const sync = createRecordSync(path.join(root, 'sync'), syncRequest);
   const bindings = new Map();
   const pendingPanels = new Map();
@@ -105,6 +105,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   function prepare(window, owner, id, blockId, surface, popover = false) {
     if (typeof popover !== 'boolean' || (popover && !blockId)) throw Error('Invalid widget view.');
     const { generation, pkg, placements } = store.read(owner, id);
+    if (owner === LOCAL_HOME && !isDeepStrictEqual(pkg, officialBoard)) throw Error('Invalid local board.');
     if ((blockId !== undefined || surface !== undefined) && (!pkg.widgets?.some(b => b.id === blockId && b.surfaces.includes(surface)) ||
         !placements?.[surface + '/' + blockId])) throw Error('Enable this widget on the selected surface first.');
     const shellId = window.webContents.id;
@@ -276,20 +277,24 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   function setScope(window, owner, workspaceId, profiles) {
     const shellId = window.webContents.id;
     const previous = scopes.get(shellId);
-    if (previous?.owner === owner && previous?.workspaceId === workspaceId) { previous.profiles = scopeProfiles(profiles); return; }
+    if (owner === LOCAL_HOME) {
+      if (!localHome || workspaceId !== undefined) throw Error('Invalid local context.');
+      profiles = [];
+    }
+    if (previous && previous.owner === owner && previous.workspaceId === workspaceId) { previous.profiles = scopeProfiles(profiles); return; }
     scopes.delete(shellId);
     if (previous?.owner !== owner) {
       music.closeForShell(shellId);
       for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) revokePartition(key);
     }
-    if (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId) {
+    if (owner === LOCAL_HOME || (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId)) {
       scopes.set(shellId, { owner, workspaceId, window, shellId, profiles: scopeProfiles(profiles) });
-      if (store.ensureDefaultBoard(owner)) libraryChanged();
+      if (owner !== LOCAL_HOME && store.ensureDefaultBoard(owner)) libraryChanged();
     }
   }
   function agentScope(sender, workspaceId) {
     const scope = scopes.get(sender?.id);
-    return scope && scope.workspaceId === workspaceId ? scope : undefined;
+    return scope && scope.owner !== LOCAL_HOME && scope.workspaceId === workspaceId ? scope : undefined;
   }
   function installedApps(scope) {
     if (scopes.get(scope.shellId) !== scope) throw Error('The account or workspace changed. Start a new agent turn.');
@@ -360,6 +365,14 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   }
   async function command(name, args, window) {
     const { owner, id } = args;
+    // A local Home can use the shipped board, but has no workspace, profiles,
+    // agent privileges, catalog or installation commands. Retry I/O on demand.
+    if (owner === LOCAL_HOME && name !== 'mini_apps_context') {
+      const scope = scopes.get(window.webContents.id);
+      if (scope?.window !== window || scope.owner !== owner || args.workspaceId !== undefined ||
+          !(name === 'mini_apps_todo' || (name === 'mini_apps_open' && id === 'kanban'))) throw Error('Local board unavailable.');
+      store.ensureDefaultBoard(owner);
+    }
     switch (name) {
       case 'mini_apps_reviews':
       case 'mini_apps_review_save':
@@ -382,7 +395,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
       }
       case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
       case 'mini_apps_todo': {
-        const scope = agentScope(window.webContents, args.workspaceId);
+        const scope = owner === LOCAL_HOME ? scopes.get(window.webContents.id) : agentScope(window.webContents, args.workspaceId);
         if (!scope || scope.owner !== owner || scope.window !== window) throw Error('The active account or workspace changed.');
         return require('./kanban-home.cjs').kanbanHome(store, officialBoard, args, saveState);
       }
