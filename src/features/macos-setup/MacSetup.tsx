@@ -4,11 +4,14 @@ import { matchLanguage } from "../../shared/lib/i18n";
 
 import { SetupHeader } from "./SetupHeader";
 
-type Phase = "account" | "options" | "install" | "survey" | "saving" | "done";
+type Phase = "account" | "options" | "install" | "installed" | "survey" | "saving" | "done";
 type State = {
   phase: Phase; directory: string; localBrowsers: boolean; runtimes: string[]; checks: string[]; current: string;
   waiting: boolean; error: string; language: string; diagnostics: boolean; testing: boolean;
+  download?: Download | null; sizes?: Record<string, number>; stopping?: boolean; results?: Record<string, BrowserResult>;
 };
+type Download = { step: string; phase: string; receivedBytes?: number; totalBytes?: number; bytesPerSecond?: number; stalled: boolean };
+type BrowserResult = "installed" | "updated" | "existing";
 declare global { interface Window { macSetup(action: string, value?: unknown): Promise<State> } }
 
 const dictionaries = import.meta.glob<Record<string, string>>("../../../build/windows-setup-locales/*.json", { eager: true, import: "default" });
@@ -23,8 +26,11 @@ const intelNote: Record<string, string> = {
   tr: "Bu önizleme sürümünde Intel Mac’lerde yerel tarayıcı profilleri kullanılamaz.",
 };
 const names: Record<string, string> = { clawbrowser: "Clawbrowser", camoufox: "Camoufox", dasbrowser: "DasBrowser" };
+const resultLabels: Record<BrowserResult, string> = { installed: "Installed", updated: "Updated", existing: "Already installed" };
+const megabytes = (bytes: number) => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(2) + " GB" : Math.round(bytes / (1 << 20)) + " MB";
+const size = (bytes: number | undefined) => bytes ? <span className="setup-size">{megabytes(bytes)}</span> : null;
 const sources = ["From a friend", "I work on this product", "X (Twitter)", "Discord", "Other"];
-const headings: Record<Phase, string> = { account: "Welcome to Nextbrowser", options: "Install Nextbrowser", install: "Installing Nextbrowser",
+const headings: Record<Phase, string> = { account: "Welcome to Nextbrowser", options: "Install Nextbrowser", install: "Installing Nextbrowser", installed: "Installation complete",
   survey: "How did you hear about us?", saving: "How did you hear about us?", done: "Nextbrowser is ready" };
 
 export function MacSetup() {
@@ -60,6 +66,14 @@ export function MacSetup() {
     }, 650);
     return () => { active = false; clearInterval(timer); };
   }, [state?.waiting, state?.phase]);
+  // The component sizes arrive once the options step opens.
+  const needSizes = state?.phase === "options" && state.localBrowsers && !Object.keys(state.sizes ?? {}).length;
+  useEffect(() => {
+    if (!needSizes) return;
+    let active = true;
+    window.macSetup("sizes").then(result => { if (active && result.sizes) setState(prev => prev && { ...prev, sizes: result.sizes }); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [needSizes]);
   async function act(action: string, value?: unknown) {
     if (busy) return;
     setBusy(true); setProblem(false);
@@ -72,9 +86,25 @@ export function MacSetup() {
   const checks = state?.checks ?? [];
   const setupError = state?.error || (problem ? "Setup needs attention" : "");
   const accountStatus = state?.waiting ? "Waiting for confirmation in your browser…" : busy ? "Opening sign-in…" : "";
-  const installStatus = state && (names[state.current]
-    ? t(state.testing ? "Opening a test page in {0}…" : "Preparing {0}…").replace("{0}", names[state.current])
-    : t(state.current === "account" ? "Account connected" : "Unpacking the application…"));
+  const installStatus = state && (names[state.current] ? t("Installing browsers…")
+    : t(state.current === "account" ? "Connecting your account…" : "Unpacking the application…"));
+  // One line per browser: waiting, downloaded / total and speed, installing, checking, done.
+  function browserStatus(id: string) {
+    if (!state) return null;
+    if (checks.includes(id)) return <span className="setup-browser-done">✓ {t(resultLabels[state.results?.[id] ?? "installed"])}</span>;
+    if (state.current !== id) return <span className="setup-browser-wait">{t("Waiting")}</span>;
+    const download = state.download?.step === id ? state.download : undefined;
+    if (state.testing || download?.phase === "verifying") return <span>{t("Checking…")}</span>;
+    if (download?.phase === "downloading" && download.receivedBytes !== undefined) {
+      const amount = megabytes(download.receivedBytes) + (download.totalBytes ? " / " + megabytes(download.totalBytes) : "");
+      const speed = download.stalled ? t("Waiting for network…")
+        : download.bytesPerSecond !== undefined ? (download.bytesPerSecond / (1 << 20)).toFixed(1) + " MB/s" : "";
+      return <span>{amount}{speed && " · " + speed}</span>;
+    }
+    // Camoufox "preparing" builds its Python environment, which is part of installing it.
+    if (download?.phase === "installing" || (download?.phase === "preparing" && id === "camoufox")) return <span>{t("Installing…")}</span>;
+    return <span>{t("Preparing…")}</span>;
+  }
 
   return <main className="setup-shell">
     <div className="setup-wallpaper" aria-hidden="true"><span className="setup-mark" /></div>
@@ -92,28 +122,27 @@ export function MacSetup() {
           </div>
         </div>
         {state.localBrowsers ? <fieldset className="setup-components"><legend>{t("Components")}</legend>
-          <label><input type="checkbox" checked disabled />Clawbrowser</label>
+          <label><input type="checkbox" checked disabled />Clawbrowser{size(state.sizes?.clawbrowser)}</label>
           {["camoufox", "dasbrowser"].map(id => <Tooltip key={id} content={t(id === "camoufox" ? "A Firefox-based browser for profiles that need the Gecko engine. Downloaded separately." :
             "An alternative Chromium browser for Nextbrowser profiles. Downloaded separately.")}><label>
-              <input type="checkbox" checked={optional.includes(id)} onChange={e => setOptional(e.target.checked ? [...optional, id] : optional.filter(item => item !== id))} />{names[id]}
+              <input type="checkbox" checked={optional.includes(id)} onChange={e => setOptional(e.target.checked ? [...optional, id] : optional.filter(item => item !== id))} />{names[id]}{size(state.sizes?.[id])}
             </label></Tooltip>)}
         </fieldset> : <p>{intelNote[lang]}</p>}
         <Tooltip content={t("Send technical error reports to Nextbrowser. You can change this in Settings.")}><label>
           <input type="checkbox" checked={diagnostics} onChange={e => e.target.checked ? setDiagnostics(true) : setConfirmOff(true)} />{t("Send diagnostic reports")}
         </label></Tooltip>
       </>}
-      {phase === "install" && <p role="status">{installStatus}</p>}
-      {phase === "done" && checks.length > 0 && <p>{t("Installation and browser checks are complete.")}</p>}
-      {(phase === "install" || phase === "done") && checks.length > 0 && <ul className="setup-checks">{checks.map(id =>
-        <li key={id}>{names[id]} · {t("Test page opened")}</li>)}</ul>}
+      {phase === "install" && <p role="status">{state?.stopping ? t("Stopping…") : installStatus}</p>}
+      {(phase === "install" || phase === "installed") && state && state.runtimes.length > 0 && <ul className="setup-browsers">{state.runtimes.map(id =>
+        <li key={id}><span>{names[id]}</span>{browserStatus(id)}</li>)}</ul>}
       {survey && <><fieldset className="setup-survey" aria-labelledby="setup-heading">{sources.map(item =>
         <label key={item}><input type="radio" name="source" checked={source === item} onChange={() => setSource(item)} />{t(item)}</label>)}</fieldset>
         {source === "Other" && <input className="setup-detail" aria-label={t("Enter your source")} placeholder={t("Enter your source")}
           maxLength={200} value={detail} onChange={e => setDetail(e.target.value)} />}</>}
     </section>
     <footer className="setup-footer">
-      {state && (phase === "options" || phase === "install") && <progress aria-label={t("Installing Nextbrowser")}
-        value={phase === "options" ? 0 : state.current === "app" ? undefined : 1 + checks.length}
+      {state && (phase === "options" || phase === "install" || phase === "installed") && <progress aria-label={t("Installing Nextbrowser")}
+        value={phase === "options" ? 0 : phase === "installed" ? 1 + state.runtimes.length : state.current === "app" ? undefined : 1 + checks.length}
         max={1 + state.runtimes.length} />}
       <div className="setup-actions">
         {setupError ? <span className="setup-error" role="alert">{t(setupError)}</span> :
@@ -122,7 +151,10 @@ export function MacSetup() {
           {t(state?.waiting ? "Reopen browser" : "Sign in or create an account")}</Button>}
         {phase === "options" && <><Button disabled={busy} onClick={() => void act("downloadMultilogin")}>{t("Download Multilogin")}</Button>
           <Button className="primary" disabled={busy || confirmOff} onClick={() => void act("install", { runtimes: optional, diagnostics })}>{t("Install")}</Button></>}
-        {phase === "install" && <Button className="primary" disabled>{t("Install")}</Button>}
+        {phase === "install" && <><Button disabled={state?.stopping} onClick={() => void window.macSetup("back").then(setState, () => setProblem(true))}>
+          {t(state?.stopping ? "Stopping…" : "Back")}</Button>
+          <Button className="primary" disabled>{t("Install")}</Button></>}
+        {phase === "installed" && <Button className="primary" disabled={busy} onClick={() => void act("continue")}>{t("Continue")}</Button>}
         {survey && <Button className="primary" disabled={busy || !source || (source === "Other" && !detail.trim())}
           onClick={() => void act("survey", { source, detail })}>{t("Continue")}</Button>}
         {phase === "done" && <Button className="primary" disabled={busy} onClick={() => void act("open")}>{t("Open Nextbrowser")}</Button>}

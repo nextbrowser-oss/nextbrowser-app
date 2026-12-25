@@ -68,5 +68,19 @@
   "Invalid setup options": "Ungültige Installationseinstellungen",
   "Browser executable was not found": "Die Programmdatei des Browsers wurde nicht gefunden",
   "Test page did not render": "Die Testseite konnte nicht angezeigt werden",
-  "Clawbrowser archive SHA-256 mismatch": "Die SHA-256-Prüfsumme des Clawbrowser-Archivs stimmt nicht mit dem erwarteten Wert überein"
+  "Clawbrowser archive SHA-256 mismatch": "Die SHA-256-Prüfsumme des Clawbrowser-Archivs stimmt nicht mit dem erwarteten Wert überein",
+  "Stopping…": "Wird angehalten…",
+  "Installing browsers…": "Browser werden installiert…",
+  "Connecting your account…": "Konto wird verbunden…",
+  "Installed": "Installiert",
+  "Waiting": "Wartet",
+  "Checking…": "Wird geprüft…",
+  "Waiting for network…": "Warten auf Netzwerk…",
+  "Installing…": "Wird installiert…",
+  "Preparing…": "Wird vorbereitet…",
+  "Back": "Zurück",
+  "Already installed": "Bereits installiert",
+  "Updated": "Aktualisiert",
+  "Installation complete": "Installation abgeschlossen",
+  "Quit Nextbrowser and retry.": "Beenden Sie Nextbrowser und versuchen Sie es erneut."
 }

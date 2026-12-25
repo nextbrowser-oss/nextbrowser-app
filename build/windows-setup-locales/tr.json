@@ -68,5 +68,19 @@
   "Invalid setup options": "Kurulum seçenekleri geçersiz",
   "Browser executable was not found": "Tarayıcının çalıştırılabilir dosyası bulunamadı",
   "Test page did not render": "Test sayfası görüntülenemedi",
-  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser arşivinin SHA-256 doğrulama değeri beklenen değerle eşleşmiyor"
+  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser arşivinin SHA-256 doğrulama değeri beklenen değerle eşleşmiyor",
+  "Stopping…": "Durduruluyor…",
+  "Installing browsers…": "Tarayıcılar yükleniyor…",
+  "Connecting your account…": "Hesabınız bağlanıyor…",
+  "Installed": "Yüklendi",
+  "Waiting": "Bekliyor",
+  "Checking…": "Kontrol ediliyor…",
+  "Waiting for network…": "Ağ bekleniyor…",
+  "Installing…": "Yükleniyor…",
+  "Preparing…": "Hazırlanıyor…",
+  "Back": "Geri",
+  "Already installed": "Zaten yüklü",
+  "Updated": "Güncellendi",
+  "Installation complete": "Kurulum tamamlandı",
+  "Quit Nextbrowser and retry.": "Nextbrowser’dan çıkıp yeniden deneyin."
 }

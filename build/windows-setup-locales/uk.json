@@ -68,5 +68,19 @@
   "Invalid setup options": "Некоректні параметри встановлення",
   "Browser executable was not found": "Виконуваний файл браузера не знайдено",
   "Test page did not render": "Не вдалося відобразити тестову сторінку",
-  "Clawbrowser archive SHA-256 mismatch": "Контрольна сума SHA-256 архіву Clawbrowser не збігається з очікуваною"
+  "Clawbrowser archive SHA-256 mismatch": "Контрольна сума SHA-256 архіву Clawbrowser не збігається з очікуваною",
+  "Stopping…": "Зупинка…",
+  "Installing browsers…": "Встановлення браузерів…",
+  "Connecting your account…": "Підключення акаунта…",
+  "Installed": "Встановлено",
+  "Waiting": "Очікування",
+  "Checking…": "Перевірка…",
+  "Waiting for network…": "Очікування мережі…",
+  "Installing…": "Встановлення…",
+  "Preparing…": "Підготовка…",
+  "Back": "Назад",
+  "Already installed": "Уже встановлено",
+  "Updated": "Оновлено",
+  "Installation complete": "Встановлення завершено",
+  "Quit Nextbrowser and retry.": "Закрийте Nextbrowser і повторіть спробу."
 }

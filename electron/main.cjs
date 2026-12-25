@@ -2376,6 +2376,47 @@ async function windowsReleaseBrowser(extracted) {
   if (result.code !== 0) throw Error(result.stderr.trim().slice(0, 500) || "Could not extract the Clawbrowser payload");
   return path.join(extracted, "Chrome-bin", "clawbrowser.exe");
 }
+const macSetupBrowser = step => ["clawbrowser", "camoufox", "dasbrowser"].includes(step);
+// macOS setup: install a missing browser, update an outdated one, and keep a
+// current one. Returns "installed", "updated" or "existing" for the page.
+async function installSetupBrowserOnMac(id) {
+  const present = await setupBrowserExecutable(id);
+  if (!present) {
+    await prepareMissingBrowser(id);
+    return "installed";
+  }
+  const check = await checkForBrowserRuntimeUpdates().catch(() => undefined);
+  if (check?.runtimes?.find(item => item.runtime === id)?.status !== "available") return "existing";
+  const result = await runtimeInstaller().install([id]);
+  const item = result.items.find(entry => entry.runtime === id);
+  if (item?.status !== "ready") throw new Error(item?.errors?.[0]?.message || item?.message || `Could not update ${id}.`);
+  return "updated";
+}
+// Download sizes for the setup's component list, in bytes; unknown sizes are left out.
+async function setupComponentSizes() {
+  const head = async url => {
+    const response = await systemProxy.fetch(url, { method: "HEAD", headers: { "User-Agent": "Nextbrowser-setup" }, signal: AbortSignal.timeout(10_000) });
+    const length = Number(response.headers.get("content-length"));
+    return response.ok && Number.isSafeInteger(length) && length > 0 ? length : undefined;
+  };
+  // Camoufox fetches the latest camoucat browser build itself; the Python packages are small beside it.
+  // Setup offers local browsers on Apple Silicon only.
+  const camoufox = async () => {
+    const response = await systemProxy.fetch("https://api.github.com/repos/daijro/camoucat/releases/latest", {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Nextbrowser-setup" }, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return undefined;
+    const asset = (await response.json()).assets?.find(item => typeof item?.name === "string" && item.name.endsWith("-mac.arm64.zip"));
+    return Number.isSafeInteger(asset?.size) && asset.size > 0 ? asset.size : undefined;
+  };
+  const clawbrowser = async () => {
+    const check = await checkForBrowserRuntimeUpdates();
+    const url = check?.runtimes?.find(item => item.runtime === "clawbrowser")?.downloadUrl;
+    return url ? head(url) : undefined;
+  };
+  const [claw, camo, das] = await Promise.all([clawbrowser(), camoufox(), officialDasbrowserDownloadUrl().then(head)]
+    .map(job => job.catch(() => undefined)));
+  return Object.fromEntries(Object.entries({ clawbrowser: claw, camoufox: camo, dasbrowser: das }).filter(([, size]) => size));
+}
 function setupBrowserExecutable(id) {
   if (id === "camoufox") return installedCamoufoxExecutable();
   if (id === "dasbrowser") return resolveDasbrowserRuntime(dasbrowserRuntimeOptions());
@@ -2529,7 +2570,8 @@ async function runCamoufoxUV(venv, args, { signal, onProgress = () => {} } = {})
     try {
       const archive = path.join(tempDir, release.asset);
       const extracted = path.join(tempDir, "extract");
-      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive, { signal });
+      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive, { signal,
+        onProgress: progress => onProgress({ phase: "downloading", canCancel: true, message: "Downloading the Camoufox Python installer…", ...progress }) });
       signal?.throwIfAborted();
       onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Verifying and unpacking the Camoufox Python installer. This step will finish before stopping." });
       const digest = createHash("sha256").update(await fs.readFile(archive)).digest("hex");
@@ -4334,9 +4376,19 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
           if (result.code !== 0) throw Error("Account sign-in failed");
         }
       },
-      installBrowser: async id => { if (!await setupBrowserExecutable(id)) await prepareMissingBrowser(id); },
+      installBrowser: installSetupBrowserOnMac,
+      // DEV builds install beside production instead of replacing it.
+      installName: isDevPackage ? "NextBrowser DEV.app" : macSetup.appName,
       testBrowser: async id => windowsSetup.testBrowser(id, await setupBrowserExecutable(id)),
       setConsent: enabled => errorReporter.setUserEnabled(enabled),
+      componentSizes: setupComponentSizes,
+      // Back stops the browser download in flight; the app copy and sign-in steps finish first.
+      cancelInstall: step => { if (macSetupBrowser(step)) browserRuntimeInstaller?.cancel(step); },
+      // The install page's live status: the browser installer's item for that runtime.
+      progress: step => {
+        const item = macSetupBrowser(step) && browserRuntimeInstaller?.snapshot().items.find(entry => entry.runtime === step);
+        return item?.status === "installing" ? { phase: item.phase, receivedBytes: item.receivedBytes, totalBytes: item.totalBytes } : undefined;
+      },
     });
   }).catch(() => { dialog.showErrorBox("Nextbrowser Setup", "Application installation failed."); app.exit(1); });
 } else if (windowsSetupFolder) {
