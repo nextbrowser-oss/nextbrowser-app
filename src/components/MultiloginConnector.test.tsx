@@ -8,6 +8,8 @@ function render(
   status: MultiloginConnectionStatus,
   dialogOpen = false,
   profileKind: "browser" | "mobile" = "browser",
+  loginWindowOpen = false,
+  variant: "card" | "row" = "card",
 ) {
   return renderToStaticMarkup(
     <MultiloginConnectorView
@@ -21,6 +23,8 @@ function render(
       folders={[]}
       foldersLoading={false}
       profileKind={profileKind}
+      loginWindowOpen={loginWindowOpen}
+      variant={variant}
       onSignIn={noop}
       workspaceName="Work"
       onOpen={noop}
@@ -88,15 +92,44 @@ describe("MultiloginConnectorView", () => {
     expect(mobileHtml).toContain("1 phone");
   });
 
+  it("shows a one-line status and a direct action on the account page", () => {
+    const disconnected = render({ connected: false, valid: false, secureStorageAvailable: true }, false, "browser", false, "row");
+    expect(disconnected).toContain("multilogin-account-row");
+    expect(disconnected).toContain("Not connected");
+    expect(disconnected).toContain("Connect Multilogin");
+    expect(disconnected).not.toContain("connector-card");
+    expect(disconnected).not.toContain("Sign in and connect");
+
+    const connected = render({
+      connected: true, valid: true, secureStorageAvailable: true,
+      account: { email: "pasha@example.com", workspaceName: "Shared team" },
+    }, false, "browser", false, "row");
+    expect(connected).toContain("is-connected");
+    expect(connected).toContain("pasha@example.com · Shared team");
+    expect(connected).toContain("Manage");
+
+    const expired = render({ connected: true, valid: false, secureStorageAvailable: true, error: "Multilogin automation token is invalid or expired" }, false, "browser", false, "row");
+    expect(expired).toContain("is-warning");
+    expect(expired).toContain("Reconnect");
+  });
+
   it("offers the download on the card and one-step sign-in in the dialog", () => {
     const status = { connected: false, valid: false, secureStorageAvailable: true };
     expect(render(status)).toContain("Download Multilogin");
     const html = render(status, true);
     expect(html).toMatch(/autocomplete="current-password"/i);
-    expect(html.indexOf("Sign in and connect")).toBeLessThan(html.indexOf("<details"));
     expect(html).toContain("Other ways to connect");
-    expect(html).toContain("API token");
+    expect(html).toMatch(/aria-expanded="false"/);
+    expect(html).not.toContain("API token");
     expect(html).not.toContain("DevTools");
+
+    // While the Multilogin sign-in window is open, the dialog shows the other methods.
+    const other = render(status, true, "browser", true);
+    expect(other).toContain("Sign in with email and password");
+    expect(other).toContain("API token");
+    expect(other).toMatch(/aria-expanded="true"/);
+    expect(other).not.toMatch(/autocomplete="current-password"/i);
+    expect(other).not.toContain("Sign in and connect");
   });
 
   it("names the account and workspace a token belongs to", () => {

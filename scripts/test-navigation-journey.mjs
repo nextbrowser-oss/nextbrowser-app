@@ -769,7 +769,7 @@ try {
   assert.equal(await modal.getByLabel("API token", { exact: true }).isVisible(), false);
   await modal.getByText("Other ways to connect", { exact: true }).click();
   await modal.getByLabel("API token", { exact: true }).waitFor();
-  await modal.getByText("Other ways to connect", { exact: true }).click();
+  await modal.getByText("Sign in with email and password", { exact: true }).click();
   await modal.getByRole("button", { name: "Download Multilogin", exact: true }).click();
   assert.equal(await page.evaluate(() => window.__navigationQA.calls.findLast(call => call.command === "open_external")?.args.url), "https://multilogin.com/download/");
   await modal.getByLabel("Email address").fill("qa@example.com");
