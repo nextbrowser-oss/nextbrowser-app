@@ -11,7 +11,7 @@ const chunkBytes = 256 * 1024;
 const maxManifest = 8192;
 const maxRecordBytes = 2 ** 36 - 32; // AES-GCM limit for a single invocation.
 const fileNames = new Map([['bookmarks','Bookmarks'], ['history','History'], ['tabs','Current Session'],
-  ['favicons','Favicons'], ['topSites','Top Sites']]);
+  ['favicons','Favicons'], ['topSites','Top Sites'], ['cookies','Cookies']]);
 const invalid = 'Cannot open this archive. Check the recovery key and that the archive is intact.';
 const keyName = /^[a-f0-9-]{36}\.nbkey$/;
 
