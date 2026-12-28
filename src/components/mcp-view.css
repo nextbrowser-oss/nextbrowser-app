@@ -29,7 +29,6 @@
 .mcp-search { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 12px; padding: 0 12px; }
 .mcp-search input { width: 100%; background: transparent; border: 0; box-shadow: none; }
 .mcp-search input, .mcp-custom input, .mcp-custom textarea { min-height: 38px; border: 0; border-radius: 10px; padding: 9px 12px; color: var(--text); background: var(--surface-2); font: inherit; }
-.mcp-search input:focus, .mcp-custom :is(input, textarea):focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mcp-search input::placeholder, .mcp-custom :is(input, textarea)::placeholder { color: var(--muted); opacity: .75; }
 .mcp-setup > .muted.small { margin: 0; }
 .mcp-catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

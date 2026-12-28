@@ -41,6 +41,20 @@ describe("learning progress", () => {
     expect(useLearning.getState().celebrate).toBeUndefined();
   });
 
+  it("finishes the course once, with whichever level is left", () => {
+    const [left, ...others] = [LEVELS[3], ...LEVELS.filter((level) => level !== LEVELS[3])];
+    const play = () => {
+      useLearning.getState().startPractice(left.id);
+      left.steps.forEach(() => useLearning.getState().advancePractice());
+      return useLearning.getState().practice;
+    };
+    useLearning.setState({ completed: new Set(others.slice(1).map((level) => level.id)) });
+    expect(play()).toMatchObject({ finished: true, courseFinished: false });
+    useLearning.setState({ completed: new Set(others.map((level) => level.id)) });
+    expect(play()).toMatchObject({ finished: true, courseFinished: true });
+    expect(play()).toMatchObject({ finished: true, courseFinished: false });
+  });
+
   it("keeps progress per account and picks the next level to show", () => {
     localStorage.setItem("learning:progress:owner-b", JSON.stringify([LEVELS[0].id, "unknown-level", 7]));
     useLearning.getState().load("owner-b");

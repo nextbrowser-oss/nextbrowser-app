@@ -11,7 +11,7 @@ let theme = 'dark';
 const server = serverModule.createStartPageServer({ distDir: path.resolve('dist'), storageDir: temporary, requestDesktop: async (_, action) => {
   calls.push(action);
   if (action.type === 'draft' || action.type === 'resume') return { opened: true };
-  return { profile: 'Research profile', workspace: 'Product research', runtime: 'ClawBrowser', theme, agent: 'Codex', connection: 'Personal proxy', country: 'US', ip: '203.0.113.2', verified: true, status: 'running',
+  return { profile: 'Research profile', workspace: 'Product research', runtime: 'ClawBrowser', theme, language: 'en', agent: 'Codex', connection: 'Personal proxy', country: 'US', ip: '203.0.113.2', verified: true, status: 'running',
     sessions: [{ id: 'test-research', title: 'Compare product options', updatedAt: 1794800000000, preview: 'Compare the available options and collect a shortlist with sources.', messages: 12 }] };
 } });
 let browser;
@@ -19,6 +19,19 @@ try {
   const url = await server.open({ sender: { isDestroyed: () => false }, workspaceId: 'ui-test', runtime: 'clawbrowser', profile: 'test' });
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || (process.platform === 'win32' ? path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe') : '/usr/bin/google-chrome'), headless: true });
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  async function checkQueryFocus() {
+    const input = page.locator('.start-query input');
+    const composer = page.locator('.start-composer');
+    await input.blur();
+    const shadow = await composer.evaluate(el => getComputedStyle(el).boxShadow);
+    await input.focus();
+    const style = await input.evaluate(el => {
+      const css = getComputedStyle(el);
+      return { focused: el.matches(':focus-visible'), radius: parseFloat(css.borderRadius), outline: css.outlineStyle };
+    });
+    assert.ok(style.focused && style.radius > 0 && style.outline === 'none', JSON.stringify(style));
+    assert.equal(await composer.evaluate(el => getComputedStyle(el).boxShadow), shadow);
+  }
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const external = [];
@@ -46,6 +59,7 @@ try {
   await page.locator('.start-pin').filter({ hasText: 'Research' }).dragTo(page.locator('.start-pin').filter({ hasText: 'Workspace' }));
   await page.waitForFunction(() => document.querySelector('.start-pin strong')?.textContent === 'Research');
   await page.getByRole('tab', { name: 'Ask your agent' }).click();
+  await checkQueryFocus();
   await page.getByRole('textbox', { name: 'Task for your agent' }).fill('Collect sources for the article');
   await page.getByRole('button', { name: 'Continue in chat' }).click();
   await page.getByText('Your draft is ready in Nextbrowser chat.').waitFor();
@@ -63,6 +77,7 @@ try {
   for (theme of ['dark', 'light']) {
     await page.reload();
     await page.getByRole('link', { name: /Documentation/ }).waitFor();
+    await checkQueryFocus();
     await page.screenshot({ path: `e2e-out/start-page-${theme}.png`, animations: 'disabled' });
   }
   await page.setViewportSize({ width: 390, height: 844 });

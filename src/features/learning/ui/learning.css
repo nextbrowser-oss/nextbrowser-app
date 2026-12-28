@@ -1,10 +1,13 @@
 /* Per-level colors are set inline from the level data; these are the defaults. */
-.learn-node, .learn-badge, .learn-level, .learn-coach-layer { --level-tint: var(--accent); }
+.learn-node, .learn-badge, .learn-level, .learn-coach-layer, .learn-course { --level-tint: var(--accent); }
 .level-art { --art-tint: var(--accent); }
 .article-card, .article-reader { --article-tint: var(--accent); }
 
 /* ---------- Guide mode switch ---------- */
+.guide-page { container-type: inline-size; --guide-rail: clamp(250px, 36%, 340px); }
+.guide-page .guide-toolbar { width: var(--guide-rail); }
 .guide-mode-switch {
+  width: 100%;
   display: inline-flex;
   gap: 4px;
   padding: 4px;
@@ -15,9 +18,11 @@
 .guide-mode-switch button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   min-height: 34px;
-  padding: 0 16px;
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 0 4px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -36,29 +41,79 @@
 .guide-mode-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Layout ---------- */
+/* The documentation tab keeps its normal page scroll. Learning has two independent panes. */
+.guide-page.guide-learning {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+  padding-bottom: 16px;
+}
+.guide-learning > [role="tabpanel"] { min-height: 0; }
 .learn-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  height: 100%;
+  grid-template-columns: var(--guide-rail) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 24px;
-  /* The level card runs the full height of the level path. */
-  align-items: stretch;
 }
-@media (max-width: 900px) {
-  .learn-layout { grid-template-columns: 1fr; }
+/* Share the toolbar row with the detail pane without fixing the toolbar height. */
+@container (width > 660px) {
+  .guide-learning > .guide-toolbar { grid-area: 1 / 1; z-index: 1; }
+  .guide-learning > [role="tabpanel"], .guide-learning .learn-layout {
+    grid-area: 1 / 1 / 3 / 2;
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    height: auto;
+  }
+  .guide-learning .learn-tree { grid-area: 2 / 1; }
+  .guide-learning .learn-level { grid-area: 1 / 2 / 3 / 3; }
+}
+@container (max-width: 660px) {
+  .guide-page .guide-toolbar { width: 100%; }
 }
 .learn-tree {
-  position: sticky;
-  top: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   gap: 16px;
 }
-.learn-detail { position: relative; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 520px; }
+.learn-path-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.learn-path-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.learn-tree .learn-rank { flex: none; }
+@container (max-width: 660px) {
+  .learn-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .learn-tree { gap: 6px; }
+  .learn-tree .learn-rank { gap: 4px; padding: 6px 10px; }
+  .learn-rank .learn-rank-medal { height: 24px; width: 24px; }
+  .learn-layout .learn-level-actions { padding: 8px; gap: 4px; }
+  .learn-layout .learn-level-art { max-height: 84px; margin-bottom: 8px; }
+}
 
 /* ---------- Rank ---------- */
 .learn-rank { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; }
-.learn-rank-head { display: flex; align-items: center; gap: 10px; }
+.learn-rank-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.learn-rank-head .learn-trophy { grid-area: 1 / 3; justify-self: end; color: var(--warn); }
+.learn-rank-count { grid-area: 2 / 3; justify-self: end; align-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .learn-rank-medal {
+  grid-row: 1 / 3;
   display: grid;
   place-items: center;
   width: 36px;
@@ -68,10 +123,8 @@
   color: var(--on-primary-action);
   flex: none;
 }
-.learn-rank-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.learn-rank-copy { grid-area: 1 / 2 / 3; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .learn-rank-copy strong { font-size: 15px; }
-.learn-rank-xp { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.learn-rank-xp strong { font-size: 18px; color: var(--text); }
 .learn-meter { height: 8px; overflow: hidden; border-radius: 999px; background: var(--surface-3); }
 .learn-meter > span {
   display: block;
@@ -80,7 +133,27 @@
   background: var(--brand-gradient);
   transition: width 400ms ease;
 }
-.learn-rank-foot { display: flex; justify-content: space-between; gap: 8px; }
+/* Achievements are shown separately so the rank card never grows with progress. */
+.shared-dialog.learn-achievements { width: min(1000px, calc(100vw - 32px)); }
+.learn-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr)); gap: 12px; list-style: none; padding: 0; margin: 0; }
+.learn-awards li {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.learn-awards li.is-earned { border-color: color-mix(in srgb, var(--success) 42%, var(--line)); }
+.learn-awards .level-art { max-height: 110px; display: block; width: 100%; height: auto; }
+.learn-awards li:not(.is-earned) .level-art { filter: saturate(.35); opacity: .75; }
+.learn-awards h3 { font-size: 15px; line-height: 1.3; margin: 5px 0 3px; }
+.learn-awards p { font-size: 13px; line-height: 1.4; color: var(--dialog-muted); margin: 0; }
+.learn-award-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.learn-award-state { display: inline-flex; align-items: center; gap: 4px; }
+.is-earned .learn-award-state { color: var(--success); }
 .learn-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .learn-badge {
   display: inline-flex;
@@ -148,7 +221,7 @@
   border-color: color-mix(in srgb, var(--level-tint) 55%, var(--line));
   background: color-mix(in srgb, var(--level-tint) 9%, var(--card));
 }
-.learn-node-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.learn-node-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .learn-node-orb {
   position: relative;
   z-index: 1;
@@ -200,34 +273,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.learn-node-xp {
-  flex: none;
-  color: var(--warn);
-  font-size: 12px;
-  font-weight: 700;
-}
-.learn-node.is-complete .learn-node-xp { color: var(--success); }
-.learn-node.is-locked .learn-node-xp { color: var(--muted); }
+.learn-node-done { flex: none; color: var(--success); }
 
 /* ---------- Level card ---------- */
-/* The frame fills the column without adding to its height; the card inside
-   stays in view while the path scrolls, never taller than the window. */
-.learn-level-frame { position: absolute; inset: 0; --level-card-height: 100%; }
-.learn-level {
-  position: sticky;
-  top: 12px;
-  height: var(--level-card-height, 100%);
+.learn-layout .learn-level {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   padding: 0;
   overflow: hidden;
   border-radius: 16px;
-}
-/* Stacked under the path, the card keeps a height of its own. */
-@media (max-width: 900px) {
-  .learn-detail { min-height: 0; }
-  .learn-level-frame { position: static; }
-  .learn-level { position: relative; top: auto; height: min(70vh, 640px); }
 }
 .learn-level-scroll {
   flex: 1 1 auto;
@@ -238,15 +295,13 @@
   overscroll-behavior: contain;
 }
 .learn-level-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Fades hint that there is more above or below. */
-.learn-level-scroll.has-more {
-  mask-image: linear-gradient(to bottom, var(--bg) calc(100% - 48px), transparent);
-}
-.learn-level-scroll.has-more.is-scrolled {
-  mask-image: linear-gradient(to bottom, transparent, var(--bg) 32px, var(--bg) calc(100% - 48px), transparent);
-}
-.learn-level-scroll.is-scrolled:not(.has-more) {
-  mask-image: linear-gradient(to bottom, transparent, var(--bg) 32px);
+/* Fade only edges that have more content beyond them. */
+.learn-path-scroll { --fade-top: 18px; --fade-bottom: 18px; }
+.learn-level-scroll { --fade-top: 32px; --fade-bottom: 48px; }
+:is(.learn-path-scroll, .learn-level-scroll).has-more { --end-fade: var(--fade-bottom); }
+:is(.learn-path-scroll, .learn-level-scroll).is-scrolled { --start-fade: var(--fade-top); }
+:is(.learn-path-scroll, .learn-level-scroll):is(.has-more, .is-scrolled) {
+  mask-image: linear-gradient(to bottom, transparent, var(--bg) var(--start-fade, 0px), var(--bg) calc(100% - var(--end-fade, 0px)), transparent);
 }
 .learn-scroll-cue {
   position: absolute;
@@ -264,7 +319,7 @@
   animation: learn-cue 1.6s ease-in-out infinite;
 }
 @keyframes learn-cue { 50% { transform: translate(50%, 3px); } }
-.learn-level-art { display: block; width: 100%; height: auto; max-height: 280px; margin-bottom: 14px; }
+.learn-level-art { display: block; width: 100%; height: auto; max-height: 180px; margin-bottom: 14px; }
 .learn-level-kicker {
   display: flex;
   flex-wrap: wrap;
@@ -276,7 +331,7 @@
   letter-spacing: .05em;
   text-transform: uppercase;
 }
-.learn-xp-chip, .learn-state-chip, .learn-badge-chip {
+.learn-state-chip, .learn-badge-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -287,36 +342,17 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.learn-xp-chip { background: var(--warn-soft); color: var(--warn); }
 .learn-badge-chip { background: color-mix(in srgb, var(--level-tint) 18%, transparent); color: var(--text); }
 .learn-state-chip.is-complete { background: var(--green-soft); color: var(--success); }
 .learn-state-chip.is-locked { background: var(--surface-3); color: var(--muted); }
 .learn-level h3 { margin: 6px 0 8px; font-size: 24px; line-height: 30px; }
 .learn-level-scroll > p { margin: 0 0 10px; color: var(--text-secondary); font-size: 14px; line-height: 21px; }
-.learn-reward {
-  display: flex;
-  gap: 12px;
-  margin: 14px 0 6px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--level-tint) 35%, var(--line));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--level-tint) 8%, transparent);
-}
-.learn-reward > span:last-child { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; line-height: 19px; }
-.learn-reward-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  flex: none;
-  background: var(--level-tint);
-  color: var(--bg);
-}
+.learn-level-scroll > .learn-reward { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; font-size: 13px; line-height: 19px; }
+.learn-reward svg { flex: none; color: var(--level-tint); }
 .learn-steps-title { margin: 16px 0 8px; font-size: 14px; }
 .learn-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.learn-steps li { display: flex; gap: 10px; }
-.learn-steps li > span:last-child { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 19px; }
+.learn-steps li { display: flex; align-items: center; gap: 10px; }
+.learn-steps li > span:last-child { font-size: 13.5px; line-height: 19px; }
 .learn-step-num {
   display: grid;
   place-items: center;
@@ -400,6 +436,17 @@
 
 /* ---------- Coach (practice) ---------- */
 .learn-coach-layer { position: fixed; inset: 0; z-index: 10000; pointer-events: none; }
+/* Darkens the whole window around the lit control. */
+.learn-shade {
+  position: fixed;
+  border-radius: 12px;
+  box-shadow: 0 0 0 200vmax var(--overlay);
+  transition: top 160ms ease, left 160ms ease, width 160ms ease, height 160ms ease;
+  animation: learn-shade-in 220ms ease backwards;
+}
+/* A window already has its own backdrop. */
+.learn-shade.is-window { box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--overlay) 50%, transparent); }
+@keyframes learn-shade-in { from { opacity: 0; } }
 .learn-spotlight {
   position: fixed;
   border: 2px solid var(--level-tint);
@@ -499,6 +546,13 @@
 .learn-coach.is-finished > p.muted { margin: 0; }
 .learn-coach-actions { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 4px; }
 .learn-coach-actions .shared-button { width: 100%; justify-content: center; }
+
+/* ---------- End of the path ---------- */
+.shared-dialog.learn-course-dialog { width: min(460px, calc(100vw - 32px)); }
+.learn-course { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.learn-course p { margin: 0; }
+.learn-course-lead { font-size: 15px; line-height: 22px; }
+.learn-course .learn-badges { justify-content: center; }
 
 /* ---------- Level art ---------- */
 .level-art .art-backdrop { fill: color-mix(in srgb, var(--art-tint) 10%, var(--surface-1)); }
@@ -644,6 +698,7 @@
 @media (prefers-reduced-motion: reduce) {
   .learn-node.is-available .learn-node-orb,
   .learn-scroll-cue,
+  .learn-shade,
   .learn-spotlight,
   .learn-spotlight-tag,
   .learn-coach,

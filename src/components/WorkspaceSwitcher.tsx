@@ -4,7 +4,8 @@ import { Dialog, IconButton, Popover } from "../shared/ui";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
-export function WorkspaceSwitcher({ disabled = false }: { disabled?: boolean }) {
+export function WorkspaceSwitcher() {
+  const disabled = useStore(state => state.checking || state.showOnboarding);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
@@ -23,10 +24,12 @@ export function WorkspaceSwitcher({ disabled = false }: { disabled?: boolean }) 
     window.dispatchEvent(new CustomEvent(event, { detail: id }));
   };
   return <>
-    <Popover label={translate("Workspaces")} open={open && !disabled} onOpenChange={changeOpen} openOnHover align="start"
-      className="titlebar-workspaces shared-scrollbarless"
-      trigger={props => <button {...props} className="titlebar-workspace-switcher" disabled={disabled} aria-label={translate("Switch workspace, %1", active?.name ?? "no workspace")}>
-        <span>{translate("Workspaces")}{active ? ` (${active.name})` : ""}</span><Icon name="chevron.down" size={10} />
+    <Popover label={translate("Workspaces")} open={open && !disabled} onOpenChange={changeOpen} openOnHover align="end"
+      className="workspace-menu-popover shared-scrollbarless"
+      trigger={props => <button {...props} className="account-workspace-switcher" disabled={disabled} aria-label={translate("Switch workspace, %1", active?.name ?? "no workspace")}>
+        <Icon name="square.grid.2x2" size={14} />
+        <span>{active?.name || translate("No workspaces yet")}</span>
+        <Icon name="chevron.down" size={11} />
       </button>}>
       <div className="workspace-switcher-toolbar">
         <label className="workspace-switcher-search">

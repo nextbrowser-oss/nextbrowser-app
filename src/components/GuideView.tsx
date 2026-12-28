@@ -70,7 +70,6 @@ export function GuideFeatureCard({
 }
 
 export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => void }) {
-  const showTour = useStore((s) => s.showOnboardingAgain);
   const setTab = useStore((s) => s.setTab);
   const openLiveSession = useStore((s) => s.openLiveSession);
   const setTerminalChat = useStore((s) => s.setTerminalChat);
@@ -337,7 +336,7 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
   };
 
   return (
-    <div className="page guide-page">
+    <div className={"page guide-page" + (mode === "learn" ? " guide-learning" : "")}>
       <div className="guide-toolbar">
         <div className="guide-mode-switch" role="tablist" aria-label={translate("Guide mode")}>
           {([
@@ -351,9 +350,6 @@ export function GuideView({ onOpenAgentSettings }: { onOpenAgentSettings: () => 
             </button>
           ))}
         </div>
-        <button type="button" className="btn-bordered" onClick={showTour}>
-          <Icon name="play.circle" size={14} />{translate("Replay tour")}
-        </button>
       </div>
 
       <div id="guide-mode-panel" role="tabpanel" aria-labelledby={`guide-mode-${mode}`}>

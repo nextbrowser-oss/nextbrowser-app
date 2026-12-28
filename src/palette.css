@@ -69,7 +69,6 @@
   --primary-action: #7156cf;
   --chat-bg: var(--bg);
   --chat-caption-bg: transparent;
-  --chat-empty-surface: var(--surface-1);
   --chat-toolbar-text: var(--text);
   --chat-toolbar-muted: var(--muted);
   --chat-wallpaper: radial-gradient(circle at 72% 8%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 35%);
@@ -150,6 +149,7 @@
   --glass-inverse-control-hover: rgba(255, 255, 255, 0.14);
   --glass-inverse-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
   --glass-filter: blur(18px) saturate(110%);
+  --glass-opacity: 84%;
   --glass-radius: 12px;
   --composer-glass-bg: var(--glass-inverse-bg);
   --composer-control-bg: var(--glass-inverse-control);
@@ -280,6 +280,7 @@
   --section-text: #4d475f;
   --glass-inverse-bg: rgba(25, 28, 35, 0.78);
   --glass-inverse-solid: #191c23;
+  --glass-opacity: 78%;
   --glass-inverse-text: #ffffff;
   --glass-inverse-muted: #c4c4cf;
   --glass-inverse-control: rgba(255, 255, 255, 0.1);

@@ -6,7 +6,8 @@ const { createHash, randomUUID } = require('node:crypto');
 const { openBrowser, findBrowser, importPage } = require('./personal-browser.cjs');
 const { writeArchive, readArchive } = require('./personal-archive.cjs');
 const firefox = require('./personal-firefox.cjs');
-const { findSources, inspectSource, hasPortableData, otherBrowsers, categories, files } = require('./personal-sources.cjs');
+const safari = require('./personal-safari.cjs');
+const { findSources, inspectSource, hasPortableData, categories, files } = require('./personal-sources.cjs');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const changed = 'The source profile is being updated. Close that browser and try the import again.';
@@ -158,6 +159,32 @@ async function snapshot(source, dest, selected) {
   return imported;
 }
 
+// Counts what the new profile actually holds, so the person sees what was transferred.
+async function countItems(dir,kinds) {
+  const counts = {};
+  for (const kind of kinds) {
+    try {
+      if (kind === 'bookmarks') {
+        const queue = Object.values(JSON.parse(await fs.readFile(path.join(dir,'Bookmarks'),'utf8')).roots);
+        let n = 0;
+        while (queue.length) {
+          const node = queue.pop();
+          if (node?.type === 'url') n++;
+          for (const child of node?.children || []) queue.push(child);
+        }
+        counts[kind] = n;
+      } else if (kind === 'tabs') counts[kind] = (await readTabs(dir)).length;
+      else {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(path.join(dir,files[kind]),{readOnly:true,allowExtension:false});
+        try { counts[kind] = db.prepare('SELECT COUNT(*) AS n FROM ' + {history:'urls',favicons:'favicons',topSites:'top_sites'}[kind]).get().n; }
+        finally { db.close(); }
+      }
+    } catch { /* The count is informational; the import itself already succeeded. */ }
+  }
+  return counts;
+}
+
 function keyDirectory(root) {
   return path.join(path.dirname(root),'.recovery-keys',path.basename(root));
 }
@@ -181,8 +208,10 @@ async function importProfile(root, source, name, selected, active = () => true, 
   const stage = await fs.mkdtemp(path.join(root,'.import-'));
   try {
     const id = randomUUID(), dest = path.join(stage,'browser','Default');
-    const imported = origin?.browser === 'Firefox' ? await firefox.snapshot(source,dest,selected,writeTabSession) : await snapshot(source,dest,selected);
+    const reader = {Firefox:firefox,Safari:safari}[origin?.browser];
+    const imported = reader ? await reader.snapshot(source,dest,selected,writeTabSession) : await snapshot(source,dest,selected);
     const profile = {id,name:name.trim(),kind:'personal',imported};
+    const counts = await countItems(dest,imported);
     if (origin) {
       const after = await inspectSource(source,origin.browser);
       const versions = {};
@@ -198,7 +227,7 @@ async function importProfile(root, source, name, selected, active = () => true, 
     await fs.writeFile(path.join(stage,'profile.json'),JSON.stringify(profile));
     if (!active()) throw Error('The active account changed.');
     await fs.rename(stage,path.join(root,id));
-    return describe(root,profile);
+    return {...describe(root,profile),counts};
   } catch (error) { await fs.rm(stage,{recursive:true,force:true}); throw error; }
 }
 
@@ -291,7 +320,7 @@ async function sourceStatus(root,source,profiles,digests = new Map()) {
   for (const [kind,item] of Object.entries(source.items)) {
     const prior = profiles.filter(p => p.source?.id === source.id && p.source.versions?.[kind]);
     let imported = !item.busy && !!item.version && prior.some(p => p.source.versions[kind] === item.version);
-    if (source.browser === 'Firefox') {
+    if (source.browser === 'Firefox' || source.browser === 'Safari') {
       items[kind] = {imported,busy:item.busy,unreadable:item.unreadable,updated:!imported && prior.length > 0};
       continue;
     }
@@ -356,7 +385,7 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
       if (!current()) throw Error('The active account changed.');
       return result;
     }
-    const {sources,unavailable} = await findSources();
+    const {sources,unavailable,needsAccess} = await findSources();
     for (const source of catalogue.values()) {
       if (!source.manual || sources.some(s => s.id === source.id)) continue;
       try { sources.push({...await inspectSource(source.dir,source.browser,source.name),manual:true}); }
@@ -369,9 +398,28 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
       catalogue.set(source.id,source);
       results.push(await sourceStatus(root,source,profiles,digests));
     }
-    const unsupported = await otherBrowsers();
     if (!current()) throw Error('The active account changed.');
-    return {sources:results,unavailable,unsupported};
+    return {sources:results,unavailable,needsAccess};
+  }
+  if (command === 'personal_profiles_import_bookmarks_file') {
+    const title = translate("Choose an exported bookmarks file");
+    const picked = await dialog.showOpenDialog(scope.window,{title,properties:['openFile'],filters:[{name:title,extensions:['html','htm']}]});
+    if (picked.canceled || !picked.filePaths.length) return null;
+    if (!current()) throw Error('The active account changed.');
+    const file = picked.filePaths[0];
+    if ((await fs.stat(file)).size > 64 * 1024 * 1024) throw Error('This bookmarks file is too large.');
+    const {tree,count} = safari.fromHtml(await fs.readFile(file,'utf8'));
+    if (!count) throw Error('No bookmarks were found in this file.');
+    await fs.mkdir(root,{recursive:true,mode:0o700});
+    const temp = await fs.mkdtemp(path.join(root,'.bookmarks-'));
+    try {
+      await fs.writeFile(path.join(temp,'Bookmarks'),JSON.stringify(tree),{mode:0o600});
+      return await importProfile(root,temp,path.basename(file).replace(/\.html?$/i,'').trim().slice(0,80) || 'Bookmarks',['bookmarks'],current);
+    } finally { await fs.rm(temp,{recursive:true,force:true}); }
+  }
+  if (command === 'personal_profiles_open_privacy') {
+    if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+    return null;
   }
   if (command === 'personal_profiles_import_source') {
     const source = sourceCatalogues.get(scope)?.get(args.sourceId);

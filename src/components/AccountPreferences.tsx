@@ -61,7 +61,7 @@ export function AccountPreferences({ owner, name, email }: AccountDetails) {
     <div className="account-portrait">
       <AccountAvatar large ownerId={owner} name={name} email={email}
         preview={avatarOpen ? { ...appearance, avatar: photo } : undefined} />
-      <Popover label={translate("Avatar")} open={avatarOpen} onOpenChange={toggleAvatar} align="start"
+      <Popover className="account-photo-popover" label={translate("Avatar")} open={avatarOpen} onOpenChange={toggleAvatar} align="start"
         trigger={props => <IconButton {...props} className="account-avatar-edit" label={translate("Edit avatar")} hint={translate("Edit")} size="small" appearance="embedded"><Pencil size={12} /></IconButton>}>
         <div className="account-photo-menu">
           <Button onClick={() => picker.current?.click()} disabled={reading}>{translate("Choose photo…")}</Button>

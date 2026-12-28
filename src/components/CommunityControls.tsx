@@ -40,12 +40,11 @@ const GITHUB_STARS_SETTLE_MS = 20 * 1000;
 
 function GithubStarButton({ stars }: { stars?: number | null }) {
   const status = useStore(state => state.githubStar);
-  const tone = status?.claimed && !status.revoked ? "verified" : status?.required || status?.revoked ? "missing" : "unknown";
+  const tone = status?.claimed && !status.revoked ? "verified" : status ? "missing" : "unknown";
   const label = "Star Nextbrowser on GitHub";
   const hint = tone === "verified" ? translate("Star reward confirmed.")
     : status?.revoked ? translate("You removed your GitHub star")
-    : status?.required ? translate("Star Nextbrowser on GitHub to get %1 free", githubStarRewardLabel(status))
-    : label;
+    : translate("Star Nextbrowser on GitHub and get %1 of free proxy traffic", githubStarRewardLabel(status));
   return (
     <IconButton appearance="plain" size="small" label={label} hint={hint}
       className={`community-github community-github--${tone}`}

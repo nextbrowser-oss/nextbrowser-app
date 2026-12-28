@@ -3,10 +3,10 @@ import type { ProxyTraffic } from "../types";
 /**
  * Free traffic gate.
  *
- * Every free account is shown the same 1 GiB allowance, but new accounts are
- * provisioned with a much smaller proxy limit. When that limit is reached the
- * traffic pauses and the account has to ask for the rest in Discord, where an
- * admin lifts the limit by hand.
+ * New accounts start with a small proxy limit (1 MiB) and are shown exactly
+ * that: the full 1 GiB is a reward (a GitHub star, or an admin grant), not
+ * traffic they already hold. When the small limit is reached the traffic
+ * pauses until the limit is raised.
  *
  * Migrated legacy accounts retain their exact balance, which can be less than
  * the new-account review threshold. The backend marks them explicitly.
@@ -41,12 +41,11 @@ export function trafficGateState(proxyTraffic?: ProxyTraffic | null): TrafficGat
   return remainingBytes > 0 ? "gated" : "blocked";
 }
 
-/** The allocation the account is shown: the free allowance while gated. */
+/** The allocation the account is shown: its real proxy limit. */
 export function trafficAllowanceBytes(proxyTraffic?: ProxyTraffic | null): number | null {
   switch (trafficGateState(proxyTraffic)) {
     case "gated":
     case "blocked":
-      return freeTrafficAllowanceBytes;
     case "open":
       return proxyTraffic?.limit_bytes ?? null;
     default:
@@ -58,11 +57,9 @@ export function trafficAllowanceRemainingBytes(proxyTraffic?: ProxyTraffic | nul
   const allowanceBytes = trafficAllowanceBytes(proxyTraffic);
   if (allowanceBytes == null || !proxyTraffic) return null;
   const state = trafficGateState(proxyTraffic);
-  // The rest of the shown allowance is not usable while the gate is closed.
+  // Nothing is usable while the gate is closed.
   if (state === "blocked") return 0;
-  if (state === "open" && proxyTraffic.remaining_bytes != null) {
-    return Math.max(proxyTraffic.remaining_bytes, 0);
-  }
+  if (proxyTraffic.remaining_bytes != null) return Math.max(proxyTraffic.remaining_bytes, 0);
   return Math.max(allowanceBytes - proxyTraffic.used_bytes, 0);
 }
 

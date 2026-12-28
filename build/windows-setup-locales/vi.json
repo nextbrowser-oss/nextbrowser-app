@@ -68,5 +68,19 @@
   "Invalid setup options": "Tùy chọn cài đặt không hợp lệ",
   "Browser executable was not found": "Không tìm thấy tệp thực thi của trình duyệt",
   "Test page did not render": "Không thể hiển thị trang kiểm tra",
-  "Clawbrowser archive SHA-256 mismatch": "Mã kiểm tra SHA-256 của tệp nén Clawbrowser không khớp"
+  "Clawbrowser archive SHA-256 mismatch": "Mã kiểm tra SHA-256 của tệp nén Clawbrowser không khớp",
+  "Stopping…": "Đang dừng…",
+  "Installing browsers…": "Đang cài đặt trình duyệt…",
+  "Connecting your account…": "Đang kết nối tài khoản…",
+  "Installed": "Đã cài đặt",
+  "Waiting": "Đang chờ",
+  "Checking…": "Đang kiểm tra…",
+  "Waiting for network…": "Đang chờ mạng…",
+  "Installing…": "Đang cài đặt…",
+  "Preparing…": "Đang chuẩn bị…",
+  "Back": "Quay lại",
+  "Already installed": "Đã được cài đặt",
+  "Updated": "Đã cập nhật",
+  "Installation complete": "Cài đặt hoàn tất",
+  "Quit Nextbrowser and retry.": "Hãy thoát Nextbrowser rồi thử lại."
 }

@@ -1,9 +1,13 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 const {
   cancelAllCommands,
   cancelCommand,
   runCommand,
+  terminateCommandTree,
 } = require("./command-runner.cjs");
 
 test.afterEach(() => cancelAllCommands());
@@ -54,6 +58,71 @@ test("cancels a running command by request id", async () => {
   assert.equal(result.code, -1);
   assert.match(result.stderr, /command cancelled/i);
   assert.equal(cancelCommand("profile-create-test"), false);
+});
+
+test("an AbortSignal cancels the command promptly", async () => {
+  const controller = new AbortController();
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  const pending = runCommand(process.execPath, ["-e", "process.stdout.write('ready');setInterval(()=>{},1000)"], {
+    signal: controller.signal,
+    timeoutMs: 5_000,
+    onStdout: (chunk) => { if (chunk.includes("ready")) announceStarted(); },
+  });
+  await started;
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.code, -1);
+  assert.match(result.stderr, /command cancelled/i);
+});
+
+test("cancels only the requested command's subprocess tree", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nextbrowser-command-tree-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const startedMarker = path.join(root, "started");
+  const marker = path.join(root, "survived");
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  const childSource = `const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(startedMarker)},'yes');setTimeout(()=>fs.writeFileSync(${JSON.stringify(marker)},'alive'),700)`;
+  const parentSource = `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(childSource)}],{stdio:'ignore'});process.stdout.write('spawned');setInterval(()=>{},1000)`;
+  const pending = runCommand(process.execPath, ["-e", parentSource], {
+    requestId: "tree-cancel-test",
+    timeoutMs: 5_000,
+    onStdout: (chunk) => { if (chunk.includes("spawned")) announceStarted(); },
+  });
+  await started;
+  const deadline = Date.now() + 2_000;
+  while (!fs.existsSync(startedMarker) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(fs.existsSync(startedMarker), true, "the descendant did not start before cancellation");
+  assert.equal(cancelCommand("tree-cancel-test"), true);
+  const result = await pending;
+  assert.equal(result.code, -1);
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  assert.equal(fs.existsSync(marker), false, "the requested command's descendant was still running");
+});
+
+test("targets the requested process group on POSIX and PID subtree on Windows", () => {
+  const calls = [];
+  const child = { pid: 4321, kill: (signal) => calls.push(["child", signal]) };
+  assert.equal(terminateCommandTree(child, { platform: "linux", kill: (...args) => calls.push(["kill", ...args]) }), true);
+  assert.deepEqual(calls, [["kill", -4321, "SIGTERM"]]);
+  calls.length = 0;
+  assert.equal(terminateCommandTree(child, {
+    platform: "win32",
+    spawnProcess: (...args) => { calls.push(["spawn", ...args]); return { unref() {} }; },
+  }), true);
+  assert.equal(calls[0][0], "spawn");
+  assert.match(calls[0][1], /taskkill/i);
+  assert.deepEqual(calls[0][2], ["/PID", "4321", "/T", "/F"]);
+  assert.equal(calls.length, 1, "taskkill must see the parent alive to enumerate its children");
+});
+
+test("a pre-aborted command never starts", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const result = await runCommand("not-installed-preaborted-command", [], { signal: controller.signal });
+  assert.equal(result.code, -1);
+  assert.equal(result.stderr, "Command cancelled.");
 });
 
 test("finishes after exit when a detached descendant keeps stdout open", async () => {

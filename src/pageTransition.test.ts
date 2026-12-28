@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const block = (selector: RegExp) => css.match(new RegExp(`${selector.source}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
 
-const pageRule = block(/\.tab-content > :not\(\.chat-live-workspace, \.main-view-anchor\),\s*\.live-sessions-overview/);
+const pageRule = block(/\.tab-content > :not\(\.chat-live-workspace\),\s*\.live-sessions-overview/);
 const panelRule = block(/\.chat-live-workspace:not\(\[hidden\]\),\s*\.persistent-tab-panel:not\(\.is-hidden\)/);
 
 describe("page change transition", () => {

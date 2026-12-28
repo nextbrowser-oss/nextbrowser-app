@@ -1,3 +1,4 @@
+import { ColorStudio } from "./ColorStudio";
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../shared/ui";
@@ -29,11 +30,14 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
   const [error, setError] = useState("");
   const wallpaper = appearance.wallpaper ?? "glow";
   const radius = appearance.radius ?? 20;
+  const [glassDefault, setGlassDefault] = useState("");
+  const blur = appearance.glassBlur ?? 18;
   const name = mode === "light" ? "Light" : "Dark";
 
   useLayoutEffect(() => {
     if (!sample.current) return;
     const palette = getComputedStyle(sample.current);
+    setGlassDefault(palette.getPropertyValue("--glass-inverse-solid").trim());
     setDefaults(Object.fromEntries(fields.map(key => [key, palette.getPropertyValue(colorFields[key].token).trim()])));
   }, [mode]);
   useEffect(() => () => { request.current++; }, []);
@@ -56,9 +60,23 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
     <span hidden ref={sample} data-palette={mode} className="settings-theme-sample" />
     <fieldset className="theme-editor-section">
       <legend>{name} {translate("colors")}</legend>
-      <ThemeColorFields control={key => defaults[key] && <input type="color"
+      <ThemeColorFields control={key => defaults[key] && <ColorStudio label={colorFields[key].label}
         value={appearance[key] ?? (key === "outgoing" ? appearance.accent : undefined) ?? defaults[key]}
-        onChange={event => updateAppearance({ [key]: event.target.value })} />} />
+        onChange={color => updateAppearance({ [key]: color })} />} />
+    </fieldset>
+    <fieldset className="theme-editor-section">
+      <legend>{translate("Glass panels and menus")}</legend>
+      <label className="theme-color-field">
+        <span>{translate("Glass tint")}</span>
+        {glassDefault && <ColorStudio label={translate("Glass tint")} opacity={mode === "light" ? 78 : 84} value={appearance.glassColor ?? glassDefault}
+          onChange={color => updateAppearance({ glassColor: color })} />}
+      </label>
+      <label className="theme-radius">
+        <span>{translate("Background blur")}</span>
+        <input type="range" min="0" max="60" value={blur} aria-valuetext={`${blur} ${translate("px")}`}
+          onChange={event => updateAppearance({ glassBlur: event.target.valueAsNumber })} />
+        <output>{blur} {translate("px")}</output>
+      </label>
     </fieldset>
     <fieldset className="theme-editor-section">
       <legend>{translate("Wallpaper")}</legend>
@@ -73,8 +91,8 @@ export function ThemeEditor({ mode, appearance, canReset, updateAppearance }: {
       </div>
       {wallpaper === "gradient" && defaults.outgoing && <label className="theme-color-field theme-gradient-end">
         <span>{translate("Gradient end")}</span>
-        <input type="color" value={appearance.gradientEnd ?? appearance.accent ?? defaults.outgoing}
-          onChange={event => updateAppearance({ gradientEnd: event.target.value })} />
+        <ColorStudio label={translate("Gradient end")} value={appearance.gradientEnd ?? appearance.accent ?? defaults.outgoing}
+          onChange={color => updateAppearance({ gradientEnd: color })} />
       </label>}
       {error && <p className="error small" role="alert">{error}</p>}
     </fieldset>

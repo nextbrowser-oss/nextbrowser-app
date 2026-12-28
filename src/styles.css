@@ -24,6 +24,11 @@ body {
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 button, input, textarea, select { color: var(--text); }
+/* Keep keyboard indicators on buttons, switches and other non-editable controls. */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="image"], [type="submit"], [type="reset"]):focus,
+textarea:focus, select:focus, [contenteditable]:not([contenteditable="false"]):focus {
+  outline: none;
+}
 .link { background: none; border: none; color: var(--accent); padding: 0; text-decoration: none; }
 .link:hover { text-decoration: underline; }
 .sync-link { display: inline-flex; align-self: flex-start; }
@@ -985,7 +990,6 @@ body.is-resizing-sidebar {
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme="light"] .proxy-usage-date-range input { color-scheme: light; }
-.proxy-usage-date-range input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .proxy-usage-source-badge {
   margin-left: auto;
   align-self: center;
@@ -1027,6 +1031,8 @@ body.is-resizing-sidebar {
 }
 .proxy-usage-card:empty { display:none; }
 .traffic-trend { color:var(--muted); font-size:13px; }
+.traffic-trend.is-up { color: var(--green); }
+.traffic-trend.is-down { color: var(--red); }
 .proxy-usage-chart-card h2 { margin:0; font-size:16px; }
 .proxy-usage-source-totals summary { cursor:pointer; }
 .proxy-usage-source-totals[open] > span { margin-inline-end:1em; }
@@ -2356,7 +2362,6 @@ body.is-resizing-sidebar {
   background: var(--surface-2);
   color: var(--muted);
 }
-.multilogin-chat-search:focus-within { border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); }
 .multilogin-chat-search input[type="search"] {
   min-width: 0;
   width: 100%;
@@ -2629,7 +2634,6 @@ body.is-resizing-sidebar {
 .bubble-failed { background: color-mix(in srgb, var(--red) 8%, transparent); }
 .bubble-warn, .bubble-stalled { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .assistant-bubble .msg-body { padding: 0; background: none; white-space: pre-wrap; }
-.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger-mini { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .mode-badge { display: inline-flex; align-items: center; gap: 4px; }
 .target-line { display: flex; align-items: center; gap: 6px; }
@@ -2684,54 +2688,6 @@ body.is-resizing-sidebar {
   padding: 36px 0;
 }
 .empty-state p { margin: 0; }
-.chat-empty-state {
-  align-self: center;
-  margin-top: min(10vh, 72px);
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(180deg, var(--surface-2), transparent),
-    var(--surface-1);
-}
-.empty-state-mark {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  box-shadow: 0 8px 22px var(--shadow);
-}
-.empty-suggestion-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-.empty-suggestion {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  min-height: 62px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  text-align: left;
-}
-.empty-suggestion:hover {
-  background: var(--surface-4);
-  border-color: var(--line-strong);
-}
-.empty-suggestion > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
 
 /* Skills — full bleed like SkillsView.swift */
 .skills-root {
@@ -2945,7 +2901,6 @@ body.is-resizing-sidebar {
   border-radius: var(--button-radius);
   background: var(--surface-1);
 }
-.watchlist-input:focus-within { border-color: var(--accent); }
 .watchlist-input input {
   flex: 1;
   min-width: 0;
@@ -3342,7 +3297,6 @@ body.is-resizing-sidebar {
   border-radius: var(--button-radius);
   background: var(--surface-1);
 }
-.rmon-terms-box:focus-within { border-color: var(--accent); }
 /* Scoped under the modal: .modal-card input, further down, boxes every field. */
 .watchlist-modal .rmon-terms-box input,
 .watchlist-modal .rmon-terms-box input:focus {
@@ -3939,6 +3893,17 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   gap: 16px;
   min-height: 32px;
 }
+/* The field sits on the settings card, not on its dark dropdown. */
+.settings-row > .shared-select > .shared-select-trigger {
+  color: var(--text);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.settings-row > .shared-select > .shared-select-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.settings-row > .shared-select > .shared-select-trigger:focus-visible { outline-color: var(--accent); }
 .settings-update-row { align-items: center; }
 .settings-version-cell { display: inline-flex; align-items: center; gap: 5px; }
 .settings-update-cell {
@@ -3953,6 +3918,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   font-weight: 600;
   text-align: right;
 }
+.settings-row .shared-select-flyout strong { text-align: left; }
 .settings-runtime-section { padding: 12px 0; }
 .settings-runtime-heading {
   display: flex;
@@ -4196,7 +4162,7 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-modal-header strong { font-size: 14px; font-weight: 650; }
 .settings-layout { display: flex; flex: 1; min-height: 0; }
 .settings-rail {
-  width: 176px;
+  width: 200px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -4224,7 +4190,8 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 .settings-rail-item:hover { background: var(--surface-2); color: var(--text); }
 .settings-rail-item.is-active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .settings-rail-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; }
+.settings-rail-item > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.settings-rail-item > svg { flex: none; }
 .settings-rail-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .settings-panel {
   flex: 1;
@@ -4815,7 +4782,9 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
 }
 .password-visibility:hover { background: var(--surface-4); color: var(--text); }
 .manual-proxy-paste { width: 100%; justify-content: center; margin: 0 0 10px; }
+.manual-proxy-bulk-field .modal-field-heading { flex-wrap: wrap; }
 .manual-proxy-bulk-field textarea {
+  box-sizing: border-box;
   min-height: 152px;
   max-height: min(34vh, 300px);
   margin-bottom: 6px;
@@ -6730,7 +6699,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   background: var(--surface-2);
   color: var(--muted);
 }
-.guide-search:focus-within { border-color: var(--accent); }
 .guide-search input {
   flex: 1;
   min-width: 0;
@@ -7560,7 +7528,6 @@ code { background: var(--surface-4); padding: 1px 5px; border-radius: 4px; }
   background: var(--surface-2);
   color: var(--muted);
 }
-.profile-multilogin-search:focus-within { border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); }
 .profile-multilogin-search input[type="search"] {
   min-width: 0;
   width: 100%;
@@ -7947,14 +7914,6 @@ pre,
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--white) 5%, transparent);
 }
 
-.search-box:focus-within,
-.modal-card input:focus,
-.modal-card textarea:focus,
-.modal-card select:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
 
 .tabbar {
   min-height: 54px;
@@ -8171,6 +8130,16 @@ pre,
   backdrop-filter: blur(72px) saturate(120%);
 }
 
+/* Keep the foreground and theme preview intact. A solid backing under the
+   existing scrim prevents text from bleeding through during slow scrolls. */
+.modal-overlay.settings-overlay[data-scroll-lite] {
+  backdrop-filter: none;
+  background: linear-gradient(var(--overlay), var(--overlay)), var(--bg);
+}
+:root .settings-overlay[data-scroll-lite] > .modal-card.settings-modal {
+  backdrop-filter: none;
+}
+
 @keyframes material-arrive {
   from { opacity: 0; transform: translateY(-4px) scale(0.985); filter: blur(2px); }
   to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
@@ -8185,7 +8154,7 @@ pre,
    Pages mount when their section opens, so this runs on every switch.
    "backwards" leaves no transform behind: a lasting one would make the page
    the containing block of its fixed dialogs. */
-.tab-content > :not(.chat-live-workspace, .main-view-anchor),
+.tab-content > :not(.chat-live-workspace),
 .live-sessions-overview {
   animation: page-enter var(--motion-page) var(--motion-page-ease) backwards;
 }
@@ -8207,7 +8176,7 @@ pre,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-content > :not(.chat-live-workspace, .main-view-anchor),
+  .tab-content > :not(.chat-live-workspace),
   .live-sessions-overview,
   .chat-live-workspace:not([hidden]),
   .persistent-tab-panel:not(.is-hidden) { animation: none; }
@@ -8507,10 +8476,8 @@ pre,
 }
 .workflow-domain-field:hover { border-color: var(--line-strong); }
 .workflow-domain-field:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong));
   background: var(--bg-elevated);
   color: var(--accent-text);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .workflow-domain-field > span { flex: none; font-size: 10px; font-weight: 650; }
 .workflow-domain-input {
@@ -8542,11 +8509,7 @@ pre,
 }
 .workflow-canvas textarea::placeholder { color: color-mix(in srgb, var(--muted) 76%, transparent); }
 .workflow-canvas textarea:hover { border-color: var(--line-strong); }
-.workflow-canvas textarea:focus {
-  border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong));
-  background: var(--bg-elevated);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent), inset 0 1px 0 color-mix(in srgb, var(--white) 5%, transparent);
-}
+.workflow-canvas textarea:focus { background: var(--bg-elevated); }
 .workflow-goal-field {
   display: grid;
   gap: 8px;
@@ -8619,7 +8582,6 @@ pre,
 .workflow-step-body > label small { display: inline; opacity: .75; }
 .workflow-step-body select, .workflow-step-body input:not([type="checkbox"]) { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--input-border); border-radius: 8px; outline: none; background: var(--bg-elevated); color: var(--text); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--white) 4%, transparent); font-size: 11px; transition: border-color 140ms ease, box-shadow 140ms ease; }
 .workflow-step-body select { font-family: var(--font-ui); font-weight: 650; }
-.workflow-step-body select:focus, .workflow-step-body input:not([type="checkbox"]):focus { border-color: color-mix(in srgb, var(--accent) 62%, var(--line-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
 .workflow-step-body details { margin-top: 2px; }
 .workflow-step-body summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 .workflow-step-body input { font-family: var(--font-mono); font-weight: 500; }
@@ -8661,9 +8623,8 @@ pre,
 @media (max-width: 1100px) { .workflow-pipeline-layout { grid-template-columns: 1fr; } .workflow-step-inspector { position: static; } }
 @media (max-width: 900px) { .automation-studio { padding-inline: 16px; } .workflow-builder, .workflow-builder.workflow-list-collapsed { grid-template-columns: 1fr; } .workflow-builder-start { align-items: flex-start; flex-direction: column; } .workflow-first-run-actions { grid-template-columns: 1fr; } .workflow-list { border-right: 0; border-bottom: 1px solid var(--line); } .workflow-list-collapsed .workflow-list { border-bottom-color: transparent; } .automation-summary { display: none; } .automation-how-it-works i { display: none; } .automation-how-it-works { align-items: flex-start; flex-direction: column; } .capture-card { grid-template-columns: 1fr; } .capture-card-actions { width: min(100%, 260px); justify-self: start; } }
 
-/* Project and connection selectors share the existing modal input treatment. */
-.chat-empty-state .modal-field, .agent-gate-card .modal-field { width: 100%; text-align: left; }
-.chat-empty-state select, .agent-gate-card select {
+.agent-gate-card .modal-field { width: 100%; text-align: left; }
+.agent-gate-card select {
   width: 100%; padding: 9px 12px; border-radius: 8px;
   border: 1px solid var(--line-strong); background: var(--bg); color: var(--text);
 }

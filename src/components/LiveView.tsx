@@ -8,11 +8,11 @@ import { actionFailureMessage, internalError } from "../lib/userFacingError";
 import { nextLiveClick, type LiveClick } from "../lib/liveClickCount";
 import { invoke } from "../electronBridge";
 import { liveRuntimeLabel, type LiveSessionOption } from "../lib/liveSessions";
-import { showLiveStartPage } from "../lib/liveStartPage";
+import { openPinnedSite, showLiveStartPage } from "../lib/liveStartPage";
 import { liveWindowLayout } from "../lib/liveWindowLayout";
 import { setLiveWindowHole, type LiveWindowFrame } from "../lib/liveWindowHole";
 import {
-  createLiveStartTurns,
+  clawbrowserTargetKey, createLiveStartTurns,
 } from "../lib/liveProfileSwitch";
 import { Icon, Spinner } from "./Icon";
 import { UserFacingError } from "./UserFacingError";
@@ -21,10 +21,20 @@ import { LiveBrowserToolbar } from "./LiveBrowserToolbar";
 import "./liveView.css";
 
 type LiveState = "idle" | "needs-download" | "needs-native-restart" | "needs-permission" | "connecting" | "live" | "error";
-type LiveWindowSession = { id: string; attached: boolean };
+// macOS also repeats where the helper placed the browser.
+type LiveWindowSession = { id: string; attached: boolean; visible?: boolean; frame?: LiveWindowFrame | null };
+type HeadlessLiveSession = { id: string; workspaceId: string; generation: number };
+type HeadlessLiveEvent =
+  | { id: string; type: "frame"; data: string; width: number; height: number; sequence: number; targetId: string }
+  | { id: string; type: "tabs"; tabs: RemoteLiveTab[] }
+  | { id: string; type: "error" };
+type HeadlessOpenResult = { id: string } | { restart: true };
+type DisplayedHeadlessFrame = { sequence: number; targetId: string; width: number; height: number };
 // macOS: the helper could not move the browser window without Accessibility.
 type LiveWindowPermission = { permission: "accessibility" };
 const nativeWindowPlatform = () => ["win32", "darwin"].includes(window.nextbrowser?.platform ?? "");
+const isHeadlessLiveTarget = (target: LiveSessionOption["target"]): target is { runtime: "clawbrowser"; profile?: string } =>
+  window.nextbrowser?.headlessLive === true && target.runtime === "clawbrowser";
 const runtimeNames = { clawbrowser: "ClawBrowser", dasbrowser: "DasBrowser", camoufox: "Camoufox" };
 const LIVE_VIEW_BACKGROUND_TTL_MS = 10 * 60 * 1000;
 
@@ -54,23 +64,36 @@ function shouldSendKeyEvent(event: KeyboardEvent) {
 // Hover moves are sent at most this often while no button is pressed.
 const LIVE_HOVER_INTERVAL_MS = 50;
 
-export function LiveView({ active, requestedKey, profileOptions, controlsOpen, onControlsChange, controlsAccessory, onOverview }: {
+// How long the panel may stay empty before offering to attach the browser again.
+const BROWSER_LOST_GRACE_MS = 3000;
+// How long the helper may take to bring the browser back after the user asked.
+const BROWSER_RECOVERY_MS = 4000;
+
+export function LiveView({ active, requestedKey, profileOptions, controlsAnchor, onControlsClose, controlsAccessory, onOverview }: {
   active: boolean;
   requestedKey: string;
   profileOptions: LiveSessionOption[];
-  controlsOpen: boolean;
-  onControlsChange: (open: boolean) => void;
+  controlsAnchor: HTMLElement | null;
+  onControlsClose: () => void;
   controlsAccessory?: ReactNode;
   onOverview: () => void;
 }) {
   const s = useStore();
   const [sessionKey, setSessionKey] = useState<string>("");
   const [streamInfo, setStreamInfo] = useState<RemoteStreamInfo | null>(null);
+  const [headlessSession, setHeadlessSession] = useState<HeadlessLiveSession | null>(null);
+  const headlessSessionRef = useRef<HeadlessLiveSession | null>(null);
   const [liveWindow, setLiveWindow] = useState<LiveWindowSession | null>(null);
   const liveWindowRef = useRef<LiveWindowSession | null>(null);
   // macOS: whether the helper placed the browser, and its real frame.
   const browserPlacement = useRef<{ visible: boolean; frame: LiveWindowFrame | null }>({ visible: false, frame: null });
+  // macOS: the helper kept the window attached but could not show it in the
+  // panel for a while (another Space, a replaced or closed browser window).
+  const [browserLost, setBrowserLost] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const nativeStage = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const nativeLayoutActive = useRef(active);
   nativeLayoutActive.current = active;
   const [state, setState] = useState<LiveState>("idle");
@@ -79,7 +102,11 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   const [connectFailure] = useState(() => internalError("We couldn't connect Live View.", "LIVE_VIEW_CONNECT_FAILED"));
   const [inputWarning, setInputWarning] = useState("");
   const [remoteTabs, setRemoteTabs] = useState<RemoteLiveTab[]>([]);
+  const remoteTabsRef = useRef<RemoteLiveTab[]>([]);
+  remoteTabsRef.current = remoteTabs;
   const [pendingRemoteTab, setPendingRemoteTab] = useState("");
+  const pendingRemoteTabRef = useRef("");
+  pendingRemoteTabRef.current = pendingRemoteTab;
   const [browserControls, setBrowserControls] = useState(false);
   const [browserAction, setBrowserAction] = useState<number>();
   const browserActionRef = useRef<number>();
@@ -94,6 +121,12 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   const pendingRemoteCloseIDsRef = useRef<Set<string>>(new Set());
   const remoteEmbedRef = useRef<HTMLDivElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const headlessCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const displayedHeadlessFrameRef = useRef<DisplayedHeadlessFrame | null>(null);
+  const lastHeadlessFrameSequenceRef = useRef(-1);
+  const headlessOpeningGenerationRef = useRef<number | null>(null);
+  const headlessActionSequenceRef = useRef(0);
+  const [suspended, setSuspended] = useState(false);
   const keyboardSinkRef = useRef<HTMLTextAreaElement | null>(null);
   const streamGeneration = useRef(0);
   const startTurnsRef = useRef(createLiveStartTurns());
@@ -173,13 +206,22 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   };
 
   const updateLiveWindow = (session: LiveWindowSession | null) => {
-    if (session?.id !== liveWindowRef.current?.id) browserPlacement.current = { visible: false, frame: null };
+    if (session?.id !== liveWindowRef.current?.id) {
+      browserPlacement.current = { visible: session?.visible ?? false, frame: session?.frame ?? null };
+    }
     liveWindowRef.current = session;
     setLiveWindow(session);
   };
 
   const stop = () => {
     streamGeneration.current += 1;
+    const headless = headlessSessionRef.current;
+    headlessSessionRef.current = null;
+    headlessOpeningGenerationRef.current = null;
+    displayedHeadlessFrameRef.current = null;
+    lastHeadlessFrameSequenceRef.current = -1;
+    if (headless) void invoke("headless_live", { operation: "close", id: headless.id }).catch(() => undefined);
+    setHeadlessSession(null);
     releaseLiveWindow();
     setLiveWindow(null);
     closeViewerWindow();
@@ -196,7 +238,9 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     setStreamInfo(null);
     setState("idle");
     setRemoteTabs([]);
+    remoteTabsRef.current = [];
     setPendingRemoteTab("");
+    pendingRemoteTabRef.current = "";
     setBrowserControls(false);
     browserActionRef.current = undefined;
     setBrowserAction(undefined);
@@ -205,7 +249,25 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     pointerDragRef.current = null;
   };
 
+  const failHeadlessSession = (headless: HeadlessLiveSession, cause?: unknown) => {
+    if (headlessSessionRef.current?.id !== headless.id) return;
+    stop();
+    setError(actionFailureMessage("We couldn't connect Live View.", "LIVE_VIEW_CONNECT_FAILED", cause));
+    setState("error");
+  };
+
   const sendLiveInput = (message: InputEnvelope) => {
+    const headless = headlessSessionRef.current;
+    if (headless) {
+      const frame = displayedHeadlessFrameRef.current;
+      if (!frame || pendingRemoteTabRef.current ||
+          !remoteTabsRef.current.some(tab => tab.active && tab.target_id === frame.targetId)) return;
+      void invoke("headless_live", {
+        operation: "input", id: headless.id, targetId: frame.targetId,
+        sequence: frame.sequence, input: message,
+      }).catch(error => failHeadlessSession(headless, error));
+      return;
+    }
     remoteClientRef.current?.sendInput(message);
   };
 
@@ -304,13 +366,13 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
 
   useEffect(() => {
     const target = profileOptions.find((option) => option.key === sessionKey)?.target;
-    if ((streamInfo || liveWindow) && target && target.runtime !== "multilogin") {
+    if ((streamInfo || liveWindow || headlessSession) && target && target.runtime !== "multilogin") {
       const status = target.profile ? s.statuses[target.profile] : defaultStatus;
       if (status === "stopping" || status === "stopped") stop();
     }
     // A deliberate profile stop also ends its viewer, without a connection error.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.statuses, defaultStatus, sessionKey, streamInfo, liveWindow]);
+  }, [s.statuses, defaultStatus, sessionKey, streamInfo, liveWindow, headlessSession]);
 
   const start = async (requestedKey: string, native: boolean, alreadyRunning: boolean) => {
     const generation = ++streamGeneration.current;
@@ -319,7 +381,9 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     const turn = startTurnsRef.current();
     setError("");
     setRemoteTabs([]);
+    remoteTabsRef.current = [];
     setPendingRemoteTab("");
+    pendingRemoteTabRef.current = "";
     setState("connecting");
     try {
       await turn.ready;
@@ -330,10 +394,40 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       if (generation !== streamGeneration.current || useStore.getState().activeWorkspaceId !== workspaceId) return;
       const target = profileOptions.find((option) => option.key === requestedKey)?.target;
       if (!target) throw new Error("Select a profile in this workspace first.");
+      if (isHeadlessLiveTarget(target)) {
+        if (!workspaceId) throw new Error("Select a workspace before opening Live.");
+        const headlessCurrent = () => current() && activeRef.current;
+        if (!activeRef.current) return stop();
+        const result = await invoke<HeadlessOpenResult>("headless_live", {
+          operation: "open", workspaceId, profile: target.profile,
+        });
+        if (!headlessCurrent()) {
+          if (result && "id" in result) void invoke("headless_live", { operation: "close", id: result.id }).catch(() => undefined);
+          if (current()) stop();
+          return;
+        }
+        if (result && "restart" in result && result.restart) {
+          setState("needs-native-restart");
+          return;
+        }
+        if (!result || !("id" in result) || !result.id) throw new Error("Nextbrowser could not open the verified headless browser session.");
+        const session = { id: result.id, workspaceId, generation };
+        headlessSessionRef.current = session;
+        displayedHeadlessFrameRef.current = null;
+        lastHeadlessFrameSequenceRef.current = -1;
+        remoteTabsRef.current = [];
+        // Mount the canvas and subscribe before the first resize starts navigation.
+        setHeadlessSession(session);
+        setRemoteTabs([]);
+        setPendingRemoteTab("");
+        pendingRemoteTabRef.current = "";
+        setBrowserControls(false);
+        return;
+      }
       if (native && target.runtime !== "multilogin" && liveWindowRef.current) {
         // Attached while the profile was starting.
         setState("live");
-        await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+        if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
         return;
       }
       if (native && target.runtime !== "multilogin") {
@@ -353,7 +447,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         if (session) {
           updateLiveWindow(session);
           setState("live");
-          await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+          if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
           return;
         }
         if (alreadyRunning) {
@@ -363,7 +457,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         throw new Error("Nextbrowser could not attach the local browser window.");
       }
       if (target.runtime !== "multilogin") {
-        await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
+        if (!s.liveSession?.pinnedSite) await showLiveStartPage(target, current, workspaceId).catch(error => console.warn("[live-start-page]", error));
         if (!current()) return;
       }
       const info = await s.startRemoteStream(target);
@@ -423,7 +517,10 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     try {
       const option = profileOptions.find(candidate => candidate.key === key);
       if (!option) throw new Error("Select a profile in this workspace first.");
-      const native = option.target.runtime !== "multilogin" && nativeWindowPlatform();
+      const headless = isHeadlessLiveTarget(option.target);
+      // Own the whole launch, including preflight, profile startup and the wait for a start turn.
+      if (headless) headlessOpeningGenerationRef.current = generation;
+      const native = !headless && option.target.runtime !== "multilogin" && nativeWindowPlatform();
       if (native && !(await invoke<boolean>("live_window_available", { runtime: option.target.runtime }))) {
         throw new Error("The Live window helper is unavailable.");
       }
@@ -449,8 +546,11 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         // so its start and verification already happen inside Nextbrowser.
         const early = native && window.nextbrowser?.platform === "darwin" ? attachWhileStarting(option.target, generation) : null;
         try {
-          if (profile) await s.startProfile(profile, { forLive: true, liveWindow: native });
-          else await s.startDefaultSession({ forLive: true, liveWindow: native });
+          const options = headless
+            ? { forLive: true, liveWindow: false, headlessLive: true }
+            : { forLive: true, liveWindow: native };
+          if (profile) await s.startProfile(profile, options);
+          else await s.startDefaultSession(options);
         } finally {
           await early?.stop();
         }
@@ -461,6 +561,8 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       if (generation !== streamGeneration.current) return;
       setState("error");
       setError(actionFailureMessage("We couldn't launch the browser session.", "REMOTE_SESSION_LAUNCH_FAILED", error));
+    } finally {
+      if (headlessOpeningGenerationRef.current === generation) headlessOpeningGenerationRef.current = null;
     }
   };
 
@@ -470,6 +572,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     stop();
     setState("connecting");
     const generation = streamGeneration.current;
+    if (isHeadlessLiveTarget(chosenTarget)) headlessOpeningGenerationRef.current = generation;
     try {
       await remoteCloseRef.current;
       if (generation !== streamGeneration.current || useStore.getState().activeWorkspaceId !== activeWorkspaceID) return;
@@ -482,19 +585,52 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       setError(actionFailureMessage("We couldn't restart the browser in a native window.", "LIVE_WINDOW_RESTART_FAILED", error));
       setState("error");
     } finally {
+      if (headlessOpeningGenerationRef.current === generation) headlessOpeningGenerationRef.current = null;
       nativeRestart.current = false;
     }
   };
 
   const selectRemoteTab = (targetID: string) => {
-    if (!remoteClientRef.current || remoteTabs.some(tab => tab.active && tab.target_id === targetID)) return;
+    const headless = headlessSessionRef.current;
+    const selected = remoteTabs.find(tab => tab.target_id === targetID);
+    if (selected?.active && (!headless || selected.url !== "about:blank")) return;
     setInputWarning("");
+    if (headless) {
+      pendingRemoteTabRef.current = targetID;
+      setPendingRemoteTab(targetID);
+      pointerDragRef.current = null;
+      void invoke("headless_live", { operation: "action", id: headless.id, action: "select", targetId: targetID })
+        .catch(error => {
+          if (headlessSessionRef.current?.id !== headless.id) return;
+          pendingRemoteTabRef.current = "";
+          setPendingRemoteTab("");
+          failHeadlessSession(headless, error);
+        });
+      return;
+    }
+    if (!remoteClientRef.current) return;
+    pendingRemoteTabRef.current = targetID;
     setPendingRemoteTab(targetID);
     remoteClientRef.current.selectTab(targetID);
   };
 
   const runBrowserAction = (action: LiveBrowserAction, targetID?: string, url?: string) => {
     if (browserActionRef.current !== undefined || pendingRemoteTab || !browserControls) return false;
+    const headless = headlessSessionRef.current;
+    if (headless) {
+      const seq = ++headlessActionSequenceRef.current;
+      setInputWarning("");
+      browserActionRef.current = seq;
+      setBrowserAction(seq);
+      void invoke("headless_live", {
+        operation: "action", id: headless.id, action, targetId: targetID, url,
+      }).then(() => {
+        if (headlessSessionRef.current?.id !== headless.id || browserActionRef.current !== seq) return;
+        browserActionRef.current = undefined;
+        setBrowserAction(undefined);
+      }).catch(error => failHeadlessSession(headless, error));
+      return true;
+    }
     const seq = remoteClientRef.current?.runBrowserAction(action, targetID, url);
     if (seq === undefined) return false;
     setInputWarning("");
@@ -509,6 +645,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       browserActionRef.current = undefined;
       setBrowserAction(undefined);
       setPendingRemoteTab("");
+      pendingRemoteTabRef.current = "";
       setInputWarning("The browser did not respond in time.");
     }, 10_000);
     return () => window.clearTimeout(timeout);
@@ -517,8 +654,22 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   const pointForEvent = (event: MouseEvent | WheelEvent) => {
     const embed = remoteEmbedRef.current;
     const video = remoteVideoRef.current;
-    if (!embed || !video) return { x: 0, y: 0 };
+    if (!embed) return { x: 0, y: 0 };
     const rect = embed.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+    const headlessFrame = displayedHeadlessFrameRef.current;
+    if (headlessSessionRef.current && headlessFrame) {
+      const scale = Math.min(rect.width / Math.max(1, headlessFrame.width), rect.height / Math.max(1, headlessFrame.height));
+      const renderedWidth = Math.max(1, headlessFrame.width * scale);
+      const renderedHeight = Math.max(1, headlessFrame.height * scale);
+      const left = rect.left + (rect.width - renderedWidth) / 2;
+      const top = rect.top + (rect.height - renderedHeight) / 2;
+      return {
+        x: Math.max(0, Math.min(headlessFrame.width - 1, Math.round((event.clientX - left) / scale))),
+        y: Math.max(0, Math.min(headlessFrame.height - 1, Math.round((event.clientY - top) / scale))),
+      };
+    }
+    if (!video) return { x: 0, y: 0 };
     const sourceWidth = video.videoWidth || 1;
     const sourceHeight = video.videoHeight || 1;
     const videoWidth = mediaStats.viewport_width || mediaStats.device_width || sourceWidth;
@@ -539,7 +690,8 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   useEffect(() => {
     if (!active) {
       autoStarted.current = "";
-      onControlsChange(false);
+      if (headlessSessionRef.current || headlessOpeningGenerationRef.current !== null) stop();
+      onControlsClose();
       return;
     }
     const previous = liveSelection.current;
@@ -551,13 +703,53 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       autoStarted.current = "";
       return;
     }
-    if (!chosenOption || streamInfo || liveWindow || state !== "idle" || autoStarted.current === key ||
+    if (!chosenOption || (suspended && isHeadlessLiveTarget(chosenOption.target)) || streamInfo || liveWindow || headlessSession || state !== "idle" || autoStarted.current === key ||
         ["starting", "stopping", "rotating"].includes(chosenStatus || "")) return;
     autoStarted.current = key;
     void launchAndStream(key);
     // The stream actions use the current render; rerun only when its target or readiness changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, onControlsChange]);
+  }, [active, activeWorkspaceID, requestedKey, sessionKey, chosenOption?.key, chosenStatus, state, streamInfo, liveWindow, headlessSession, suspended, onControlsClose]);
+
+  // The same Live target can already be attached. Consume a click only once,
+  // after the normal profile startup, verification and attachment have finished.
+  const liveRequest = s.liveSession;
+  useEffect(() => {
+    const pin = liveRequest?.pinnedSite;
+    if (!pin || useStore.getState().liveSession !== liveRequest) return;
+    if (active && requestedKey === liveRequest.key && activeWorkspaceID === liveRequest.workspaceId) {
+      if (sessionKey !== requestedKey || state !== "live") return;
+      if (chosenTarget?.runtime === pin.runtime && clawbrowserTargetKey(chosenTarget.profile) === requestedKey) {
+        const generation = streamGeneration.current;
+        void openPinnedSite(chosenTarget, pin.url).catch(() => {
+          if (generation === streamGeneration.current) setInputWarning(translate("Could not open the browser. Try again."));
+        });
+      }
+    }
+    useStore.setState({ liveSession: { workspaceId: liveRequest.workspaceId, key: liveRequest.key } });
+  }, [liveRequest, active, activeWorkspaceID, sessionKey, requestedKey, state, chosenTarget]);
+
+  // The same helper tries again: it already knows the browser window, while a
+  // new one has to find it first. If that fails, offer a restart.
+  const recoverLiveWindow = async () => {
+    const session = liveWindowRef.current;
+    if (!session || recovering) return;
+    setRecovering(true);
+    try {
+      const next = await invoke<LiveWindowSession | null>("live_window", {
+        operation: "recover", id: session.id, layout: liveWindowLayout(nativeStage.current, active),
+      }).catch(() => null);
+      const deadline = Date.now() + BROWSER_RECOVERY_MS;
+      while (next && !browserPlacement.current.visible && liveWindowRef.current === session && Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 100));
+      }
+      if (liveWindowRef.current !== session || (next && browserPlacement.current.visible)) return;
+      stop();
+      setState("needs-native-restart");
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const changeLiveWindow = async (operation: "detach" | "embed") => {
     const session = liveWindowRef.current;
@@ -584,9 +776,25 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     let pending = false;
     let dirty = false;
     let lastLayout = "";
+    // Without a placed browser the panel stays opaque and empty. After a
+    // grace period offer to bring the window back. A browser hidden on
+    // purpose (a modal, another tab, a covered app window) is not lost.
+    let lostTimer = 0;
+    const watchPlacement = () => {
+      const lost = window.nextbrowser?.platform === "darwin" && active && liveWindow.attached &&
+        !browserPlacement.current.visible && !document.hidden && !("hidden" in liveWindowLayout(nativeStage.current, active));
+      if (!lost) {
+        if (lostTimer) window.clearTimeout(lostTimer);
+        lostTimer = 0;
+        setBrowserLost(false);
+      } else if (!lostTimer) {
+        lostTimer = window.setTimeout(() => { if (!disposed) setBrowserLost(true); }, BROWSER_LOST_GRACE_MS);
+      }
+    };
     const sync = async (checkStatus = false) => {
       if (disposed) return;
       if (pending) { dirty = true; return; }
+      watchPlacement();
       const layout = liveWindowLayout(nativeStage.current, active);
       if (window.nextbrowser?.platform === "darwin") {
         const { visible, frame } = browserPlacement.current;
@@ -601,7 +809,16 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         const result = await invoke<LiveWindowSession | null>("live_window", {
           operation: changed ? "layout" : "status", id: liveWindow.id, layout,
         });
-        if (!disposed && liveWindowRef.current === liveWindow && !result) stop();
+        if (!disposed && liveWindowRef.current === liveWindow) {
+          if (!result) stop();
+          else if (result.visible !== undefined) {
+            const next = { visible: result.visible, frame: result.frame ?? null };
+            if (JSON.stringify(next) !== JSON.stringify(browserPlacement.current)) {
+              browserPlacement.current = next;
+              dirty = true;
+            }
+          }
+        }
       } catch {
         if (!disposed && liveWindowRef.current === liveWindow) {
           stop();
@@ -625,6 +842,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     });
     const stopVisible = window.nextbrowser?.on?.("live-window:visible", visible => {
       browserPlacement.current.visible = visible === true;
+      watchPlacement();
       void sync(true);
     });
     const resize = new ResizeObserver(schedule);
@@ -632,10 +850,13 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     const mutation = new MutationObserver(schedule);
     mutation.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-modal"] });
     window.addEventListener("resize", schedule);
+    watchPlacement();
     void sync(true);
     const timer = window.setInterval(() => void sync(true), 1000);
     return () => {
       disposed = true;
+      if (lostTimer) window.clearTimeout(lostTimer);
+      setBrowserLost(false);
       stopFrame?.();
       stopVisible?.();
       setLiveWindowHole(null);
@@ -657,7 +878,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
       }
       return;
     }
-    if (!remoteClientRef.current && !streamInfo) return;
+    if (!remoteClientRef.current && !streamInfo && !headlessSession) return;
     inactiveTimerRef.current = window.setTimeout(() => {
       inactiveTimerRef.current = null;
       stop();
@@ -670,11 +891,29 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     };
     // Only transitions out of a focused viewer should reset the grace period.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, headlessSession]);
+
+  useEffect(() => {
+    const closeWhenHidden = () => {
+      if (!document.hidden) { setSuspended(false); return; }
+      if (headlessSessionRef.current || headlessOpeningGenerationRef.current !== null) {
+        autoStarted.current = "";
+        setSuspended(true);
+        stop();
+      }
+    };
+    document.addEventListener("visibilitychange", closeWhenHidden);
+    return () => document.removeEventListener("visibilitychange", closeWhenHidden);
+    // This listener reads current ownership through refs so it can stay mounted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => () => {
     releaseLiveWindow();
     streamGeneration.current += 1;
+    const headless = headlessSessionRef.current;
+    headlessSessionRef.current = null;
+    if (headless) void invoke("headless_live", { operation: "close", id: headless.id }).catch(() => undefined);
     viewerWindowRef.current?.close();
     if (inactiveTimerRef.current !== null) window.clearTimeout(inactiveTimerRef.current);
     if (inputWarningTimerRef.current !== null) window.clearTimeout(inputWarningTimerRef.current);
@@ -689,6 +928,107 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
     video.srcObject = remoteMediaStream;
     void video.play().catch(() => undefined);
   }, [remoteMediaStream, state, viewerWindow]);
+
+  useEffect(() => {
+    const headless = headlessSession;
+    if (!headless) return;
+    let disposed = false;
+    let lastResize = "";
+    const current = () => !disposed && headlessSessionRef.current === headless &&
+      headless.generation === streamGeneration.current &&
+      useStore.getState().activeWorkspaceId === headless.workspaceId && activeRef.current;
+    const fail = (cause?: unknown) => {
+      if (current()) failHeadlessSession(headless, cause);
+    };
+    const receive = (payload: unknown) => {
+      if (!current()) return;
+      const event = payload as HeadlessLiveEvent;
+      if (!event || event.id !== headless.id) return;
+      if (event.type === "error") {
+        fail(new Error("The headless browser stream stopped."));
+        return;
+      }
+      if (event.type === "tabs") {
+        remoteTabsRef.current = event.tabs;
+        setRemoteTabs(event.tabs);
+        const pending = pendingRemoteTabRef.current;
+        const requested = event.tabs.find(tab => tab.target_id === pending);
+        if (pending && (!requested || requested.active)) {
+          pendingRemoteTabRef.current = "";
+          setPendingRemoteTab("");
+        }
+        return;
+      }
+      if (event.type !== "frame" || !Number.isFinite(event.sequence) || event.sequence < 0) return;
+      if (event.sequence <= lastHeadlessFrameSequenceRef.current) return;
+      lastHeadlessFrameSequenceRef.current = event.sequence;
+      // ACK means displayed, not just received. A failed frame releases the viewer by closing it.
+      const { width, height, sequence } = event;
+      if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192) || width * height > 16_777_216) return fail();
+      const frameCurrent = () => current() && sequence === lastHeadlessFrameSequenceRef.current;
+      const image = new Image();
+      image.onload = () => {
+        if (!frameCurrent()) return;
+        try {
+          const canvas = headlessCanvasRef.current;
+          if (!canvas?.isConnected) return fail();
+          const context = canvas.getContext("2d");
+          if (!context) return fail();
+          if (canvas.width !== width) canvas.width = width;
+          if (canvas.height !== height) canvas.height = height;
+          context.drawImage(image, 0, 0, width, height);
+        } catch (error) {
+          return fail(error);
+        }
+        const previous = displayedHeadlessFrameRef.current;
+        if (previous?.targetId !== event.targetId) pointerDragRef.current = null;
+        displayedHeadlessFrameRef.current = { sequence, targetId: event.targetId, width, height };
+        void invoke("headless_live", { operation: "ack", id: headless.id, sequence }).catch(fail);
+      };
+      image.onerror = () => { if (frameCurrent()) fail(); };
+      image.src = `data:image/jpeg;base64,${event.data}`;
+    };
+    let unsubscribe: (() => void) | undefined;
+    try {
+      // The main process holds its first frame until the initial size arrives.
+      unsubscribe = window.nextbrowser?.on("headless-live:event", receive);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const resize = () => {
+      if (!current()) return;
+      const bounds = remoteEmbedRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const width = Math.round(bounds.width);
+      const height = Math.round(bounds.height);
+      if (width <= 0 || height <= 0) return;
+      const serialized = `${width}x${height}`;
+      if (serialized === lastResize) return;
+      const first = !lastResize;
+      lastResize = serialized;
+      const request = useStore.getState().liveSession;
+      const pinned = first && request?.pinnedSite?.runtime === "clawbrowser" &&
+        request.workspaceId === headless.workspaceId && request.key === requestedKey;
+      void invoke("headless_live", {
+        operation: "resize", id: headless.id, width, height, ...(pinned ? { skipInitialHome: true } : {}),
+      }).then(() => {
+        if (!first || !current()) return;
+        setBrowserControls(true);
+        setState("live");
+      }).catch(fail);
+    };
+    const observer = new ResizeObserver(resize);
+    if (remoteEmbedRef.current) observer.observe(remoteEmbedRef.current);
+    resize();
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      unsubscribe?.();
+    };
+    // The bridge stream belongs to this verified headless session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headlessSession?.id]);
 
   const releasePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = pointerDragRef.current;
@@ -764,22 +1104,24 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
 
   useEffect(() => {
     const embed = remoteEmbedRef.current;
-    if (!embed) return;
+    if (!embed || (!nativeViewer && !headlessSession)) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const pixelsPerUnit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? embed.clientHeight : 1;
-      remoteClientRef.current?.scroll({
+      const wheel = {
         ...pointForEvent(event),
         deltaX: event.deltaX * pixelsPerUnit,
         deltaY: event.deltaY * pixelsPerUnit,
         modifiers: modifierBits(event),
-      });
+      };
+      if (headlessSessionRef.current) sendLiveInput({ type: "wheel", payload: wheel });
+      else remoteClientRef.current?.scroll(wheel);
     };
     embed.addEventListener("wheel", onWheel, { passive: false });
     return () => embed.removeEventListener("wheel", onWheel);
     // Input coordinates depend on the latest remote viewport and rendered video.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nativeViewer, state, viewerWindow, mediaStats]);
+  }, [nativeViewer, headlessSession?.id, state, viewerWindow, mediaStats]);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target === keyboardSinkRef.current && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
@@ -838,14 +1180,18 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
   };
 
   const stage = <>
-    {nativeViewer && !mobileViewer && state !== "error" && <LiveBrowserToolbar key={streamInfo?.id}
-      tabs={remoteTabs} currentURL={streamInfo?.target?.url || ""} canNavigate={browserControls}
-      busy={browserAction !== undefined || !!pendingRemoteTab}
+    {(nativeViewer || headlessSession) && !mobileViewer && state !== "error" && <LiveBrowserToolbar key={streamInfo?.id || headlessSession?.id}
+      tabs={remoteTabs} currentURL={remoteTabs.find(tab => tab.active)?.url || streamInfo?.target?.url || ""} canNavigate={browserControls}
+      busy={browserAction !== undefined || !!pendingRemoteTab || (!!headlessSession && !browserControls)}
       onSelect={selectRemoteTab} onAction={runBrowserAction} />}
     <div ref={nativeStage} className="live-stage remote-live-stage">
         {liveWindow && !liveWindow.attached && <div className="live-empty-panel">
           <strong>{translate("The browser is in a separate window")}</strong>
           <button className="btn-bordered-prominent" onClick={() => void changeLiveWindow("embed")}>{translate("Return to Nextbrowser")}</button>
+        </div>}
+        {liveWindow?.attached && browserLost && <div className="live-empty-panel" role="status">
+          <strong>{translate("Couldn't show the browser")}</strong>
+          <button className="btn-bordered-prominent" disabled={recovering} onClick={() => void recoverLiveWindow()}>{translate("Show again")}</button>
         </div>}
         {state === "needs-download" && chosenTarget && chosenTarget.runtime !== "multilogin" && (
           <div className="live-empty-panel">
@@ -870,7 +1216,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         )}
         {state === "needs-native-restart" && (
           <div className="live-empty-panel">
-            <strong>{translate("Processes needs a browser window")}</strong>
+            <strong>{chosenTarget && isHeadlessLiveTarget(chosenTarget) ? translate("The browser is in a separate window") : translate("Processes needs a browser window")}</strong>
             <p className="muted">{translate("Restart this profile to open its window inside Nextbrowser.")}</p>
             <button className="primary live-stream-btn" onClick={() => void restartInNativeWindow()}>{translate("Restart in Processes")}</button>
           </div>
@@ -900,7 +1246,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
             <Icon name="video.fill" size={34} className="muted" />
             <strong>{launchTarget ? translate("Browser view is off") : translate("No browser profile selected")}</strong>
             <p className="muted">
-              {launchTarget ? translate("Resume the browser in Processes.") : translate("Open process controls to manage profiles in this workspace.")}
+              {launchTarget ? translate("Resume the browser in Processes.") : translate("Right-click the Processes tab to choose a profile.")}
             </p>
             {launchTarget && <button
               className="btn-bordered-prominent live-stream-btn"
@@ -909,10 +1255,11 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
               <Icon name="play.fill" size={12} />{translate("Resume browser")}</button>}
           </div>
         )}
-        {streamInfo && state !== "error" && nativeViewer && (
+        {(headlessSession || (streamInfo && nativeViewer)) && state !== "error" && (
           <div
             ref={remoteEmbedRef}
             className="remote-live-embed"
+            aria-busy={headlessSession && state === "connecting" ? true : undefined}
             tabIndex={0}
             onPointerCancel={handlePointerCancel}
             onLostPointerCapture={handlePointerCancel}
@@ -923,7 +1270,9 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
             onKeyDown={handleKeyDown}
             onKeyUp={handleKeyUp}
           >
-            <video ref={remoteVideoRef} className="remote-live-video" autoPlay muted playsInline draggable={false} />
+            {headlessSession
+              ? <canvas ref={headlessCanvasRef} className="headless-live-canvas" aria-hidden="true" />
+              : <video ref={remoteVideoRef} className="remote-live-video" autoPlay muted playsInline draggable={false} />}
             <textarea
               ref={keyboardSinkRef}
               className="remote-live-keyboard-sink"
@@ -966,7 +1315,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
         {stage}
         {inputWarning && <div className="live-input-warning" role="status">{inputWarning}</div>}
       </>}
-      {active && <LiveControls open={controlsOpen} onOpenChange={onControlsChange}>
+      {active && <LiveControls anchor={controlsAnchor} onClose={onControlsClose}>
         {controlsAccessory}
         <IconButton appearance="plain" label={translate("All Processes")} text={translate("Processes")} onClick={onOverview}><Glyph name="activity" size={14} /></IconButton>
         <div className="live-controls">
@@ -977,7 +1326,7 @@ export function LiveView({ active, requestedKey, profileOptions, controlsOpen, o
             }))} />
           <span className={`live-pill live-status-${state}`}>{state === "needs-download" ? translate("Download required") : state === "needs-permission" ? translate("Permission required") : state === "idle" ? translate("Off") : state}</span>
         </div>
-        {(canDetach || state === "connecting") && <div className="live-controls-actions">
+        {(canDetach || state === "connecting" || !!headlessSession) && <div className="live-controls-actions">
           {canDetach && <button className="btn-bordered" type="button" onClick={liveWindow
             ? () => void changeLiveWindow(liveWindow.attached ? "detach" : "embed")
             : viewerWindow ? closeViewerWindow : openViewerWindow}>

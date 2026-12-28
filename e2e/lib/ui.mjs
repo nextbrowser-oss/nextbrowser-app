@@ -42,12 +42,20 @@ export async function sectionCount(page, section) {
   throw new Error(`Unknown section: ${section}`);
 }
 
-const workspaceSwitcher = page => page.getByRole("button", { name: /^Switch workspace, / });
+export async function openAccount(page) {
+  const profile = page.getByRole("region", { name: "Profile", exact: true });
+  if (!await profile.isVisible()) await sidebar(page).getByRole("button", { name: "Open Profile", exact: true }).click();
+  await profile.waitFor();
+  return profile;
+}
+
+const workspaceSwitcher = async page => (await openAccount(page)).getByRole("button", { name: /^Switch workspace, / });
 export async function openWorkspaces(page) {
   const panel = page.getByRole("dialog", { name: "Workspaces", exact: true });
   if (!await panel.isVisible()) {
-    await workspaceSwitcher(page).focus();
-    await workspaceSwitcher(page).press("Enter");
+    const trigger = await workspaceSwitcher(page);
+    await trigger.focus();
+    await trigger.press("Enter");
   }
   await panel.waitFor();
   return panel;
@@ -61,7 +69,7 @@ export async function workspaceNames(page) {
 }
 
 export async function activeWorkspace(page) {
-  const label = await workspaceSwitcher(page).getAttribute("aria-label");
+  const label = await (await workspaceSwitcher(page)).getAttribute("aria-label");
   return label.slice("Switch workspace, ".length);
 }
 

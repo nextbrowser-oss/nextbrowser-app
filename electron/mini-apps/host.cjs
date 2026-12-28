@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
 const { entry, preferences, bounded, discover, invokeTool } = require('./webmcp.cjs');
-const { createStore, parsePackage, metadata, STATE_BYTES } = require('./store.cjs');
+const { createStore, parsePackage, metadata, STATE_BYTES, LOCAL_HOME } = require('./store.cjs');
 
 // This origin is served entirely by the guest's in-memory Electron session.
 const origin = 'https://mini-app.invalid';
@@ -50,9 +50,9 @@ async function readStateRequest(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createHost({ root, session, dialog, WebContentsView, BrowserWindow, libraryChanged, onInstalled, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
+function createHost({ root, localHome, session, dialog, WebContentsView, BrowserWindow, libraryChanged, onInstalled, safeStorage, openExternal, focusApp, catalogRequest, syncRequest, profilePublisher, workspaceApps }) {
   const { catalog, catalogIds, catalogEntry } = require('./catalog.cjs');
-  const store = createStore(root, id => parsePackage(catalog(id)), onInstalled);
+  const store = createStore(root, id => parsePackage(catalog(id)), onInstalled, localHome);
   const sync = createRecordSync(path.join(root, 'sync'), syncRequest);
   const bindings = new Map();
   const pendingPanels = new Map();
@@ -61,12 +61,51 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   const guestSessions = new WeakSet();
   const music = createMusicPlayer({ session, BrowserWindow, dialog, guestSessions, store, browserRoot: path.join(root,'music-browsers') });
   const officialPlayer = parsePackage(catalog('music-player'));
+  const officialBoard = parsePackage(catalog('kanban'));
+  // Empty SSE messages only invalidate the guest's copy. The usual /state
+  // read still checks the installation and permission on every refresh.
+  const invalidate = new TextEncoder().encode('data:\n\n');
+  function boardEvents(binding) {
+    const streams = binding.boardStreams ??= new Set();
+    let stream;
+    return new Response(new ReadableStream({
+      start(controller) {
+        stream = controller;
+        streams.add(stream);
+        stream.enqueue(invalidate); // Catch writes between the first read and (re)connection.
+      },
+      cancel() { streams.delete(stream); },
+    }), { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
+  }
+  function revokePartition(partition) {
+    const streams = bindings.get(partition)?.boardStreams;
+    bindings.delete(partition);
+    if (streams) {
+      for (const stream of streams) stream.close();
+      streams.clear();
+    }
+  }
+  function saveState(owner, id, generation, revision, value) {
+    const saved = store.save(owner, id, generation, revision, value);
+    if (saved && id === 'kanban') {
+      for (const binding of bindings.values()) {
+        if (!binding.boardStreams || binding.owner !== owner || binding.generation !== generation ||
+            scopes.get(binding.shellId)?.owner !== owner) continue;
+        for (const stream of binding.boardStreams) if (stream.desiredSize > 0) stream.enqueue(invalidate);
+      }
+      for (const scope of scopes.values()) {
+        if (scope.owner === owner && !scope.window.isDestroyed()) scope.window.webContents.send('mini-apps:kanban-changed');
+      }
+    }
+    return saved;
+  }
   // Only the bundled package reaches the SwipeForge bridge; its tokens stay in this process.
   const swipeforge = createSwipeForge({ root: path.join(root, 'swipeforge'), safeStorage, openExternal, onConnected: focusApp, profilePublisher });
   const officialSwipeForge = parsePackage(catalog('swipeforge'));
   function prepare(window, owner, id, blockId, surface, popover = false) {
     if (typeof popover !== 'boolean' || (popover && !blockId)) throw Error('Invalid widget view.');
     const { generation, pkg, placements } = store.read(owner, id);
+    if (owner === LOCAL_HOME && !isDeepStrictEqual(pkg, officialBoard)) throw Error('Invalid local board.');
     if ((blockId !== undefined || surface !== undefined) && (!pkg.widgets?.some(b => b.id === blockId && b.surfaces.includes(surface)) ||
         !placements?.[surface + '/' + blockId])) throw Error('Enable this widget on the selected surface first.');
     const shellId = window.webContents.id;
@@ -76,7 +115,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     const partition = 'mini-app-' + randomUUID();
     createPartition(partition, { shellId, owner, id, generation, workspaceId: scopes.get(shellId)?.workspaceId, blockId, surface, popover, music: id === 'music-player' && isDeepStrictEqual(pkg, officialPlayer),
       swipeforge: id === 'swipeforge' && isDeepStrictEqual(pkg, officialSwipeForge) }, () => store.read(owner, id),
-      (revision, value) => store.save(owner, id, generation, revision, value));
+      (revision, value) => saveState(owner, id, generation, revision, value));
     return { partition, src: entry };
   }
   function createPartition(partition, binding, read, save) {
@@ -147,6 +186,11 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
             'Referrer-Policy': 'no-referrer', 'X-DNS-Prefetch-Control': 'off' } });
         }
         if (request.url !== stateURL || !record.pkg.permissions.includes('storage')) return json(null, 403);
+        if (request.method === 'GET' && request.headers.get('accept') === 'text/event-stream') {
+          if (binding.id !== 'kanban' || scopes.get(binding.shellId)?.owner !== binding.owner ||
+              !isDeepStrictEqual(record.pkg, officialBoard)) return json(null, 403);
+          return boardEvents(binding);
+        }
         if (request.method === 'GET') return json({ revision: record.revision, value: record.value });
         if (request.method !== 'PUT') return json(null, 405);
         const { revision, value } = await readStateRequest(request);
@@ -201,7 +245,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
     const revoke = () => {
       music.closeForShell(shellId);
       scopes.delete(shellId);
-      for (const [key, item] of bindings) if (item.shellId === shellId) bindings.delete(key);
+      for (const [key, item] of bindings) if (item.shellId === shellId) revokePartition(key);
     };
     contents.once('destroyed', revoke);
     contents.on('did-navigate', revoke);
@@ -233,19 +277,24 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   function setScope(window, owner, workspaceId, profiles) {
     const shellId = window.webContents.id;
     const previous = scopes.get(shellId);
-    if (previous?.owner === owner && previous?.workspaceId === workspaceId) { previous.profiles = scopeProfiles(profiles); return; }
+    if (owner === LOCAL_HOME) {
+      if (!localHome || workspaceId !== undefined) throw Error('Invalid local context.');
+      profiles = [];
+    }
+    if (previous && previous.owner === owner && previous.workspaceId === workspaceId) { previous.profiles = scopeProfiles(profiles); return; }
     scopes.delete(shellId);
     if (previous?.owner !== owner) {
       music.closeForShell(shellId);
-      for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) bindings.delete(key);
+      for (const [key, item] of bindings) if (item.shellId === shellId && item.owner !== owner) revokePartition(key);
     }
-    if (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId) {
+    if (owner === LOCAL_HOME || (typeof owner === 'string' && owner && typeof workspaceId === 'string' && workspaceId)) {
       scopes.set(shellId, { owner, workspaceId, window, shellId, profiles: scopeProfiles(profiles) });
+      if (owner !== LOCAL_HOME && store.ensureDefaultBoard(owner)) libraryChanged();
     }
   }
   function agentScope(sender, workspaceId) {
     const scope = scopes.get(sender?.id);
-    return scope && scope.workspaceId === workspaceId ? scope : undefined;
+    return scope && scope.owner !== LOCAL_HOME && scope.workspaceId === workspaceId ? scope : undefined;
   }
   function installedApps(scope) {
     if (scopes.get(scope.shellId) !== scope) throw Error('The account or workspace changed. Start a new agent turn.');
@@ -316,6 +365,14 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
   }
   async function command(name, args, window) {
     const { owner, id } = args;
+    // A local Home can use the shipped board, but has no workspace, profiles,
+    // agent privileges, catalog or installation commands. Retry I/O on demand.
+    if (owner === LOCAL_HOME && name !== 'mini_apps_context') {
+      const scope = scopes.get(window.webContents.id);
+      if (scope?.window !== window || scope.owner !== owner || args.workspaceId !== undefined ||
+          !(name === 'mini_apps_todo' || (name === 'mini_apps_open' && id === 'kanban'))) throw Error('Local board unavailable.');
+      store.ensureDefaultBoard(owner);
+    }
     switch (name) {
       case 'mini_apps_reviews':
       case 'mini_apps_review_save':
@@ -337,6 +394,11 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         return;
       }
       case 'mini_apps_context': return setScope(window, owner, args.workspaceId, args.profiles);
+      case 'mini_apps_todo': {
+        const scope = owner === LOCAL_HOME ? scopes.get(window.webContents.id) : agentScope(window.webContents, args.workspaceId);
+        if (!scope || scope.owner !== owner || scope.window !== window) throw Error('The active account or workspace changed.');
+        return require('./kanban-home.cjs').kanbanHome(store, officialBoard, args, saveState);
+      }
       case 'mini_apps_list': {
         const installed = store.list(owner);
         if (workspaceApps && owner?.startsWith('account/')) {
@@ -401,7 +463,7 @@ function createHost({ root, session, dialog, WebContentsView, BrowserWindow, lib
         }
         store.remove(owner, id);
         libraryChanged();
-        for (const [key, item] of bindings) if (item.owner === owner && item.id === id) bindings.delete(key);
+        for (const [key, item] of bindings) if (item.owner === owner && item.id === id) revokePartition(key);
         return;
       }
       case 'mini_apps_download': {

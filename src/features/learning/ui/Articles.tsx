@@ -82,7 +82,7 @@ export function ArticleReader({ article, onBack, onOpen, onPractice }: {
             <span className="article-practice-icon" aria-hidden="true"><Icon name="play.fill" size={16} /></span>
             <span>
               <strong>{translate("Practise it")}</strong>
-              <span className="muted small">{translate("Level “%1” walks you through it in the app. +%2 XP.", level.title, level.xp)}</span>
+              <span className="muted small">{translate("Level “%1” walks you through it in the app.", level.title)}</span>
             </span>
             <Button className="learn-play" onClick={() => onPractice(level.id)}>{translate("Go to the level")}</Button>
           </div>

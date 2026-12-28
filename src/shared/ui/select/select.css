@@ -13,10 +13,13 @@
 .shared-select .shared-select-flyout .shared-command-list { min-height: 0; margin: 0; padding: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 .shared-select .shared-select-flyout .shared-select-search { flex: none; margin: 0 0 4px; }
 .shared-select .shared-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.shared-select .shared-select-trigger--field { min-height: 34px; padding: 7px 10px; border: 0; border-radius: 9px; background: var(--surface-3); color: var(--text); font: inherit; text-align: left; }
+.shared-select .shared-select-trigger--field:focus-visible { outline: none; background: var(--surface-5); }
 .shared-select-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-select-trigger > svg { flex: none; opacity: .75; transition: transform .15s; }
 .shared-select-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .shared-select .shared-select-trigger:hover:not(:disabled) { background: var(--glass-inverse-control-hover); }
+.shared-select .shared-select-trigger--field:hover:not(:disabled) { background: var(--surface-5); }
 .shared-select .shared-select-trigger:disabled { opacity: .5; cursor: default; }
 .shared-select-trigger:focus-visible { outline: 2px solid var(--glass-inverse-muted); outline-offset: 2px; }
 .shared-select .shared-select-search, input.shared-text-field {
@@ -36,7 +39,6 @@ input.shared-text-field {
   background: var(--field-surface, var(--glass-inverse-control));
   color: var(--field-text, var(--glass-inverse-text));
 }
-input.shared-text-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .shared-select-search::placeholder, .shared-select-empty { color: var(--glass-inverse-muted); }
 .shared-select-empty { padding: 5px 8px; }
 .shared-select .shared-command-list { position: static; width: 100%; max-height: 200px; margin-top: 5px; padding: 4px; border-radius: 10px; }

@@ -22,7 +22,7 @@ ipcMain.handle("nextbrowser:invoke", (event, command, args = {}) => {
   if (command === "app_update_status") return { status: "not-available" };
   if (command === "error_reporting_status") return { enabled: false, available: false };
   if (command === "github_stars") return 64;
-  if (command === "github_star_status") return { eligible: false };
+  if (command === "github_star_status") return null;
   if (command === "manual_proxies_list") return [];
   return {};
 });
@@ -41,6 +41,23 @@ app.whenReady().then(async () => {
   await pause(800);
   assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('.sidebar-collapsed')`), true);
   assert.equal(await window.webContents.executeJavaScript(`document.querySelectorAll('.app-titlebar [aria-controls="app-sidebar"]').length`), 0);
+  const darwinInsets = await window.webContents.executeJavaScript(`(() => {
+    const shell = document.querySelector('.desktop-shell'), platform = shell.dataset.platform;
+    const tabs = shell.querySelector('.titlebar-tabs');
+    const miniApp = document.createElement('section');
+    miniApp.className = 'mini-apps-open';
+    miniApp.dataset.railHidden = 'true';
+    shell.dataset.platform = 'darwin';
+    shell.style.setProperty('--window-zoom', '1');
+    const normal = tabs.getBoundingClientRect().left;
+    shell.querySelector('.content').append(miniApp);
+    const hidden = tabs.getBoundingClientRect().left;
+    miniApp.remove();
+    shell.style.removeProperty('--window-zoom');
+    shell.dataset.platform = platform;
+    return { normal, hidden };
+  })()`);
+  assert.deepEqual(darwinInsets, { normal: 82, hidden: 82 }, 'macOS tabs must clear the window controls at 1x with or without the rail');
   for (const theme of ["light", "dark"]) {
     await window.webContents.executeJavaScript(`if(document.documentElement.dataset.theme!==${JSON.stringify(theme)})document.querySelector('.theme-toggle').click()`);
     await pause(250);
@@ -49,13 +66,29 @@ app.whenReady().then(async () => {
       applyWindowZoom(window, factor, process.platform);
       await pause(100);
       const info = await window.webContents.executeJavaScript(`(() => {
-        const header=document.querySelector('.app-titlebar'), button=header.querySelector('.app-titlebar-logo'), rect=button.getBoundingClientRect();
+        const header=document.querySelector('.app-titlebar'), button=document.querySelector('.sidebar-mini button'), rect=button.getBoundingClientRect();
+        const rail=document.querySelector('#app-sidebar').getBoundingClientRect();
+        const pill=document.querySelector('.live-workspace-pill');
+        const actionsBox=header.querySelector('.app-titlebar-actions').getBoundingClientRect();
+        const insets = [rail.top, innerHeight - rail.bottom, pill?.getBoundingClientRect().top];
+        if (!(actionsBox.top > 0) || insets.some(value => !(Math.abs(value - actionsBox.top) <= 0.6))) {
+          return {railTop:rail.top,railBottom:innerHeight-rail.bottom,tabTop:insets[2],actionsTop:actionsBox.top};
+        }
+        const strip=pill.getBoundingClientRect();
+        if (!header.contains(pill) || strip.left < rail.right || strip.right > actionsBox.left || strip.top < 0 || strip.bottom > header.getBoundingClientRect().bottom) throw Error('Tabs must share window caption with app actions');
+        if (getComputedStyle(pill).getPropertyValue('app-region') !== 'no-drag') throw Error('Tabs must be clickable');
+        for (const el of [button, pill.querySelector('[role=tab]'), pill.querySelector('.live-new-session')]) {
+          const r=el.getBoundingClientRect();
+          if (!r.width || !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) throw Error('Blocked hit area: '+el.className);
+        }
+        const profile = document.querySelector('.sidebar-mini .account-avatar').getBoundingClientRect();
+        if (header.querySelector('.brand-logo, .account-workspace-switcher') || rect.bottom > profile.top || Math.abs(rect.left + rect.width / 2 - profile.left - profile.width / 2) > 1) throw Error('Landing link must be in the rail over the profile');
         const overlay=navigator.windowControlsOverlay;
         const actions=header.querySelector('.app-titlebar-actions'), actionRect=actions.getBoundingClientRect(), controls=header.querySelector('.shared-window-controls'), controlRect=controls?.getBoundingClientRect();
-        return { headerHeight:header.getBoundingClientRect().height, buttonBottom:rect.bottom, native:overlay?.visible, drag:getComputedStyle(header).getPropertyValue('app-region'), controlDrag:getComputedStyle(button).getPropertyValue('app-region'), actionsRight:actionRect.right, actionsBottom:actionRect.bottom, actionsCount:actions.querySelectorAll('button').length, actionsSafe:[...header.querySelectorAll('button')].every(b=>getComputedStyle(b).getPropertyValue('app-region')==='no-drag'&&getComputedStyle(b).borderTopWidth==='0px'), caption:controlRect?.toJSON(), captionCount:controls?.querySelectorAll('button').length, viewport:innerWidth };
+        return { headerHeight:header.getBoundingClientRect().height, buttonTop:rect.top, actionsTop:actionsBox.top, native:overlay?.visible, drag:getComputedStyle(header).getPropertyValue('app-region'), controlDrag:getComputedStyle(button).getPropertyValue('app-region'), actionsRight:actionRect.right, actionsBottom:actionRect.bottom, actionsCount:actions.querySelectorAll('button').length, actionsSafe:[...header.querySelectorAll('button')].every(b=>getComputedStyle(b).getPropertyValue('app-region')==='no-drag'&&getComputedStyle(b).borderTopWidth==='0px'), caption:controlRect?.toJSON(), captionCount:controls?.querySelectorAll('button').length, viewport:innerWidth };
       })()`);
-      assert.ok(Math.abs(info.headerHeight - 40) < 0.1);
-      assert.ok(info.buttonBottom <= info.headerHeight);
+      assert.ok(Math.abs(info.headerHeight - 40) < 0.1, JSON.stringify(info));
+      if (process.platform !== 'darwin') assert.ok(Math.abs(info.buttonTop - info.actionsTop) < 1);
       assert.equal(info.drag, "drag");
       assert.equal(info.controlDrag, "no-drag");
       assert.equal(info.actionsCount, 3);

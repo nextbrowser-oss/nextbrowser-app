@@ -5,8 +5,8 @@
 import { appReady, connectApp } from "./app.mjs";
 import { blocked } from "./blocked.mjs";
 import { nbc } from "./oracle.mjs";
-import { openProjects, projectNames, sidebar, waitFor } from "./ui.mjs";
-export { projectNames, workspaceNames } from "./ui.mjs";
+import { openAccount, openProjects, projectNames, waitFor } from "./ui.mjs";
+export { openAccount, projectNames, workspaceNames } from "./ui.mjs";
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -20,13 +20,6 @@ export async function createProject(page, name, { agent } = {}) {
   await dialog.getByRole("button", { name: "Create project", exact: true }).click();
   await dialog.waitFor({ state: "detached", timeout: 30_000 });
   await waitFor(async () => (await projectNames(page)).includes(name), `project «${name}» in the sidebar`);
-}
-
-export async function openAccount(page) {
-  const profile = page.getByRole("region", { name: "Profile", exact: true });
-  if (!await profile.isVisible()) await sidebar(page).getByRole("button", { name: "Open Profile", exact: true }).click();
-  await profile.waitFor();
-  return profile;
 }
 
 export async function accountLabel(page) {

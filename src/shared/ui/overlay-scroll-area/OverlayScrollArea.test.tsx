@@ -98,6 +98,17 @@ it("starts a different conversation at its latest message", () => {
   expect(screen.queryByRole("button", { name: "Latest message" })).toBeNull();
 });
 
+it("opens non-following content at the top and keeps its heading visible when the viewport shrinks", () => {
+  const { container, rerender } = render(view());
+  const scroll = content(container);
+  expect(scroll.scrollTop).toBeGreaterThan(0);
+  rerender(<OverlayScrollArea resetKey="intro" overlay={<textarea />}><h1>Intro</h1></OverlayScrollArea>);
+  expect(scroll.scrollTop).toBe(0);
+  itemsHeight = 300; resize();
+  viewportHeight = 300; dockHeight = 160; resize();
+  expect(scroll.scrollTop).toBe(0);
+});
+
 it("does not show the action for content that fits", () => {
   itemsHeight = 80;
   render(view());

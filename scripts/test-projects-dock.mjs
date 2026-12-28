@@ -16,6 +16,11 @@ async function start() {
   const page = await app.firstWindow();
   page.setDefaultTimeout(12000);
   await page.goto(new URL("../dist/index.html?preview=main", import.meta.url).href);
+  await page.locator('#app-sidebar').waitFor();
+  if (await page.evaluate(() => document.documentElement.lang !== 'en')) {
+    await page.evaluate(() => window.nextbrowser.updateSettings({ values: { 'nextbrowser.interfaceLanguage': 'en' } }));
+    await page.reload();
+  }
   return page;
 }
 async function pinColor(button, token) {
@@ -49,7 +54,7 @@ try {
   await dock.waitFor();
   const [rail, panel, content] = await Promise.all([page.locator("#app-sidebar").boundingBox(), dock.boundingBox(), main.boundingBox()]);
   assert.ok(panel.x >= rail.x + rail.width && content.x >= panel.x + panel.width - 1);
-  assert.ok(panel.height >= rail.height - 1 && content.width <= width - panel.width + 1);
+  assert.ok(panel.y >= (await page.locator('.app-titlebar').boundingBox()).height && panel.height >= content.height - 30 && content.width <= width - panel.width + 1);
   assert.ok(await pinColor(dock.getByRole("button", { name: "Unpin Projects" }), "--green"));
   await dragProjectsEdge(page, 84);
   assert.equal((await dock.boundingBox()).width, panel.width + 84);
@@ -88,8 +93,9 @@ try {
   await page.getByRole("button", { name: "Open Projects", exact: true }).hover();
   await restored.waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", {name:"Back to main view"}).click();
-  await page.getByRole("tab", {name:"Open Processes"}).click();
+  await page.locator('.app-titlebar #live-tab-chat').click();
+  await page.locator('.app-titlebar .live-new-session').first().click();
+  await page.locator('.new-tab-menu').getByRole('button', {name:'Processes',exact:true}).click();
   await page.locator(".live-workspace-pill").first().waitFor();
   await page.getByRole("button", {name:"Open Projects",exact:true}).hover();
   await restored.getByRole("button", {name:"Pin Projects"}).click();

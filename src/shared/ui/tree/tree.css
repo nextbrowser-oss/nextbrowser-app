@@ -2,7 +2,6 @@
 .shared-tree-search { display: flex; align-items: center; gap: 4px; padding: 2px 2px 5px; flex: none; }
 .shared-tree-searchInput, .shared-tree-renameInput, .shared-tree-tagInput { flex: 1; min-width: 0; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 7px; background: var(--glass-inverse-control); color: inherit; box-shadow: none; font: inherit; outline: none; }
 .shared-tree-searchInput::placeholder { color: inherit; opacity: .6; }
-.shared-tree-searchInput:focus-visible, .shared-tree-renameInput:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
 .shared-tree-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
 .shared-tree-list::-webkit-scrollbar { display: none; }
 .shared-tree-row { display: flex; align-items: center; gap: 5px; min-height: 29px; width: 100%; box-sizing: border-box; padding: 2px 5px; border: 0; border-radius: 7px; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }

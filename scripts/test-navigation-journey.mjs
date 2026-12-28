@@ -18,7 +18,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || (process.platform === "win32" ? path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome"), headless: true });
-  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", (route) => route.request().url().startsWith(url) || route.request().url().startsWith("data:") ? route.continue() : route.abort());
@@ -52,7 +52,8 @@ try {
         if (command === "app_platform") return { platform: "win32", arch: "x64" };
         if (command === "error_reporting_status") return { enabled: false, available: false };
         if (command === "github_stars") return 64;
-        if (command === "github_star_status") return { eligible: false };
+        if (command === "github_star_status") return null;
+        if (command === "personal_profiles_scan") return { sources: [], unavailable: [], needsAccess: [] };
         if (command === "dashboard_auth_status") return { authed: true };
         if (command === "user_mcp_list") return [];
         if (command === "stock_mcp_get") return {
@@ -140,39 +141,28 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await chrome.getByRole("button", { name: "Switch to light theme" }).click();
-  const mainViews = page.getByRole('tablist', { name: 'Main views' });
-  const automationTab = page.getByRole('tab', { name: 'Open Automation', exact: true });
-  async function dragMainViewTo(destination) {
-    const tabBox = await automationTab.boundingBox();
-    assert.ok(tabBox && destination);
-    await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(destination.x, destination.y, { steps: 12 });
-    await page.mouse.up();
+  const primaryTab = page.locator("#live-tab-chat");
+  async function openView(name) {
+    await primaryTab.locator('xpath=ancestor::header').locator('.live-new-session').click();
+    await page.locator('.new-tab-menu').getByRole('button', { name, exact: true }).click();
   }
-  const chatSurface = await page.locator('.chat:visible').boundingBox();
-  await dragMainViewTo({ x: chatSurface.x + chatSurface.width * .65, y: chatSurface.y + chatSurface.height * .35 });
-  const floating = page.getByRole('tablist', { name: 'Detached views' });
-  await floating.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  const detachedBox = await floating.boundingBox();
-  await page.reload();
-  await floating.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  const restoredBox = await floating.boundingBox();
-  assert.ok(Math.abs(restoredBox.x - detachedBox.x) < 3 && Math.abs(restoredBox.y - detachedBox.y) < 3);
-  await floating.getByRole('tab', { name: 'Open Automation' }).click();
+  await primaryTab.waitFor();
+  const landing = page.locator('#app-sidebar').getByRole('button', { name: 'Open nextbrowser.com' });
+  await landing.click();
+  assert.equal(await page.evaluate(() => window.__navigationQA.calls.findLast(call => call.command === 'open_external')?.args.url), 'https://nextbrowser.com/');
+  assert.equal(await chrome.locator('#live-tab-chat').count(), 1);
+  await page.getByRole('button', { name: 'Open Profile', exact: true }).click();
+  await page.locator('.account-profile-page').waitFor();
+  await landing.click();
+  assert.ok(await page.locator('.account-profile-page').isVisible(), 'site link leaves the profile open');
+  await chrome.locator('#live-tab-chat').click();
+  await page.locator('#live-side-chat .composer').waitFor();
+  assert.equal(await page.locator('.main-view-navigation,.main-view-floats,.chat-project-title').count(), 0);
+  await openView("Automation");
   await page.locator('.automation-studio').waitFor();
-  assert.equal(await floating.getByRole('tab', { name: 'Open Automation' }).getAttribute('aria-selected'), 'true');
-  const dock = await mainViews.boundingBox();
-  await dragMainViewTo({ x: dock.x + dock.width / 2, y: dock.y + dock.height / 2 });
-  await mainViews.getByRole('tab', { name: 'Open Automation' }).waitFor();
-  assert.equal(await floating.count(), 0);
-  await mainViews.getByRole('tab', { name: 'Open Project', exact: true }).click();
+  assert.equal(await primaryTab.innerText(), 'Automation');
+  await primaryTab.locator('..').locator('.live-tab-close').click();
   await page.locator('.chat:visible').waitFor();
-  const projectName = page.locator('.chat-project-title');
-  const titleBounds = await projectName.boundingBox();
-  const viewBounds = await mainViews.boundingBox();
-  assert.ok(viewBounds.x >= titleBounds.x + titleBounds.width, 'minimal main navigation sits after the project name');
-  assert.ok(Math.abs(viewBounds.y - titleBounds.y) <= 2);
   assert.equal(await page.locator('.content-chat > .tabbar').count(), 0, 'no separate navigation row above the chat');
   await page.evaluate(async () => {
     const { useStore } = await import('/src/store.ts');
@@ -200,7 +190,7 @@ try {
       if (!options?.forLive) throw new Error('Live must request a background browser start');
     }
   });
-  const railLive = page.getByRole('button', { name: 'Open Processes', exact: true });
+  const railLive = page.locator('#app-sidebar').getByRole('button', { name: 'Open Processes', exact: true });
   const liveMenu = page.getByRole('dialog', { name: 'Processes', exact: true });
   const liveGrid = page.getByRole('region', { name: 'Processes', exact: true });
   await railLive.hover();
@@ -210,6 +200,12 @@ try {
   await liveGrid.getByRole('button', { name: 'Open live-preview' }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), [], 'opening Live does not start a profile');
   const profileCard = liveGrid.getByRole('button', { name: 'Open live-preview', exact: true });
+  const transitionDuration = element => element.evaluate(node => getComputedStyle(node).transitionDuration);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.ok(parseFloat(await transitionDuration(profileCard)) >= 0.1, "profile selector animates normally");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.ok(parseFloat(await transitionDuration(profileCard)) <= 0.001, "profile selector honors reduced motion");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await profileCard.click({ button: 'right' });
   const profileActions = page.getByRole('dialog', { name: 'Profile actions for live-preview', exact: true });
   await profileActions.getByRole('button', { name: /Use in chat/ }).waitFor();
@@ -234,7 +230,7 @@ try {
   await liveGrid.getByRole('button', { name: 'Settings for live-preview' }).click();
   await profileActions.waitFor();
   await profileActions.getByRole('button', { name: /Managed proxy.*Change connection/ }).click();
-  const connectionEditor = page.getByRole('dialog', { name: 'Change connection', exact: true });
+  const connectionEditor = page.getByRole('dialog', { name: 'Profile settings', exact: true });
   await connectionEditor.waitFor();
   await connectionEditor.press('Escape');
   await profileCard.click({ button: 'right' });
@@ -248,25 +244,39 @@ try {
   await createBrowser.press('Escape');
   // The session's Live tab must open its browser directly, without passing through the grid.
   await page.evaluate(async () => (await import('/src/store.ts')).useStore.getState().setTab('chat'));
-  await mainViews.getByRole('tab', { name: 'Open Processes', exact: true }).click();
+  await openView("Processes");
   const liveViewer = page.locator('.remote-live-webview');
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]), [['live-preview'], ['live-preview']]);
-  const liveButton = page.getByRole('button', { name: 'Show process controls', exact: true });
   const sideTabs = page.locator('.live-workspace-tabs');
   const livePill = page.locator('.live-workspace-pill');
   const rename = livePill.getByRole('button', { name: /^Rename session:/ });
-  const initialName = await rename.innerText();
+  const rootTab = page.locator('#live-tab-chat');
+  assert.equal(await page.locator('#live-tab-projects').count(), 0);
+  await openView('Projects');
+  await rootTab.click();
+  const initialName = await rootTab.innerText();
+  assert.equal(await rename.getAttribute("aria-label"), "Rename session: " + initialName);
   assert.equal(await livePill.count(), 2);
-  const items = [sideTabs.getByRole('tab', { name: 'Chat' }), sideTabs.getByRole('tab', { name: 'Projects' }), rename];
+  const items = [rootTab.locator('..'), sideTabs.getByRole('tab', { name: 'Projects' }), rootTab.locator('xpath=ancestor::header').locator('.live-new-session')];
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.ok(parseFloat(await transitionDuration(rootTab)) >= 0.1, "Live View selector animates normally");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.ok(parseFloat(await transitionDuration(rootTab)) <= 0.001, "Live View selector honors reduced motion");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const boxes = await Promise.all(items.map(item => item.boundingBox()));
   for (let i = 1; i < boxes.length; i++) {
     assert.ok(Math.abs(boxes[i].x - boxes[i - 1].x - boxes[i - 1].width - 4) < 1, 'all four items have the same gap');
   }
   await rename.click();
   await livePill.getByRole('textbox', { name: 'Session name' }).fill('Discard this edit');
+  const renameStyle = await livePill.locator('.session-name-form input').evaluate(input => {
+    const style = getComputedStyle(input);
+    return { focused: input.matches(':focus-visible'), radius: parseFloat(style.borderRadius), outline: style.outlineStyle };
+  });
+  assert.ok(renameStyle.focused && renameStyle.radius > 0 && renameStyle.outline === 'none', JSON.stringify(renameStyle));
   await livePill.getByRole('textbox').press('Escape');
-  assert.equal(await rename.innerText(), initialName);
+  assert.equal(await rootTab.innerText(), initialName);
   await rename.click();
   await livePill.getByRole('textbox').fill('Live session title');
   await livePill.getByRole('button', { name: 'Save session name' }).click();
@@ -296,10 +306,11 @@ try {
   await projectsPopup.getByRole('searchbox').fill('');
   await page.keyboard.press('Escape');
   await projectsPopup.waitFor({state:'hidden'});
+  await rootTab.click();
   await rename.click();
   await livePill.getByRole('textbox').fill(initialName);
   await livePill.getByRole('textbox').press('Enter');
-  await sideTabs.getByRole('tab', { name: 'Chat' }).click();
+  await rootTab.click();
   const browserPane = page.getByRole('region', { name: 'Live browser' });
   const splitter = page.getByRole('separator', { name: 'Resize Live browser' });
   const chatBounds = await page.locator('#live-side-chat').boundingBox();
@@ -309,12 +320,12 @@ try {
   await sideTabs.getByRole('tab', {name:'Projects'}).click();
   assert.deepEqual(await page.locator('#live-side-projects').boundingBox(), chatBounds);
   await page.locator('#live-side-projects').getByRole('searchbox',{name:'Search projects'}).fill('draft');
-  await page.getByRole('button',{name:'Hide browser',exact:true}).click();
+  await page.locator('#live-tab-live').locator('..').locator('.live-tab-close').click();
   assert.equal(await browserPane.count(),0);
   assert.ok((await page.locator('#live-side-projects').boundingBox()).width > chatBounds.width);
-  await page.getByRole('button',{name:'Show browser',exact:true}).click();
+  await openView("Processes");
   assert.equal(await page.locator('#live-side-projects input[type=search]').inputValue(),'draft');
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   const grip = await splitter.boundingBox();
   await page.mouse.move(grip.x+grip.width/2, grip.y+60);
   await page.mouse.down();
@@ -336,14 +347,18 @@ try {
     await page.mouse.up();
   };
   const projectsTab = sideTabs.getByRole('tab', {name:'Projects'});
-  const liveTab = sideTabs.getByRole('tab', {name:'Processes',exact:true});
+  const liveTab = page.locator('#live-tab-live');
+  const openProcessControls = async () => {
+    await liveTab.click({ button: 'right' });
+    await page.getByRole('menuitem', {name: 'Process controls', exact: true}).click();
+  };
   await dragPanel(projectsTab, chatPane, .5, .95);
   assert.ok((await projectsPane.boundingBox()).y >= (await chatPane.boundingBox()).y + (await chatPane.boundingBox()).height);
   assert.equal(await livePill.count(), 3);
-  await dragPanel(projectsTab, sideTabs.getByRole('tab', {name:'Chat',exact:true}), .5, .5);
+  await dragPanel(projectsTab, rootTab, .5, .5);
   assert.equal(await livePill.count(), 2);
   assert.ok(await projectsPane.isVisible() && !await chatPane.isVisible());
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   await dragPanel(liveTab, chatPane, .95, .5);
   assert.ok((await browserPane.boundingBox()).x > (await chatPane.boundingBox()).x);
   const rightLayout = await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1'));
@@ -351,25 +366,18 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1')), rightLayout);
   await dragPanel(liveTab, chatPane, .5, .5);
   assert.ok(await liveViewer.isVisible() && !await chatPane.isVisible());
-  await sideTabs.getByRole('tab', {name:'Chat'}).click();
+  await rootTab.click();
   assert.ok(await chatPane.isVisible() && !await liveViewer.isVisible());
   await dragPanel(liveTab, chatPane, .05, .5);
   assert.ok((await browserPane.boundingBox()).x < (await chatPane.boundingBox()).x);
   assert.equal(await liveFrame.evaluate(node => node === document.querySelector('.remote-live-webview')), true);
   assert.notEqual(await page.evaluate(() => localStorage.getItem('nextbrowser.appearance.liveDock.v1')), initialLayout);
-  const initial = await liveButton.boundingBox();
   const fullWindow = await liveViewer.boundingBox();
-  assert.ok(initial.x >= fullWindow.x && initial.x <= fullWindow.x+20, 'controls stay inside the browser');
+  assert.equal(await page.locator('.live-controls-trigger').count(), 0, 'no floating button covers the browser');
   assert.equal(await chrome.isVisible(), true);
   assert.equal(await page.locator('#app-sidebar').isVisible(), true);
-  await page.mouse.move(initial.x + initial.width / 2, initial.y + initial.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(340, 630, { steps: 8 });
-  await page.mouse.up();
   assert.equal(await page.getByRole('dialog', { name: 'Process controls', exact: true }).count(), 0);
-  const moved = await liveButton.boundingBox();
-  assert.ok(moved.x > 200 && moved.y < initial.y - 100, 'dragging moves the controls button');
-  await liveButton.click();
+  await openProcessControls();
   const liveControls = page.getByRole('dialog', { name: 'Process controls', exact: true });
   await liveControls.waitFor();
   const [processesLabel] = await textContrast(page, [".live-controls-panel .shared-icon-button--plain"]);
@@ -388,6 +396,8 @@ try {
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.streamed), ['live-preview'],
     'returning the viewer does not start another remote session');
+  // Moving to the separate window may have closed the menu.
+  if (!await liveControls.isVisible()) await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
   await liveViewer.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: 'Resume browser', exact: true }).isVisible(), true);
@@ -403,9 +413,11 @@ try {
   await card.click();
   await liveViewer.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), ['live-preview'], 'opening the preview reuses the running profile');
-  await liveButton.click();
+  await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
-  await chrome.getByRole('button', { name: 'Back to main view' }).click();
+  // The active session and Processes can both be visible in a split layout.
+  await liveTab.locator('..').locator('.live-tab-close').click();
+  await rootTab.click();
   await page.evaluate(async () => {
     const { useStore } = await import('/src/store.ts');
     const s = useStore.getState();
@@ -422,7 +434,7 @@ try {
       },
     });
   });
-  await mainViews.getByRole('tab', { name: 'Open Processes', exact: true }).click();
+  await openView("Processes");
   const downloadLive = page.getByRole('button', { name: 'Download & start', exact: true });
   await downloadLive.waitFor();
   assert.deepEqual(await page.evaluate(() => window.__liveFixture.launched), ['live-preview'],
@@ -435,14 +447,13 @@ try {
   await page.evaluate(() => { window.__liveRuntimeAvailable = true; });
   await page.getByRole('button', { name: 'Retry connection', exact: true }).click();
   await liveViewer.waitFor();
-  const restored = await liveButton.boundingBox();
-  assert.ok(Math.abs(restored.x + restored.width / 2 - 340) <= 1 &&
-    Math.abs(restored.y + restored.height / 2 - 630) <= 1, 'button position survives leaving and reopening Live');
   assert.deepEqual(await page.evaluate(() => [window.__liveFixture.launched, window.__liveFixture.streamed]),
     [['live-preview', '__default', '__default'], ['live-preview', 'live-preview', '__default']]);
-  await liveButton.click();
+  await openProcessControls();
   await liveControls.getByRole('button', { name: 'Stop', exact: true }).click();
-  await chrome.getByRole('button', { name: 'Back to main view' }).click();
+  // The active session and Processes can both be visible in a split layout.
+  await liveTab.locator('..').locator('.live-tab-close').click();
+  await rootTab.click();
   await page.evaluate(async () => {
     const { useStore } = await import('/src/store.ts');
     const s = useStore.getState();
@@ -503,8 +514,10 @@ try {
   }
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.documentElement.style.colorScheme = 'light'; });
   await projectPopover.getByRole('treeitem', { name: `Open Main session in ${original.title}`, exact: true }).click();
-  await page.getByRole('button', { name: /^Switch workspace,/ }).click();
+  await page.getByRole('button', { name: 'Open Profile', exact: true }).click();
+  await page.locator('.account-profile-summary').getByRole('button', { name: /^Switch workspace,/ }).click();
   const workspacePopover = page.getByRole('dialog', { name: 'Workspaces', exact: true });
+  assert.equal(await chrome.locator('.brand-logo, .account-workspace-switcher').count(), 0);
   await workspacePopover.waitFor();
   assert.ok((await workspacePopover.boundingBox()).y >= 30);
   assert.equal(await workspacePopover.getByRole('button', { name: 'Profiles and proxies', exact: true }).count(), 0);
@@ -549,6 +562,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Switch workspace,/ }).click();
   await workspacePopover.getByRole('button', { name: workspaceBefore.name, exact: true }).click();
+  await chrome.locator('[data-learn="nav-home"]').first().click();
   await page.getByRole('button', { name: 'Open Projects', exact: true }).click();
   await page.keyboard.press('Escape');
   const nav = page.getByRole("navigation", { name: "Sidebar pages" });
@@ -560,14 +574,16 @@ try {
   const checkSidebarSurface = async () => {
     const surface = await page.locator('#app-sidebar').evaluate(node => {
       const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
-      const container = node.closest('.desktop-shell-body').getBoundingClientRect();
+      const container = node.closest('.desktop-shell').getBoundingClientRect();
       const icon = node.querySelector('.sidebar-destination svg');
-      return { left: rect.left, top: rect.top - container.top, bottom: container.bottom - rect.bottom,
+      const actions = document.querySelector('.app-titlebar-actions').getBoundingClientRect();
+      const strip = document.querySelector('.titlebar-tabs .live-workspace-pill').getBoundingClientRect();
+      return { left: rect.left, top: rect.top - container.top, bottom: container.bottom - rect.bottom, actionTop: actions.top, tabTop: strip.top,
         radius: style.borderTopLeftRadius, blur: style.backdropFilter, bg: style.backgroundColor,
         text: style.color, icon: getComputedStyle(icon).color, overflow: node.scrollWidth > node.clientWidth };
     });
-    assert.ok(surface.left === 6 && surface.top >= 8 && surface.bottom >= 8, JSON.stringify(surface));
-    assert.equal(surface.radius, '18px');
+    assert.ok(surface.left === 6 && surface.actionTop > 0 && [surface.top, surface.bottom, surface.tabTop].every(v => v === surface.actionTop), JSON.stringify(surface));
+    assert.equal(surface.radius, '14px');
     assert.ok(surface.blur.includes('blur(18px)'));
     assert.match(surface.bg, /^rgba\(/);
     assert.equal(surface.icon, surface.text, 'navigation icons use the glass foreground');
@@ -662,6 +678,20 @@ try {
   await mcpDialog.waitFor();
   await mcpDialog.getByRole('button', { name: 'Installed · 2', exact: true }).waitFor();
   assert.equal(await page.evaluate(async () => (await import('/src/store.ts')).useStore.getState().tab), 'skills');
+  await mcpDialog.getByRole('button', { name: 'Add custom', exact: true }).click();
+  const setupMethod = mcpDialog.getByRole('combobox', { name: 'MCP setup method', exact: true });
+  await setupMethod.hover();
+  const fieldHover = await setupMethod.evaluate(async field => {
+    await Promise.allSettled(field.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'var(--surface-5)';
+    field.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { hovered: field.matches(':hover'), actual: getComputedStyle(field).backgroundColor, expected };
+  });
+  assert.ok(fieldHover.hovered, 'MCP setup method is hovered');
+  assert.equal(fieldHover.actual, fieldHover.expected, 'MCP field hover uses --surface-5');
   await mcpDialog.getByRole('button', { name: 'Agent settings', exact: true }).click();
   const agentSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await agentSettings.waitFor();
@@ -698,8 +728,14 @@ try {
   await account.getByRole('button', { name: 'Edit display name' }).click();
   const nickname = account.getByRole('textbox', { name: 'Nickname on this device' });
   await nickname.fill('New display name');
+  assert.ok(await nickname.evaluate(el => el.matches(':focus') && getComputedStyle(el).outlineStyle === 'none'));
   const [inputContrast] = await textContrast(page, ['.account-field-row input']);
   assert.ok(inputContrast.ratio >= 4.5, JSON.stringify(inputContrast));
+  await nickname.press('Tab');
+  assert.equal(await nickname.evaluate(input => input === document.activeElement), false);
+  const [blurred] = await textContrast(page, ['.account-field-row input']);
+  assert.ok(blurred.ratio >= 4.5, JSON.stringify(blurred));
+  assert.ok(await nickname.evaluate(input => getComputedStyle(input).webkitTextFillColor === getComputedStyle(input).color));
   await nickname.press('Escape');
   assert.equal(await accountButton.innerText(), 'АВ');
   const gradient = locator => locator.locator('.account-avatar').evaluate(el => getComputedStyle(el).backgroundImage);
@@ -707,6 +743,18 @@ try {
   assert.match(originalGradient, /linear-gradient/);
   assert.equal(await gradient(accountButton), originalGradient);
   await account.getByText(/^Traffic over time · \S+$/).waitFor();
+  const metrics = account.locator('.account-activity-card');
+  assert.equal(await account.locator('.proxy-usage-presets').count(), 1);
+  assert.equal(await metrics.locator('.account-trend svg').count(), 1);
+  assert.equal(await metrics.locator('path[data-series=used_bytes],path[data-series=requests]').count(), 2);
+  assert.equal(await metrics.locator('.chart-stats .proxy-usage-kpi').count(), 7);
+  assert.equal(await account.locator('.proxy-traffic-chart').count(), 0);
+  assert.ok(await metrics.evaluate(card => {
+    const down = card.querySelector('.traffic-trend.is-down');
+    const probe = document.createElement('span');
+    probe.style.color = getComputedStyle(card).getPropertyValue('--red').trim();
+    return down && getComputedStyle(down).color === probe.style.color;
+  }), 'declining traffic uses the theme’s red');
   assert.equal(await account.getByText('private-site.example').count(), 0);
   assert.equal(await page.getByRole('dialog', { name: 'Profiles and proxies', exact: true }).count(), 0);
   await page.screenshot({ path: 'e2e-out/account-profile.png' });
@@ -813,7 +861,7 @@ try {
   }), true);
   await page.screenshot({ path: 'e2e-out/project-create-local.png' });
   assert.deepEqual(errors, []);
-  console.log("Navigation journey passed: permanent rail, project folders/independent sessions, global project access, titlebar workspace switch/create, Extensions/MCP, profile management, themes, narrow layout and Multilogin connection.");
+  console.log("Navigation journey passed: permanent rail, project folders/independent sessions, global project access, account workspace switch/create, Extensions/MCP, profile management, themes, narrow layout and Multilogin connection.");
 } catch (error) {
   if (page) {
     await mkdir("e2e-out", { recursive: true });

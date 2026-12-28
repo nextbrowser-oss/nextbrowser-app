@@ -45,18 +45,21 @@ function AgentSources({ owner, workspaceId }: { owner: string; workspaceId: stri
     <section className="personal-profiles account-network-section">
       <header>
         <h3>{translate("Agent profiles")}</h3>
-        <Button disabled={!sources && !scanFailed} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? translate("Close library") : translate("Import agent data")}
+        <Button disabled={!sources && !scanFailed} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          {translate("Import agent data")}
         </Button>
       </header>
-      {!open && <div className="account-agent-sources">
+      <div className="account-agent-sources">
         {sources ? sources.map(s => {
           const available = (Object.keys(kinds) as Kind[]).filter(kind => s.counts[kind] > 0);
           return <div key={s.provider}>{s.provider} · {available.length ? available.map(kind => kinds[kind][0]).join(", ") : s.warnings ? translate("Scan incomplete") : translate("No local files found")}</div>;
         }) : scanFailed ? translate("Could not scan local sources. Open the library to try again.") : translate("Checking for local Codex and Claude data…")}
-      </div>}
+      </div>
       {open && (
-        <AgentLibrary owner={owner} workspaceId={workspaceId} initialSources={sources} onScan={setSources} />
+        <Dialog title={translate("Import agent data")} closeLabel={translate("Close library")}
+          className="account-import-dialog" onClose={() => setOpen(false)}>
+          <AgentLibrary owner={owner} workspaceId={workspaceId} initialSources={sources} onScan={setSources} />
+        </Dialog>
       )}
     </section>
   );

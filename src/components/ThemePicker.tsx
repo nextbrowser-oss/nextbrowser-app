@@ -6,7 +6,6 @@ import { appearanceTokens, type Appearance, type ColorField } from "../lib/appea
 import { ThemeColorFields } from "./ThemeEditor";
 import { SETTINGS_SECTIONS } from "../lib/settingsSections";
 import { Button } from "../shared/ui";
-import { useStore } from "../store";
 import { ComposerColorChoice, ComposerSample, ComposerSkinChoices, ComposerSkinPicker, useComposerSkin, type Skin } from "./composer-skins/ComposerSkins";
 import { BrandLogo } from "./BrandLogo";
 import { PanelWidgets } from "./PanelWidgets";
@@ -31,8 +30,8 @@ function SettingsScene({ mode, preset }: { mode: Theme; preset: string }) {
   </div>;
 }
 
-function Viewport({ modes, palettes, scene, skin, workspace, preset, miniature = false }: {
-  modes: Theme[]; palettes: Palettes; scene: Scene; skin: Skin; workspace: string; preset: string; miniature?: boolean;
+function Viewport({ modes, palettes, scene, skin, preset, miniature = false }: {
+  modes: Theme[]; palettes: Palettes; scene: Scene; skin: Skin; preset: string; miniature?: boolean;
 }) {
   const view = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -51,8 +50,10 @@ function Viewport({ modes, palettes, scene, skin, workspace, preset, miniature =
     <div ref={view} className="preview-clips" aria-hidden="true">{modes.map(palette =>
       <div key={palette} className="settings-theme-sample preview-layer" data-palette={palette} style={appearanceTokens(palettes[palette])}>
         <div className="preview-desktop" style={{ transform: "scale(" + scale + ")" }}>
-          <header><BrandLogo size={17} /><b>Nextbrowser</b><span>{translate("Workspaces (")}{workspace})</span></header>
-          <div className="preview-rail">{[Folder, PanelsTopLeft, Clock, BookOpen, Settings].map((Glyph, i) => <Glyph key={i} size={17} />)}</div>
+          <div className="preview-rail">
+            <BrandLogo size={21} />
+            {[Folder, PanelsTopLeft, Clock, BookOpen, Settings].map((Glyph, i) => <Glyph key={i} size={17} />)}
+          </div>
           {scene === "settings" ? <SettingsScene mode={palette} preset={preset} /> : <div className="preview-conversation">
             <div className="msg-user-bubble">{translate("Summarize this page for me.")}</div>
             <div className="assistant-bubble">{translate("Here are the highlights.")}</div>
@@ -68,8 +69,7 @@ export function ThemePicker({ value, activeTheme, preset, onChange, palettes }: 
 }) {
   const [scene, setScene] = useState<Scene>("chat");
   const { skin, apply } = useComposerSkin();
-  const workspace = useStore(s => s.workspaces.find(w => w.id === s.activeWorkspaceId)?.name ?? "My workspace");
-  const props = { palettes, scene, skin, workspace, preset };
+  const props = { palettes, scene, skin, preset };
   return <>
     <fieldset className="settings-theme-picker"><legend>{translate("Theme")}</legend>
       <div className="settings-theme-choices">{choices.map(choice =>

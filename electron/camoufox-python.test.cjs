@@ -15,9 +15,9 @@ const PYTHON_ORG = "C:\\Users\\a\\AppData\\Local\\Programs\\Python\\Python313\\p
 
 // A Windows machine: `pythons` maps a command to the interpreter it really
 // runs; `venvWorks` says whether a venv that interpreter makes is visible.
-function machine({ pythons = {}, venvWorks = {}, uv = "works" } = {}) {
+function machine({ pythons = {}, venvWorks = {}, uv = "works", existingVenv = false } = {}) {
   const calls = [];
-  let venvBuiltBy = "";
+  let venvBuiltBy = existingVenv ? "existing" : "";
   const probe = (executable) => {
     const prefix = executable === STORE ? STORE_PREFIX : executable.replace(/\\python\.exe$/, "");
     return { code: 0, stdout: `executable=${executable}\r\nprefix=${prefix}\r\n`, stderr: "" };
@@ -73,6 +73,52 @@ test("a venv whose interpreter is missing after a successful exit is replaced th
   assert.ok(m.calls.some(([kind]) => kind === "uv"));
   // The leftover venv, then the invisible one, were removed before uv ran.
   assert.equal(m.removed(), 2);
+});
+
+test("a working venv is reused without removing or rebuilding it", async () => {
+  const m = machine({ existingVenv: true });
+  await createCamoufoxVenv(m.options);
+  assert.equal(m.removed(), 0);
+  assert.equal(m.calls.some(([kind]) => kind === "uv"), false);
+  assert.equal(m.calls.some(([kind, file, ...args]) => kind === "run" && args[0] === "-m" && args[1] === "venv"), false);
+});
+
+test("a Windows redirector with a removed base interpreter can be repaired", async () => {
+  const m = machine({ existingVenv: true });
+  m.options.stat = async () => { throw Object.assign(new Error("not found"), { code: "ENOENT" }); };
+  const run = m.options.run;
+  m.options.run = async (file, args, options) => file === VENV_PYTHON && !m.removed()
+    ? { code: 103, stdout: "", stderr: "did not find executable at 'C:\\missing\\python.exe': The system cannot find the path specified." }
+    : run(file, args, options);
+  await createCamoufoxVenv(m.options);
+  assert.equal(m.removed(), 1);
+  assert.equal(m.calls.filter(([kind]) => kind === "uv").length, 1);
+});
+
+test("a Windows launch error cannot remove the venv if the base is inaccessible", async () => {
+  const m = machine({ existingVenv: true });
+  m.options.stat = async () => { throw Object.assign(new Error("locked"), { code: "EACCES" }); };
+  m.options.run = async () => ({ code: 103, stderr: "did not find executable at 'C:\\locked\\python.exe': Zugriff verweigert." });
+  await assert.rejects(createCamoufoxVenv(m.options), /Could not verify the existing/);
+  assert.equal(m.removed(), 0);
+});
+
+test("inconclusive interpreter file checks cannot authorize removing the venv", async () => {
+  const m = machine({ existingVenv: true });
+  m.options.exists = async () => { throw Object.assign(new Error("locked"), { code: "EACCES" }); };
+  await assert.rejects(createCamoufoxVenv(m.options), { code: "EACCES" });
+  assert.equal(m.removed(), 0);
+});
+
+test("a transient interpreter probe failure preserves the existing venv", async () => {
+  const m = machine({ existingVenv: true });
+  const run = m.options.run;
+  m.options.run = async (file, args, options) => file === VENV_PYTHON
+    ? Promise.reject(new Error("temporary process error"))
+    : run(file, args, options);
+  await assert.rejects(createCamoufoxVenv(m.options), /Could not verify the existing Camoufox Python interpreter/);
+  assert.equal(m.removed(), 0);
+  assert.equal(m.calls.some(([kind]) => kind === "uv"), false);
 });
 
 test("no usable Python and no download is CAMOUFOX_PYTHON_MISSING, naming each cause", async () => {

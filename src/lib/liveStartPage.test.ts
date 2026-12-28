@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "../electronBridge";
 import { nextctlJson, nextctlRun } from "../nextctl";
-import { showLiveStartPage, isBrowserPlaceholder } from "./liveStartPage";
+import { openPinnedSite, showLiveStartPage, isBrowserPlaceholder } from "./liveStartPage";
 
 vi.mock("../electronBridge", () => ({ invoke: vi.fn() }));
 vi.mock("../nextctl", () => ({ nextctlJson: vi.fn(), nextctlRun: vi.fn() }));
@@ -17,6 +17,14 @@ beforeEach(() => {
 });
 
 describe("Live start page", () => {
+  it('opens a pinned site in a new tab of the exact runtime and profile', async () => {
+    await openPinnedSite(target, 'https://example.org/docs');
+    expect(nextctlRun).toHaveBeenCalledWith([...args, 'open', 'https://example.org/docs', '--new-tab', '--format', 'json']);
+    for (const url of ['file:///tmp/x', 'javascript:void(0)', 'https://me:bad@example.org/']) {
+      await expect(openPinnedSite(target, url)).rejects.toThrow();
+    }
+    expect(nextctlRun).toHaveBeenCalledTimes(1);
+  });
   it('migrates our legacy and expired local pages, preserving other data documents', () => {
     expect(isBrowserPlaceholder('data:text/html;base64,' + btoa('<title>Nextbrowser</title>'))).toBe(true);
     expect(isBrowserPlaceholder('data:text/html;base64,' + btoa('<title>My document</title>'))).toBe(false);

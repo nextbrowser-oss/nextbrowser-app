@@ -15,6 +15,8 @@ export interface LevelStep {
   hint: string;
   /** `data-learn` values of the control the step points at, best first: the first one on screen is highlighted. */
   target?: string | string[];
+  /** CSS selector of a whole window to look over; it is lit instead of a single control. */
+  area?: string;
   /** True once the user has done the step in the real interface. */
   check: (context: PracticeContext) => boolean;
   /** True when the step is already taken care of and is passed over. */
@@ -30,14 +32,16 @@ export interface Level {
   id: string;
   icon: string;
   tint: string;
-  xp: number;
   illustration: LevelIllustration;
   articleId: string;
   title: string;
   summary: string;
-  description: string[];
+  description: string;
   outcome: string;
   badge: string;
+  badgeDescription: string;
+  /** Opens the section the level starts in, when an earlier level already taught the way there. */
+  open?: (state: AppState) => void;
   steps: LevelStep[];
 }
 
@@ -48,19 +52,14 @@ export const LEVELS: Level[] = [
     id: "orientation",
     icon: "safari",
     tint: "var(--info)",
-    xp: 50,
     illustration: "compass",
     articleId: "interface-tour",
     get title() { return translate("Find your way"); },
     get summary() { return translate("Where everything lives in the app."); },
-    get description() {
-      return [
-        translate("The narrow bar on the left is your map. Every icon opens one place: projects, proxies, extensions, schedules, this Guide and Processes."),
-        translate("In this level you will open three of them yourself. Nothing is changed or deleted: you only look around."),
-      ];
-    },
-    get outcome() { return translate("You will know where to find projects, running browsers and this Guide."); },
+    get description() { return translate("The narrow bar on the left is your map. Every icon opens one place: projects, proxies, extensions, schedules, this Guide and Processes."); },
+    get outcome() { return translate("You will know where to find projects and running browsers."); },
     get badge() { return translate("Navigator"); },
+    get badgeDescription() { return translate("Find your projects and open the list of running browsers."); },
     steps: [
       {
         id: "projects",
@@ -76,40 +75,22 @@ export const LEVELS: Level[] = [
         target: "nav-live",
         check: ({ state }) => state.tab === "live",
       },
-      {
-        id: "guide",
-        get title() { return translate("Come back to the Guide"); },
-        get hint() { return translate("Click the open book icon in the left bar."); },
-        target: "nav-guide",
-        check: ({ state }) => state.tab === "guide",
-      },
     ],
   },
   {
     id: "profiles",
     icon: "person.2.fill",
     tint: "var(--success)",
-    xp: 75,
     illustration: "profiles",
     articleId: "browser-profiles",
     get title() { return translate("Browser profiles"); },
     get summary() { return translate("A separate browser for every account."); },
-    get description() {
-      return [
-        translate("A profile is a separate browser with its own cookies, logins and country. Profiles don’t share them, so you can keep several accounts apart."),
-        translate("The agent always works inside a profile you choose. In this level you will open the profile creator and see what a profile is made of."),
-      ];
-    },
+    get description() { return translate("A profile is a separate browser with its own cookies, logins and country. Profiles don’t share them, so you can keep several accounts apart."); },
     get outcome() { return translate("You will know how to create a profile and pick its country and proxy."); },
     get badge() { return translate("Profile keeper"); },
+    get badgeDescription() { return translate("Open the profile creator and explore the country and proxy settings."); },
+    open: (state) => state.showLiveOverview(),
     steps: [
-      {
-        id: "processes",
-        get title() { return translate("Open Processes"); },
-        get hint() { return translate("Click the pulse icon in the left bar. Your profiles are shown as cards."); },
-        target: "nav-live",
-        check: ({ state }) => state.tab === "live",
-      },
       {
         id: "creator",
         get title() { return translate("Open the profile creator"); },
@@ -121,7 +102,44 @@ export const LEVELS: Level[] = [
         id: "close",
         get title() { return translate("Create the profile or close the window"); },
         get hint() { return translate("Look at the fields: name, browser and proxy. Create a profile if you need one, or close the window with ×."); },
+        area: ".profile-create-dialog",
         check: ({ find }) => !find(".profile-create-dialog"),
+      },
+    ],
+  },
+  {
+    id: "proxies",
+    icon: "globe",
+    tint: "var(--warn)",
+    illustration: "proxy",
+    articleId: "proxies",
+    get title() { return translate("Proxies and countries"); },
+    get summary() { return translate("Open sites as if you were in another country."); },
+    get description() { return translate("A proxy sends the browser’s traffic through another computer, so websites see that computer’s country and IP address."); },
+    get outcome() { return translate("You will know where to add your own proxy."); },
+    get badge() { return translate("Globetrotter"); },
+    get badgeDescription() { return translate("Find your personal proxies and open the form to add one."); },
+    steps: [
+      {
+        id: "list",
+        get title() { return translate("Open personal proxies"); },
+        get hint() { return translate("Click the network icon in the left bar."); },
+        target: "nav-proxy",
+        check: ({ find }) => !!find(".personal-proxy-popover[role=dialog]"),
+      },
+      {
+        id: "create",
+        get title() { return translate("Open the form for a new proxy"); },
+        get hint() { return translate("Click + next to the search field."); },
+        target: "proxy-create",
+        check: ({ find }) => !!find(".manual-proxy-modal"),
+      },
+      {
+        id: "close",
+        get title() { return translate("Save the proxy or close the form"); },
+        get hint() { return translate("Paste a proxy address if you have one, or close the form. You can come back to it at any time."); },
+        area: ".manual-proxy-modal",
+        check: ({ find }) => !find(".manual-proxy-modal"),
       },
     ],
   },
@@ -129,32 +147,27 @@ export const LEVELS: Level[] = [
     id: "agent-chat",
     icon: "bubble.left.and.bubble.right.fill",
     tint: "var(--pink)",
-    xp: 100,
     illustration: "chat",
     articleId: "agent-and-chat",
     get title() { return translate("Talk to the agent"); },
     get summary() { return translate("Describe a task in plain words."); },
-    get description() {
-      return [
-        translate("The agent is an AI that uses the browser for you. You write what you need, it opens pages, clicks and collects the result."),
-        translate("You choose which agent works: the built-in one or your own CLI, such as Claude Code or Codex. The task is not sent until you press Send."),
-      ];
-    },
+    get description() { return translate("The agent is an AI that uses the browser for you. You write what you need, it opens pages, clicks and collects the result."); },
     get outcome() { return translate("You will know how to choose an agent and write your first task."); },
     get badge() { return translate("Commander"); },
+    get badgeDescription() { return translate("Choose a model and draft your first task for the agent."); },
     steps: [
       {
         id: "chat",
         get title() { return translate("Open the project chat"); },
-        get hint() { return translate("Click the Nextbrowser logo at the top left. It always brings you back to the chat."); },
-        target: "nav-home",
+        get hint() { return translate("Click a session tab at the top to return to chat."); },
+        target: ["nav-home", "new-tab"],
         check: ({ state }) => state.tab === "chat",
       },
       {
         id: "connect",
         get title() { return translate("Connect the agent"); },
-        get hint() { return translate("The message field stays grey until an agent is connected. Press the Connect or Set up button in the chat and follow the steps."); },
-        target: "agent-connect",
+        get hint() { return translate("Click the agent name below the message field, choose an agent, then click Connect or Set up."); },
+        target: ["agent-connect", "agent-picker"],
         check: ({ state }) => state.agentReady(),
         skip: ({ state }) => state.agentReady(),
       },
@@ -175,74 +188,22 @@ export const LEVELS: Level[] = [
     ],
   },
   {
-    id: "proxies",
-    icon: "globe",
-    tint: "var(--warn)",
-    xp: 75,
-    illustration: "proxy",
-    articleId: "proxies",
-    get title() { return translate("Proxies and countries"); },
-    get summary() { return translate("Open sites as if you were in another country."); },
-    get description() {
-      return [
-        translate("A proxy sends the browser’s traffic through another computer, so websites see that computer’s country and IP address."),
-        translate("Profiles can use the Nextbrowser proxy or your own. Save your own proxies once and reuse them in any profile."),
-      ];
-    },
-    get outcome() { return translate("You will know where to add your own proxy."); },
-    get badge() { return translate("Globetrotter"); },
-    steps: [
-      {
-        id: "list",
-        get title() { return translate("Open personal proxies"); },
-        get hint() { return translate("Click the network icon in the left bar."); },
-        target: "nav-proxy",
-        check: ({ find }) => !!find(".personal-proxy-popover[role=dialog]"),
-      },
-      {
-        id: "create",
-        get title() { return translate("Open the form for a new proxy"); },
-        get hint() { return translate("Click + next to the search field."); },
-        target: "proxy-create",
-        check: ({ find }) => !!find(".manual-proxy-modal"),
-      },
-      {
-        id: "close",
-        get title() { return translate("Save the proxy or close the form"); },
-        get hint() { return translate("Paste a proxy address if you have one, or close the form. You can come back to it at any time."); },
-        check: ({ find }) => !find(".manual-proxy-modal"),
-      },
-    ],
-  },
-  {
     id: "skills",
     icon: "sparkles",
     tint: "var(--cyan)",
-    xp: 100,
     illustration: "skills",
     articleId: "skills",
     get title() { return translate("Skills"); },
     get summary() { return translate("Ready-made workflows for the agent."); },
-    get description() {
-      return [
-        translate("A skill is a saved instruction the agent can follow: log in with a password manager, reply on social networks, collect data."),
-        translate("Skills work with any connected agent. Your own skills are kept under “My skills”."),
-      ];
-    },
+    get description() { return translate("A skill is a saved instruction the agent can follow: log in with a password manager, reply on social networks, collect data."); },
     get outcome() { return translate("You will know where to find skills and your own saved ones."); },
     get badge() { return translate("Skill collector"); },
+    get badgeDescription() { return translate("Find your saved skills in My skills."); },
     steps: [
-      {
-        id: "extensions",
-        get title() { return translate("Open Extensions"); },
-        get hint() { return translate("Click the puzzle icon in the left bar."); },
-        target: "nav-extensions",
-        check: ({ find, state }) => !!find(".sidebar-extensions[role=dialog]") || state.tab === "skills",
-      },
       {
         id: "skills",
         get title() { return translate("Open Skills"); },
-        get hint() { return translate("Choose “Skills” in the list that opened."); },
+        get hint() { return translate("Click the puzzle icon in the left bar, then choose “Skills”."); },
         target: ["nav-skills", "nav-extensions"],
         check: ({ state }) => state.tab === "skills",
       },
@@ -259,26 +220,21 @@ export const LEVELS: Level[] = [
     id: "automation",
     icon: "play.rectangle.on.rectangle.fill",
     tint: "var(--red)",
-    xp: 125,
     illustration: "automation",
     articleId: "automation",
     get title() { return translate("Automation"); },
     get summary() { return translate("Record once, replay without AI."); },
-    get description() {
-      return [
-        translate("Automation remembers what was done in the browser and repeats it step by step. A replay does not use AI, so it is fast and always the same."),
-        translate("Recorder captures a run, Workflow Builder lets you edit the steps, and Artifact Center keeps the files your runs save."),
-      ];
-    },
+    get description() { return translate("Automation remembers what was done in the browser and repeats it step by step. A replay does not use AI, so it is fast and always the same."); },
     get outcome() { return translate("You will know the three parts of Automation."); },
     get badge() { return translate("Automator"); },
+    get badgeDescription() { return translate("Explore the workflow builder and find the results of automation runs."); },
+    open: (state) => state.setTab("chat"),
     steps: [
       {
         id: "open",
         get title() { return translate("Open Automation"); },
-        get hint() { return translate("Go to the chat with the logo at the top left, then click “Automation” in the tabs above the chat."); },
-        // From anywhere but the chat, the way there starts at the logo.
-        target: ["view-automation", "nav-home"],
+        get hint() { return translate("Click + next to the tabs at the top and choose “Automation”."); },
+        target: ["view-automation", "new-tab"],
         check: ({ state }) => state.tab === "automation",
       },
       {
@@ -301,19 +257,14 @@ export const LEVELS: Level[] = [
     id: "schedules",
     icon: "clock.arrow.circlepath",
     tint: "var(--accent)",
-    xp: 125,
     illustration: "schedule",
     articleId: "schedules",
     get title() { return translate("Schedules"); },
     get summary() { return translate("Tasks that repeat on their own."); },
-    get description() {
-      return [
-        translate("A schedule runs a task again and again: every morning, every hour or on chosen days."),
-        translate("Schedules run while this device is awake, even when the Nextbrowser window is closed."),
-      ];
-    },
+    get description() { return translate("A schedule runs a task again and again: every morning, every hour or on chosen days."); },
     get outcome() { return translate("You will know how to set up a recurring task."); },
     get badge() { return translate("Timekeeper"); },
+    get badgeDescription() { return translate("Open the schedule editor for a recurring task."); },
     steps: [
       {
         id: "open",
@@ -333,29 +284,29 @@ export const LEVELS: Level[] = [
         id: "close",
         get title() { return translate("Save the schedule or close the form"); },
         get hint() { return translate("Look at the time and the days. Save a schedule if you need one, or close the form."); },
+        area: ".schedule-editor",
         check: ({ find }) => !find(".schedule-editor"),
       },
     ],
   },
 ];
 
-export const TOTAL_XP = LEVELS.reduce((sum, level) => sum + level.xp, 0);
-
 export interface Rank {
-  minXp: number;
+  /** Completed levels the rank needs. */
+  minLevels: number;
   title: string;
 }
 
 export const RANKS: Rank[] = [
-  { minXp: 0, get title() { return translate("Newcomer"); } },
-  { minXp: 125, get title() { return translate("Explorer"); } },
-  { minXp: 300, get title() { return translate("Operator"); } },
-  { minXp: 500, get title() { return translate("Automation pro"); } },
-  { minXp: TOTAL_XP, get title() { return translate("Nextbrowser master"); } },
+  { minLevels: 0, get title() { return translate("Newcomer"); } },
+  { minLevels: 2, get title() { return translate("Explorer"); } },
+  { minLevels: 4, get title() { return translate("Operator"); } },
+  { minLevels: 6, get title() { return translate("Automation pro"); } },
+  { minLevels: LEVELS.length, get title() { return translate("Nextbrowser master"); } },
 ];
 
-export function rankFor(xp: number): { current: Rank; next?: Rank } {
-  const index = RANKS.reduce((found, rank, i) => (xp >= rank.minXp ? i : found), 0);
+export function rankFor(levels: number): { current: Rank; next?: Rank } {
+  const index = RANKS.reduce((found, rank, i) => (levels >= rank.minLevels ? i : found), 0);
   return { current: RANKS[index], next: RANKS[index + 1] };
 }
 
@@ -368,8 +319,4 @@ export function levelStates(completed: ReadonlySet<string>): LevelState[] {
     if (index === 0 || completed.has(LEVELS[index - 1].id)) return "available";
     return "locked";
   });
-}
-
-export function earnedXp(completed: ReadonlySet<string>): number {
-  return LEVELS.filter((level) => completed.has(level.id)).reduce((sum, level) => sum + level.xp, 0);
 }

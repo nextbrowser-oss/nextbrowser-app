@@ -68,5 +68,19 @@
   "Invalid setup options": "インストール設定が正しくありません",
   "Browser executable was not found": "ブラウザーの実行ファイルが見つかりません",
   "Test page did not render": "テストページを表示できませんでした",
-  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser アーカイブの SHA-256 チェックサムが一致しません"
+  "Clawbrowser archive SHA-256 mismatch": "Clawbrowser アーカイブの SHA-256 チェックサムが一致しません",
+  "Stopping…": "停止しています…",
+  "Installing browsers…": "ブラウザーをインストールしています…",
+  "Connecting your account…": "アカウントに接続しています…",
+  "Installed": "インストール済み",
+  "Waiting": "待機中",
+  "Checking…": "確認しています…",
+  "Waiting for network…": "ネットワークを待っています…",
+  "Installing…": "インストールしています…",
+  "Preparing…": "準備しています…",
+  "Back": "戻る",
+  "Already installed": "インストール済み",
+  "Updated": "更新済み",
+  "Installation complete": "インストールが完了しました",
+  "Quit Nextbrowser and retry.": "Nextbrowser を終了してから、もう一度お試しください。"
 }

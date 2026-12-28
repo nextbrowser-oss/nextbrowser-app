@@ -60,7 +60,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
 
   await page.goto(`${url}/?preview=main`);
-  await page.getByRole("button", { name: "Back to main view" }).waitFor();
+  await page.getByRole("button", { name: "Open nextbrowser.com" }).waitFor();
   await page.evaluate(async () => {
     const { useStore } = await import("/src/store.ts");
     const state = useStore.getState();
@@ -86,6 +86,82 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "01-learning.png") });
 
+  // Only the list should move. In particular the Guide itself must not just hide an overflowing page.
+  const pageBox = page.locator('.guide-page');
+  const pathBox = page.locator('.learn-path-scroll');
+  const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  async function checkLevels(width, height, label) {
+    await page.setViewportSize({width, height});
+    await settle();
+    const [tabs, rank, detail] = await Promise.all(['.guide-mode-switch', '.learn-rank', '.learn-level'].map(s => page.locator(s).boundingBox()));
+    assert.ok(Math.abs(tabs.x - rank.x) < 1 && Math.abs(tabs.width - rank.width) < 1, 'tabs span the rank card');
+    if (width > 660) assert.ok(Math.abs(tabs.y - detail.y) < 1, 'detail starts at the tabs');
+    assert.equal(await page.getByRole('button', {name:'Replay tour'}).count(), 0);
+    const layout = await pageBox.evaluate(el => ({
+      page: el.scrollHeight - el.clientHeight, horizontal: el.scrollWidth - el.clientWidth,
+      outer: el.closest('.tab-content').scrollHeight - el.closest('.tab-content').clientHeight,
+      path: el.querySelector('.learn-path').clientHeight,
+      detailBottom: el.querySelector('.learn-level-actions').getBoundingClientRect().bottom,
+      detailSpace: el.querySelector('.learn-level-scroll').clientHeight,
+    }));
+    assert.ok(layout.page <= 1 && layout.horizontal <= 1 && layout.outer <= 1, `Guide overflows at ${width}×${height}: ${JSON.stringify(layout)}`);
+    assert.ok(layout.detailBottom <= height + 1 && layout.detailSpace > 40, `level actions and description fit at ${width}×${height}`);
+    const fixed = () => page.evaluate(() => ['.guide-toolbar','.learn-rank','.learn-level','.learn-level-actions'].map(s => document.querySelector(s).getBoundingClientRect().top));
+    const initial = await fixed();
+    const range = await pathBox.evaluate(el => {
+      el.scrollTop = 0;
+      return el.scrollHeight - el.clientHeight;
+    });
+    assert.ok(range > 0, `levels should scroll inside their own panel at ${width}×${height}`);
+    await pathBox.hover();
+    await page.mouse.wheel(0, range + 300);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.learn-path-scroll');
+      return el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+    }, undefined, {timeout:3500});
+    await page.mouse.wheel(0, 400);
+    await settle();
+    assert.equal(await pageBox.evaluate(el => el.scrollTop), 0);
+    assert.deepEqual(await fixed(), initial);
+    assert.equal(await pathBox.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+    assert.ok(await pathBox.evaluate(el => getComputedStyle(el).maskImage !== 'none'), 'top fade indicates previous levels');
+    assert.equal(await page.locator('.learn-level-scroll').evaluate(el => el.scrollTop), 0);
+    assert.ok(await levelButtons.last().evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.learn-path-scroll').getBoundingClientRect().bottom + 1));
+    await page.screenshot({path:path.join(out, `${label}-${width}.png`)});
+    await pathBox.evaluate(el => { el.scrollTop = 0; });
+  }
+  const awardsButton = page.getByRole('button', {name:'Achievements', exact:true});
+  async function checkAwards(done) {
+    const rank = page.locator('.learn-rank');
+    assert.equal(await rank.locator('.learn-badge').count(), 0);
+    assert.equal(await rank.locator('.learn-rank-count').textContent(), `${done} of 7 levels`);
+    assert.ok(await rank.evaluate(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const counter = rect('.learn-rank-count'), meter = rect('.learn-meter'), icon = rect('.learn-trophy');
+      return Math.abs(counter.right - meter.right) < 1 && counter.bottom <= meter.top &&
+        icon.bottom <= counter.top + 1 && Math.abs(icon.right - counter.right) < 1;
+    }), 'trophy and count are aligned above the right end of the meter');
+    await awardsButton.click();
+    const gallery = page.getByRole('dialog', { name:'Achievements', exact:true });
+    await gallery.waitFor();
+    assert.ok(await gallery.locator('li').evaluateAll(cards => {
+      const [first, second] = cards.map(card => card.getBoundingClientRect());
+      return first.top === second.top && second.left > first.left;
+    }), 'achievements form a card grid');
+    assert.equal(await gallery.locator('li.is-earned').count(), done);
+    assert.equal(await gallery.locator('li svg.level-art').count(), 7);
+    assert.ok(await gallery.locator('li p').evaluateAll(nodes => nodes.length === 7 && nodes.every(n => n.textContent.trim())));
+    await gallery.locator('li').last().scrollIntoViewIfNeeded();
+    await page.keyboard.press('Escape');
+    await gallery.waitFor({state:'detached'});
+    assert.ok(await awardsButton.evaluate(el => document.activeElement === el));
+  }
+  await checkAwards(0);
+  await checkLevels(960, 640, 'levels');
+  await checkLevels(540, 700, 'stacked');
+  await page.setViewportSize({width:1440,height:900});
+  await settle();
+
   // A long description scrolls inside its own box and starts at the top.
   const scroller = page.locator(".learn-level-scroll");
   assert.equal(await scroller.evaluate((element) => element.scrollTop), 0);
@@ -99,8 +175,8 @@ try {
     const { useLearning } = await import("/src/features/learning/model/progress.ts");
     const practice = useLearning.getState().practice;
     const level = LEVELS.find((item) => item.id === practice?.levelId);
-    const target = level?.steps[practice?.stepIndex ?? -1]?.target;
-    return { practice, step: level?.steps[practice?.stepIndex ?? -1]?.id, targets: target === undefined ? [] : [target].flat() };
+    const step = level?.steps[practice?.stepIndex ?? -1];
+    return { practice, step: step?.id, targets: [step?.area ?? step?.target ?? []].flat() };
   });
 
   // How a person carries out each step once the coach points at it.
@@ -112,14 +188,14 @@ try {
       await click('[data-learn="nav-live"]');
       if (await page.locator(".recent-projects[role=dialog]").count()) await click('[data-learn="nav-live"]');
     },
-    "orientation/guide": () => click('[data-learn="nav-guide"]'),
-    "profiles/processes": () => click('[data-learn="nav-live"]'),
     "profiles/creator": () => click('[data-learn="create-profile"]'),
     "profiles/close": () => page.getByRole("button", { name: "Close profile creation" }).click(),
     "agent-chat/chat": () => click('[data-learn="nav-home"]'),
     "agent-chat/connect": async () => {
       // Connecting a real CLI is outside a test; the agent reports ready instead.
-      assert.ok(await page.locator('[data-learn="agent-connect"]:visible').count(), "the coach points at the Connect button");
+      await click('[data-learn="agent-picker"]');
+      await page.locator('.agent-model-picker [data-learn="agent-connect"]:visible').waitFor();
+      await page.keyboard.press("Escape");
       await page.evaluate(async () => {
         const { useStore } = await import("/src/store.ts");
         const state = useStore.getState();
@@ -127,20 +203,20 @@ try {
       });
     },
     "agent-chat/picker": () => click('[data-learn="agent-picker"]'),
-    "agent-chat/draft": async () => {
-      await click('[data-learn="agent-picker"]');
-      await page.locator('[data-learn="composer"]:visible').fill("Open example.com and tell me the page title");
-    },
+    "agent-chat/draft": () => page.locator('[data-learn="composer"]:visible').fill("Open example.com and tell me the page title"),
     "proxies/list": () => click('[data-learn="nav-proxy"]'),
     "proxies/create": () => click('[data-learn="proxy-create"]'),
     "proxies/close": () => page.keyboard.press("Escape").then(async () => {
       if (await page.locator(".manual-proxy-modal").count()) await page.locator(".manual-proxy-modal").getByRole("button", { name: /Close|Back|Cancel/ }).first().click();
     }),
-    "skills/extensions": () => click('[data-learn="nav-extensions"]'),
-    "skills/skills": () => click('[data-learn="nav-skills"]'),
+    "skills/skills": async () => {
+      await click('[data-learn="nav-extensions"]');
+      await click('[data-learn="nav-skills"]');
+    },
     "skills/mine": () => click('[data-learn="skills-tab-my-skills"]'),
+    // The level opens the chat by itself.
     "automation/open": async () => {
-      await click('[data-learn="nav-home"]');
+      await click('[data-learn="new-tab"]');
       await click('[data-learn="view-automation"]');
     },
     "automation/builder": () => click('[data-learn="automation-workflows"]'),
@@ -161,12 +237,21 @@ try {
       const { practice, step, targets } = await levelOf();
       if (!practice || practice.finished) break;
       const title = await coachTitle.textContent();
+      if (step === "draft") {
+        // The model choice still lies over the message field: no shade until it is closed.
+        await coach.getByText("Another window covers the control.").waitFor();
+        assert.equal(await page.locator(".learn-shade").count(), 0);
+        await page.keyboard.press("Escape");
+      }
       if (targets.length) {
         // The coach always has something on screen to point at.
         await page.locator(".learn-spotlight").waitFor({ timeout: 2000 }).catch(async () => {
           await page.screenshot({ path: path.join(out, `fail-${levelId}-${step}.png`) });
           assert.fail(`${levelId}/${step}: none of ${targets.join(", ")} is on screen to highlight`);
         });
+        assert.equal(await page.locator(".learn-shade").count(), 1, `${levelId}/${step}: the rest of the window is dark`);
+        assert.equal(await page.locator(".learn-shade").evaluate((element) => getComputedStyle(element).pointerEvents), "none", "clicks outside the control still work");
+        if (/^(close|draft)$/.test(step)) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, `step-${levelId}-${step}.png`) }); }
         if (steps === 0) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(out, `${String(index + 2).padStart(2, "0")}-${levelId}-coach.png`) }); }
       }
       const action = doStep[`${levelId}/${step}`];
@@ -175,6 +260,7 @@ try {
       // The coach ticks the step, then shows the next one or the reward.
       await page.waitForFunction((title) => {
         const coach = document.querySelector(".learn-coach");
+        if (document.querySelector(".learn-course")) return true;
         return !coach || coach.classList.contains("is-finished") || coach.querySelector("h3")?.textContent !== title;
       }, title, { timeout: 5000 }).catch(async (error) => {
         await page.waitForTimeout(700);
@@ -183,13 +269,41 @@ try {
       });
       steps += 1;
     }
+    if (index === levelIds.length - 1) {
+      // The last level ends the whole path.
+      const course = page.getByRole("dialog", { name: "Learning complete!" });
+      await course.waitFor();
+      assert.equal(await course.locator(".learn-badge").count(), 7);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(out, "09-course-complete.png") });
+      await course.getByRole("button", { name: "Start your first task" }).click();
+      await course.waitFor({ state: "detached" });
+      const composer = page.locator('[data-learn="composer"]:visible');
+      await composer.waitFor();
+      // The task written in the chat level is still there and is not replaced.
+      assert.equal(await composer.inputValue(), "Open example.com and tell me the page title");
+      // With an empty field the example is filled in.
+      await composer.fill("");
+      await page.evaluate(async () => {
+        const { useLearning } = await import("/src/features/learning/model/progress.ts");
+        useLearning.setState({ practice: { levelId: "schedules", stepIndex: 2, finished: true, courseFinished: true } });
+      });
+      await course.getByRole("button", { name: "Start your first task" }).click();
+      await page.getByText("Example loaded.").waitFor();
+      assert.match(await composer.inputValue(), /^Open example\.com in the selected profile/);
+      await page.screenshot({ path: path.join(out, "09-first-task.png") });
+      await page.evaluate(async () => { const { useStore } = await import("/src/store.ts"); useStore.getState().setTab("guide"); });
+      console.log(`ok ${index + 1} - ${levelId}: ${steps} steps, then the final screen and the first task`);
+      break;
+    }
     await coachTitle.filter({ hasText: "Level complete!" }).waitFor();
     await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, `${String(index + 2).padStart(2, "0")}-${levelId}-done.png`) });
     const next = coach.getByRole("button", { name: /^Next level/ });
-    if (index < levelIds.length - 1) assert.ok(await next.count(), `${levelId} offers the next level`);
+    assert.ok(await next.count(), `${levelId} offers the next level`);
     await coach.getByRole("button", { name: "Back to the Guide" }).click();
     await page.locator(".learn-node.is-complete").nth(index).waitFor();
+    if (index === 1) await checkAwards(2);
     console.log(`ok ${index + 1} - ${levelId}: ${steps} steps`);
   }
   assert.equal(await page.locator(".learn-node.is-complete").count(), 7);
@@ -197,17 +311,23 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "09-all-complete.png") });
 
-  // The level card fills the column up to the window, and its buttons stay on screen,
-  // scrolled or not.
-  await page.locator(".learn-tree").evaluate((element) => element.closest(".tab-content, .guide-page")?.scrollTo?.({ top: 0 }));
+  // After earning all badges the list is still bounded and restores the selected level.
+  assert.ok(await levelButtons.last().evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.learn-path-scroll').getBoundingClientRect().bottom + 1));
+  await checkLevels(960, 640, 'completed');
+  await checkAwards(7);
+  await page.setViewportSize({width:1440, height:900});
+  await settle();
+  await pathBox.evaluate(el => { el.scrollTop = 0; });
   await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(out, "09a-top.png") });
   const playTop = await page.getByRole("button", { name: "Play again" }).boundingBox();
   assert.ok(playTop.y + playTop.height <= 900, "the level's buttons are on screen at the top of the page");
   // Scrolled to the end, the card reaches the bottom of the level path.
-  await page.locator(".learn-tree").evaluate((element) => {
-    const scroller = element.closest(".tab-content, .guide-page");
-    scroller?.scrollTo?.({ top: scroller.scrollHeight });
+  await pathBox.focus();
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.learn-path-scroll');
+    return el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   });
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(out, "09b-scrolled.png") });
@@ -219,6 +339,14 @@ try {
   await modeTab("Documentation").click();
   await page.getByRole("heading", { name: "Get started" }).waitFor();
   await page.getByRole("heading", { name: "Theory" }).scrollIntoViewIfNeeded();
+  const docsScroll = await pageBox.evaluate(el => {
+    const before = el.scrollTop;
+    el.scrollTop = before > 0 ? 0 : el.scrollHeight;
+    const moved = el.scrollTop !== before;
+    el.scrollTop = before;
+    return { moved, overflow: getComputedStyle(el).overflowY, height: el.scrollHeight, viewport: el.clientHeight };
+  });
+  assert.ok(docsScroll.moved && docsScroll.overflow === 'auto', `documentation remains page-scrollable: ${JSON.stringify(docsScroll)}`);
   assert.equal(await page.locator(".article-card").count(), 7);
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(out, "11-docs.png") });

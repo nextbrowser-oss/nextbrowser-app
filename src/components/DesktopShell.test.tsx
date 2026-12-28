@@ -2,30 +2,77 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopShell, TitlebarActions } from "./DesktopShell";
+import { ChatLiveWorkspace } from "./ChatLiveWorkspace";
+import { useSessionDock } from "../lib/sessionDock";
+import { Sidebar } from "./Sidebar";
+import { useStore } from "../store";
+import { TooltipProvider } from "../shared/ui";
 import { SidebarNavigation, SidebarSettingsButton } from "./SidebarNavigation";
 
-const fixture = vi.hoisted(() => ({ state: { sidebarCollapsed: true, authed: true, checking: false, showOnboarding: false, setSidebarCollapsed: vi.fn(), setTab: vi.fn(), workspaces: [{ id: "work", name: "Work" }], activeWorkspaceId: "work", selectWorkspace: vi.fn() } }));
-vi.mock("../store", () => ({ useStore: (select: (state: typeof fixture.state) => unknown) => select(fixture.state) }));
-afterEach(() => { cleanup(); fixture.state.checking = false; fixture.state.authed = true; delete window.nextbrowser; });
+const initial = useStore.getState();
+afterEach(() => { cleanup(); useStore.setState(initial, true); vi.unstubAllGlobals(); delete window.nextbrowser; });
 
-it("keeps the brand, version and workspace switcher in order without a sidebar toggle", () => {
-  render(<DesktopShell><aside id="app-sidebar">Navigation</aside></DesktopShell>);
-  const home = screen.getByRole("button", { name: "Back to main view" });
-  expect(home.hasAttribute("aria-haspopup")).toBe(false);
-  const brand = home.closest("header")!.querySelector(".app-titlebar-brand")!;
-  expect(brand.firstElementChild?.textContent).toBe("Nextbrowser");
-  expect(brand.lastElementChild?.textContent).toBe(`(${__APP_VERSION__})`);
-  expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
+it("opens the landing page from above the avatar without switching views", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const setTab = vi.fn();
+  const invoke = vi.fn(async () => null);
+  window.nextbrowser = { platform: "win32", invoke: invoke as never, on: vi.fn() };
+  useStore.setState({ checking: false, authed: false, showOnboarding: false, tab: "account", setTab });
+  render(<TooltipProvider><Sidebar projectsDock={null} liveDestination={null} onOpenSettings={vi.fn()} onOpenFaq={vi.fn()} /></TooltipProvider>);
+  const profile = screen.getByRole("button", { name: "Open Profile" });
+  const home = screen.getByRole("button", { name: "Open nextbrowser.com" });
+  expect(home).toBe(profile.previousElementSibling);
+  expect(home.parentElement?.firstElementChild).toBe(home);
+  expect(home.dataset.learn).not.toBe("nav-home");
+  expect(home.querySelector("img")?.getAttribute("src")).toBe("./nextbrowser-logo.svg");
   fireEvent.click(home);
-  expect(fixture.state.setTab).toHaveBeenCalledWith("chat");
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Work" }));
-  fireEvent.click(screen.getByRole("button", { name: "Work" }));
-  expect(fixture.state.selectWorkspace).toHaveBeenCalledWith("work");
+  expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://nextbrowser.com/" });
+  expect(setTab).not.toHaveBeenCalled();
 });
-it("disables workspace changes during startup", () => {
-  fixture.state.checking = true;
-  render(<DesktopShell>Loading</DesktopShell>);
-  expect((screen.getByRole("button", { name: "Switch workspace, Work" }) as HTMLButtonElement).disabled).toBe(true);
+
+function sessionTabFrom(tab: "account" | "guide") {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const conversations = [{ id: "only", title: "Only", agent: initial.agentId, messages: [], createdAt: 0, updatedAt: 0 }];
+  useStore.setState({ tab, conversations, activeConvId: { [initial.agentId]: "only" } });
+  function Workspace() {
+    const page = useStore(s => s.tab);
+    const live = useStore(s => s.tab === "live" && !!s.liveSession);
+    const dock = useSessionDock(undefined, undefined, "only", conversations);
+    return <ChatLiveWorkspace visible={page === "chat" || live} live={live} browserOpen={live} automation={false}
+      dock={dock} apps={[]} projectsRef={() => {}} chat={() => "Chat"} onToggle={() => {}}
+      liveSessions={[]} onOpenBrowser={() => {}}>Browser</ChatLiveWorkspace>;
+  }
+  render(<TooltipProvider><DesktopShell><Workspace /></DesktopShell></TooltipProvider>);
+  return screen.getByRole("tab");
+}
+
+it.each(["account", "guide"] as const)("keeps the Live split when placing the only session from %s", page => {
+  const tab = sessionTabFrom(page);
+  if (page === "account") {
+    fireEvent.contextMenu(tab);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open as" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Left" }));
+  } else {
+    fireEvent.keyDown(tab, { key: "ArrowLeft", altKey: true, shiftKey: true });
+  }
+  expect(useStore.getState().tab).toBe("live");
+  expect(screen.getAllByRole("tab", { selected: true }).map(t => t.id)).toEqual(["live-tab-chat", "live-tab-live"]);
+  expect(screen.getByRole("separator").getAttribute("aria-orientation")).toBe("vertical");
+  expect(screen.getByRole("region", { name: "Live browser" }).textContent).toBe("Browser");
+});
+
+it("returns to chat without opening Live on a regular session click from Profile", () => {
+  fireEvent.click(sessionTabFrom("account"));
+  expect(useStore.getState().tab).toBe("chat");
+  expect(screen.getByRole("tabpanel").textContent).toBe("Chat");
+  expect(screen.queryByRole("region", { name: "Live browser" })).toBeNull();
+});
+
+it("reserves the titlebar for page actions and window controls", () => {
+  render(<DesktopShell><aside id="app-sidebar">Navigation</aside></DesktopShell>);
+  const bar = screen.getByRole("banner", { name: "Application toolbar" });
+  expect(bar.querySelector("img, button")).toBeNull();
+  expect(bar.textContent).toBe("");
 });
 it("keeps page-owned actions in the global titlebar with working event handlers", () => {
   const click = vi.fn();
@@ -34,19 +81,14 @@ it("keeps page-owned actions in the global titlebar with working event handlers"
     <TitlebarActions><button onClick={click}>Community action</button></TitlebarActions>
     <main>Page</main>
   </DesktopShell>);
-  const switcher = screen.getByRole("button", { name: "Switch workspace, Work" });
-  expect(switcher.nextElementSibling?.contains(screen.getByRole("button", { name: "Feedback" }))).toBe(true);
+  expect(screen.getByRole("button", { name: "Feedback" }).closest('[role="banner"]')).toBe(screen.getByRole("banner"));
   const action = screen.getByRole("button", { name: "Community action" });
-  expect(action.closest("header")?.getAttribute("aria-label")).toBe("Application toolbar");
+  expect(action.closest('[role="banner"]')?.getAttribute("aria-label")).toBe("Application toolbar");
   expect(action.closest("main")).toBeNull();
   fireEvent.click(action);
   expect(click).toHaveBeenCalledOnce();
 });
-it("allows local sidebar navigation without an account sign-in", () => {
-  fixture.state.authed = false;
-  render(<DesktopShell>Local workspace</DesktopShell>);
-  expect((screen.getByRole("button", { name: "Back to main view" }) as HTMLButtonElement).disabled).toBe(false);
-});
+
 it("dispatches caption actions and follows OS maximize/fullscreen events", async () => {
   let publish: ((value: unknown) => void) | undefined;
   const unlisten = vi.fn();

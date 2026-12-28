@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const firefox = require('./personal-firefox.cjs');
+const safari = require('./personal-safari.cjs');
 
 const files = {bookmarks:'Bookmarks',history:'History',favicons:'Favicons',topSites:'Top Sites'};
 const categories = ['bookmarks','history','tabs','favicons','topSites'];
@@ -18,7 +19,8 @@ function browserRoots(platform = process.platform, home = os.homedir(), env = pr
     if (platform === 'win32') return {browser,dir:path.join(env.LOCALAPPDATA || path.join(home,'AppData','Local'),brand,'User Data')};
     if (platform === 'darwin') return {browser,dir:path.join(home,'Library','Application Support',brand)};
     return {browser,dir:path.join(env.XDG_CONFIG_HOME || path.join(home,'.config'),unix)};
-  }).concat(firefox.firefoxRoots(platform,home,env).map(dir => ({browser:'Firefox',dir})));
+  }).concat(firefox.firefoxRoots(platform,home,env).map(dir => ({browser:'Firefox',dir})),
+    platform === 'darwin' ? [{browser:'Safari',dir:path.join(home,'Library','Safari')}] : []);
 }
 
 async function regularFile(file) {
@@ -52,6 +54,9 @@ async function inspectSource(directory,browser,displayName) {
   const id = createHash('sha256').update(key).digest('hex');
   if (browser === 'Firefox' || (browser === 'Selected folder' && (await regularFile(path.join(dir,'places.sqlite')) || await regularFile(path.join(dir,'prefs.js'))))) {
     return {id,dir,browser:'Firefox',name:displayName || path.basename(dir),items:await firefox.inspect(dir)};
+  }
+  if (browser === 'Safari' || (browser === 'Selected folder' && (await regularFile(path.join(dir,'Bookmarks.plist')) || await regularFile(path.join(dir,'History.db'))))) {
+    return {id,dir,browser:'Safari',name:displayName || 'Safari',items:await safari.inspect(dir)};
   }
   const items = {};
   for (const kind of categories) {
@@ -106,7 +111,7 @@ async function hasPortableData(dir,kind) {
 
 async function findSources(roots = browserRoots()) {
   const sources = [];
-  const unavailable = new Set();
+  const unavailable = new Set(), needsAccess = [];
   for (const {dir,browser} of roots) {
     if (browser === 'Firefox') {
       try {
@@ -119,6 +124,11 @@ async function findSources(roots = browserRoots()) {
       } catch (e) { if (e.code !== 'ENOENT') unavailable.add(browser); }
       continue;
     }
+    if (browser === 'Safari') {
+      try { sources.push(await inspectSource(dir,browser)); }
+      catch (e) { if (e.code === 'EPERM' || e.code === 'EACCES') needsAccess.push(browser); else if (e.code !== 'ENOENT') unavailable.add(browser); }
+      continue;
+    }
     let entries;
     try { entries = await fs.readdir(dir,{withFileTypes:true}); }
     catch (e) { if (e.code !== 'ENOENT') unavailable.add(browser); continue; }
@@ -128,14 +138,6 @@ async function findSources(roots = browserRoots()) {
       catch (e) { if (e.code !== 'ENOENT') unavailable.add(browser); }
     }
   }
-  return {sources,unavailable:[...unavailable]};
+  return {sources,unavailable:[...unavailable],needsAccess};
 }
-
-async function otherBrowsers(platform = process.platform, home = os.homedir()) {
-  const detected = [];
-  if (platform === 'darwin') {
-    try { if ((await fs.lstat(path.join(home,'Library','Safari'))).isDirectory()) detected.push('Safari'); } catch { /* Optional source. */ }
-  }
-  return detected;
-}
-module.exports = {browserRoots,findSources,inspectSource,hasPortableData,otherBrowsers,files,categories};
+module.exports = {browserRoots,findSources,inspectSource,hasPortableData,files,categories};

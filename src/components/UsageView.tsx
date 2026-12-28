@@ -1,6 +1,6 @@
-import { formattingLocale, translate } from "../shared/lib/i18n";
-import { DateRangePicker, IconButton, Tooltip } from "../shared/ui";
-import { trafficTrends } from "../lib/trafficTrends";
+import { translate } from "../shared/lib/i18n";
+import { DateRangePicker, IconButton } from "../shared/ui";
+import { UsageStats, UsageSources } from "./UsageStats";
 import { useEffect, useMemo, useState } from "react";
 import { nextctlJson } from "../nextctl";
 import { useStore } from "../store";
@@ -17,17 +17,14 @@ import {
   proxyTrafficHistoryMaxDays,
   proxyTrafficHistoryPresetDays,
   proxyTrafficHistoryWindows,
+  type UsageHistory,
   type ProxyTrafficHistoryCoverage,
   type ProxyTrafficHistoryPreset,
 } from "../lib/proxyTraffic";
 import { trafficGateState } from "../lib/trafficGate";
-import { formatHistoryDateLabel } from "../lib/trafficChart";
-import {
-  humanBytes,
-  type ProxyTrafficHistory,
-  type ProxyTrafficHistoryPoint,
-} from "../types";
+import { humanBytes, type ProxyTrafficHistory } from "../types";
 import { Icon, Spinner } from "./Icon";
+import { AccountActivity, useChartPreferences } from "./AccountActivity";
 import { TrafficChart } from "./TrafficChart";
 import { GitHubConnectButton } from "./GitHubConnectButton";
 import { GitHubStarCard } from "./GitHubStarReward";
@@ -40,7 +37,7 @@ const historyRequestConcurrency = 3;
 
 interface BackendHistoryResult {
   coverage: ProxyTrafficHistoryCoverage;
-  history?: ProxyTrafficHistory;
+  history?: UsageHistory;
   loadedWindows: number;
   requestedWindows: number;
 }
@@ -81,7 +78,9 @@ async function loadBackendHistory(
         "--timezone",
         timezone,
       ]);
-      return payload.proxy_traffic_history;
+      const history = payload.proxy_traffic_history;
+      if (!Array.isArray(history?.data_points)) throw new Error("Missing usage history");
+      return history;
     }));
     for (const result of results) {
       if (result.status === "fulfilled") histories.push(result.value);
@@ -99,19 +98,6 @@ async function loadBackendHistory(
   };
 }
 
-function peakPoint(points: ProxyTrafficHistoryPoint[]): ProxyTrafficHistoryPoint | undefined {
-  return points.reduce<ProxyTrafficHistoryPoint | undefined>(
-    (peak, point) => (!peak || point.used_bytes > peak.used_bytes ? point : peak),
-    undefined,
-  );
-}
-
-function trendMark(direction?: number) {
-  if (direction == null) return null;
-  const label = (direction > 0 ? "Increased" : direction < 0 ? "Decreased" : "Unchanged") + " compared with the first half of this period";
-  return <Tooltip content={label}><span className="traffic-trend" aria-label={label}>{direction > 0 ? "↑" : direction < 0 ? "↓" : "→"}</span></Tooltip>;
-}
-
 export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
   const s = useStore();
   const today = dateValue(new Date());
@@ -121,10 +107,14 @@ export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     [],
   );
-  const [preset, setPreset] = useState<RangePreset>(7);
-  const [from, setFrom] = useState(() => shiftDate(today, -6));
-  const [to, setTo] = useState(today);
-  const [history, setHistory] = useState<ProxyTrafficHistory>();
+  const owner = inAccount && s.authed ? s.accountOwnerId || undefined : undefined;
+  const chart = useChartPreferences(owner);
+  const [range, setRange] = useState<"all" | { from: string; to: string }>();
+  const preset: RangePreset = range === "all" && accountStart ? "all" : typeof range === "object" ? "custom" : chart.config.period;
+  const from = typeof range === "object" ? range.from : preset === "all" && accountStart ? accountStart : shiftDate(today, 1 - chart.config.period);
+  const to = typeof range === "object" ? range.to : today;
+  const [loaded, setHistory] = useState<UsageHistory>();
+  const history = loaded?.from === from && loaded.to === to ? loaded : undefined;
   const [historyLoading, setHistoryLoading] = useState(true);
   const [refreshError, setRefreshError] = useState<string>();
   const [historyNotice, setHistoryNotice] = useState<string>();
@@ -173,7 +163,8 @@ export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
         setHistory(result.history);
         if (result.coverage === "partial") {
           setHistoryNotice(
-            translate("Some periods couldn't load (%1 of %2). Totals exclude them; gaps may appear as zero.", result.loadedWindows, result.requestedWindows),
+            translate(owner ? "Some periods couldn't load (%1 of %2). Missing days are excluded from totals and averages."
+              : "Some periods couldn't load (%1 of %2). Totals exclude them; gaps may appear as zero.", result.loadedWindows, result.requestedWindows),
           );
         } else if (result.coverage === "unavailable") {
           setHistoryNotice(translate("Usage history is unavailable. No history data is shown."));
@@ -190,14 +181,8 @@ export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
     return () => {
       cancelled = true;
     };
-  }, [from, historyReload, s.authed, s.accountOwnerId, timezone, to, accountStart, preset, today]);
+  }, [from, historyReload, s.authed, s.accountOwnerId, owner, timezone, to, accountStart, preset, today]);
 
-  const applyPreset = (days: ProxyTrafficHistoryPreset) => {
-    setPreset(days);
-    const currentDay = dateValue(new Date());
-    setTo(currentDay);
-    setFrom(shiftDate(currentDay, -(days - 1)));
-  };
   const refreshUsage = async () => {
     setRefreshError(undefined);
     try {
@@ -279,12 +264,48 @@ export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
       setHandoffLoading(false);
     }
   };
-  const points = history?.data_points ?? [];
-  const trends = historyNotice ? undefined : trafficTrends(points);
-  const peak = peakPoint(points);
-  const averageBytes = points.length ? (history?.total_bytes ?? 0) / points.length : 0;
-
-  return (
+  const toolbar = (
+    <div className="proxy-usage-toolbar">
+      <div className="proxy-usage-presets" role="group" aria-label={translate("Usage range")}>
+        {proxyTrafficHistoryPresetDays.map((days) => (
+          <button
+            key={days}
+            className={preset === days ? "active" : ""}
+            aria-pressed={preset === days}
+            onClick={() => { setRange(undefined); chart.save({ ...chart.config, period: days }); }}
+          >
+            {days === proxyTrafficHistoryMaxDays ? translate("1 year") : translate("%1 days", days)}
+          </button>
+        ))}
+        <DateRangePicker from={from} to={to} latest={today} selected={preset === "custom"} validRange={isProxyTrafficHistoryRangeValid}
+          onApply={(start, end) => setRange({ from: start, to: end })}/>
+        {accountStart && <button className={preset === "all" ? "active" : ""} aria-pressed={preset === "all"} onClick={() => {
+          setRange("all");
+        }}>{translate("All time")}</button>}
+      </div>
+      <IconButton label={translate("Refresh proxy usage")} hint={s.authed ? translate("Refresh proxy usage") : translate("Sign in to refresh proxy usage")}
+        size="small" appearance="plain" className="proxy-usage-refresh" disabled={s.isRefreshing || !s.authed}
+        onClick={() => void refreshUsage()}>
+        {s.isRefreshing ? <Spinner size={15} /> : <Icon name="arrow.clockwise" size={15} />}
+      </IconButton>
+    </div>
+  );
+  const notices = <>
+    {refreshError && <div role="alert" className="muted small">{refreshError}</div>}
+    {historyNotice && (
+      <div className="proxy-usage-notice">
+        <Icon name="info.circle.fill" size={14} />
+        {historyNotice}
+      </div>
+    )}
+  </>;
+  const loading = <div className="proxy-usage-loading"><Spinner size={18} /> {translate("Loading usage history…")}</div>;
+  return <>
+    {owner && <AccountActivity owner={owner} chart={chart} toolbar={toolbar} from={from} to={to}
+      traffic={history} partial={!!historyNotice}>
+      {notices}
+      {historyLoading && loading}
+    </AccountActivity>}
     <div className="page proxy-usage-page">
       <div className="claw-card control-card proxy-card proxy-usage-card">
         {s.proxy ? (
@@ -383,95 +404,26 @@ export function UsageView({ inAccount = false }: { inAccount?: boolean } = {}) {
         )}
       </div>
 
-      <section className="proxy-usage-analytics" aria-label={translate("Proxy usage")}>
-        <div className="proxy-usage-toolbar">
-          <div className="proxy-usage-presets" role="group" aria-label={translate("Usage range")}>
-            {proxyTrafficHistoryPresetDays.map((days) => (
-              <button
-                key={days}
-                className={preset === days ? "active" : ""}
-                aria-pressed={preset === days}
-                onClick={() => applyPreset(days)}
-              >
-                {days === proxyTrafficHistoryMaxDays ? translate("1 year") : translate("%1 days", days)}
-              </button>
-            ))}
-            <DateRangePicker from={from} to={to} latest={today} selected={preset === "custom"} validRange={isProxyTrafficHistoryRangeValid}
-              onApply={(start,end) => { setPreset("custom"); setFrom(start); setTo(end); }}/>
-            {accountStart && <button className={preset === "all" ? "active" : ""} aria-pressed={preset === "all"} onClick={() => {
-              setPreset("all"); setFrom(accountStart); setTo(today);
-            }}>{translate("All time")}</button>}
-          </div>
-          <IconButton label={translate("Refresh proxy usage")} hint={s.authed ? translate("Refresh proxy usage") : translate("Sign in to refresh proxy usage")}
-            size="small" appearance="plain" className="proxy-usage-refresh" disabled={s.isRefreshing || !s.authed}
-            onClick={() => void refreshUsage()}>
-            {s.isRefreshing ? <Spinner size={15} /> : <Icon name="arrow.clockwise" size={15} />}
-          </IconButton>
-        </div>
-
+      {!owner && <section className="proxy-usage-analytics" aria-label={translate("Proxy usage")}>
+        {toolbar}
         {(historyLoading || !history) && <h2>{translate("Proxy usage")}</h2>}
-        {refreshError && <div role="alert" className="muted small">{refreshError}</div>}
-        {historyNotice && (
-          <div className="proxy-usage-notice">
-            <Icon name="info.circle.fill" size={14} />
-            {historyNotice}
-          </div>
-        )}
-
-        {historyLoading ? (
-          <div className="proxy-usage-loading"><Spinner size={18} /> {translate("Loading usage history…")}</div>
-        ) : history ? (
-          <>
-
-            <div className="claw-card proxy-usage-chart-card">
-              <div className="proxy-usage-card-heading">
-                <div>
-                  <h2>{translate("Proxy usage")}</h2>
-                  <span className="muted small">{translate("Traffic over time ·")} {history.timezone}</span>
-                </div>
-                <span className="proxy-usage-source-badge">{translate("NodeMaven data")}</span>
+        {notices}
+        {historyLoading ? loading : history ? (
+          <div className="claw-card proxy-usage-chart-card">
+            <div className="proxy-usage-card-heading">
+              <div>
+                <h2>{translate("Proxy usage")}</h2>
+                <span className="muted small">{translate("Traffic over time ·")} {history.timezone}</span>
               </div>
-              <dl className="proxy-usage-kpis chart-stats">
-                <div className="proxy-usage-kpi">
-                  <dt>{translate("Traffic in range")}</dt>
-                  <dd>{trendMark(trends?.traffic)}{humanBytes(history.total_bytes)}</dd>
-                </div>
-                <div className="proxy-usage-kpi">
-                  <dt>{translate("Requests")}</dt>
-                  <dd>{trendMark(trends?.requests)}{history.total_requests.toLocaleString(formattingLocale())}</dd>
-                </div>
-                <div className="proxy-usage-kpi">
-                  <dt>{translate("Daily average")}</dt>
-                  <dd>{trendMark(trends?.traffic)}{humanBytes(averageBytes)}</dd>
-                </div>
-                <div className="proxy-usage-kpi">
-                  <dt>{translate("Peak day")}</dt>
-                  <dd>{trendMark(trends?.peak)}{peak ? humanBytes(peak.used_bytes) : "—"}
-                    {peak && <small>{formatHistoryDateLabel(peak.label)}</small>}
-                  </dd>
-                </div>
-              </dl>
-              {points.length ? (
-                <TrafficChart points={points} />
-              ) : (
-                <div className="proxy-usage-empty">{translate("No traffic recorded in this range.")}</div>
-              )}
-              {history.sources.length > 0 && (
-                <details className="proxy-usage-source-totals"><summary>{translate("Traffic source totals")}</summary>
-                  {history.sources.map((source) => (
-                    <span key={source.source}>
-                      <strong>{source.source === "browser" ? translate("Browser") : translate("Proxy")}</strong>
-                      {" "}
-                      {humanBytes(source.used_bytes)}
-                      {" · "}
-                      {source.requests.toLocaleString(formattingLocale())} {translate("req")}</span>
-                  ))}
-                </details>
-              )}
+              <span className="proxy-usage-source-badge">{translate("NodeMaven data")}</span>
             </div>
-          </>
+            <UsageStats history={history} partial={!!historyNotice} />
+            {history.data_points.length ? <TrafficChart points={history.data_points} />
+              : <div className="proxy-usage-empty">{translate("No traffic recorded in this range.")}</div>}
+            <UsageSources history={history} />
+          </div>
         ) : null}
-      </section>
+      </section>}
     </div>
-  );
+  </>;
 }

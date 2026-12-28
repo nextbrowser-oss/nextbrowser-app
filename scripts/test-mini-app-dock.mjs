@@ -31,10 +31,10 @@ export async function checkMiniAppDock(page) {
   await dragTo({x: primary.x + 4, y: primary.y + primary.height / 2});
   assert((await rect(pane)).x < (await rect(chat)).x);
   assert.equal(await guest.evaluate(view => view.getWebContentsId()), guestId);
-  const pill = await rect(page.getByRole('tab', { name: 'Open Project', exact: true }));
+  const pill = await rect(page.locator('#live-tab-chat'));
   await dragTo({x: pill.x + pill.width / 2, y: pill.y + pill.height / 2});
   assert.equal(await chat.isVisible(), false);
-  await page.getByRole('tab', { name: 'Open Project', exact: true }).click();
+  await page.locator('#live-tab-chat').click();
   await chat.waitFor({state: 'visible'});
   await tab.click();
   assert.equal(await guest.evaluate(view => view.getWebContentsId()), guestId);
@@ -43,8 +43,10 @@ export async function checkMiniAppDock(page) {
   assert.equal(await chat.isVisible(), false);
   await page.getByRole('button', { name:'Close Kanban',exact:true }).click();
   await rect(chat);
-  await page.getByRole('button', { name:'Add mini app to session' }).click();
-  await page.getByRole('dialog', {name:'Add mini app to session'}).getByRole('button', {name:'Kanban',exact:true}).click();
+  await page.locator('.live-new-session').click();
+  const picker = page.getByRole('dialog', {name:'New tab'});
+  await picker.getByRole('button', {name:'Mini Apps',exact:true}).click();
+  await picker.getByRole('button', {name:'Kanban',exact:true}).click();
   await rect(pane);
   await page.getByRole('button', { name:'Close Kanban',exact:true }).click();
   await page.getByRole('button', {name:'Open Extensions',exact:true}).click();

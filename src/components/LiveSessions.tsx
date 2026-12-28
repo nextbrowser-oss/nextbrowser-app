@@ -198,7 +198,7 @@ function ProfileCard({ session, onOpen }: { session: LiveSessionOption; onOpen: 
       event.preventDefault(); settings(event.currentTarget.querySelector<HTMLButtonElement>(".live-session-open")!);
     }
   }}>
-    <button type="button" className="live-session-open" data-profile-key={session.key} aria-label={translate("Open %1", session.label)} onClick={() => onOpen(session.key)}>
+    <button type="button" className="live-session-open" data-selected={selected ? "true" : undefined} data-profile-key={session.key} aria-label={translate("Open %1", session.label)} onClick={() => onOpen(session.key)}>
       {session.running ? <SessionPreview session={session} /> : <div className="live-session-preview"><span><ScreenIcon session={session} size={26} />{translate("Stopped · Click to open")}</span></div>}
       <span className="live-session-card-label"><strong>{session.label}</strong><small>{liveRuntimeLabel(session.target)} · {session.running ? translate("Running") : translate("Stopped")}{selected ? translate(" · Selected for chat") : ""}</small>
         {connection && <small>{connection}{profile?.country ? ` · ${profile.country.toUpperCase()}` : ""}</small>}

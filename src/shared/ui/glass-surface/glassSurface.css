@@ -1,4 +1,18 @@
-:root .shared-glass-surface { border: 0; background: var(--glass-inverse-bg); color: var(--glass-inverse-text); box-shadow: var(--glass-inverse-shadow); backdrop-filter: var(--glass-filter); }
+:root .shared-glass-surface, :root .shared-glass-surface.glass-backplate::before { border: 0; background: var(--glass-inverse-bg); color: var(--glass-inverse-text); box-shadow: var(--glass-inverse-shadow); backdrop-filter: var(--glass-filter); }
 .shared-scrollbarless { scrollbar-width: none; }
 .shared-scrollbarless::-webkit-scrollbar { display: none; width: 0; height: 0; }
-@media (prefers-reduced-transparency: reduce) { :root .shared-glass-surface { background: var(--glass-inverse-solid); backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { :root .shared-glass-surface, :root .shared-glass-surface.glass-backplate::before { background: var(--glass-inverse-solid); backdrop-filter: none; } }
+/* Keep the parent out of the backdrop chain so its flyout samples the page. */
+:root .shared-glass-surface.glass-backplate {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.glass-backplate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}

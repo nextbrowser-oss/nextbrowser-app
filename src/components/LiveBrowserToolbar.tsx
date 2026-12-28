@@ -4,6 +4,11 @@ import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from "lucide-react";
 import { IconButton, Tooltip } from "../shared/ui";
 import type { LiveBrowserAction, RemoteLiveTab } from "../remoteControl";
 
+// Internal start-page URLs carry a local capability, not an address to share.
+function newTabAddress(url?: string) {
+  return url === "about:blank" || /^http:\/\/127\.0\.0\.1:\d+\/start\/[a-f0-9]{32}\/?$/.test(url ?? "");
+}
+
 export function LiveBrowserToolbar({ tabs, currentURL, canNavigate, busy, onSelect, onAction }: {
   tabs: RemoteLiveTab[];
   currentURL: string;
@@ -16,7 +21,7 @@ export function LiveBrowserToolbar({ tabs, currentURL, canNavigate, busy, onSele
   const [draft, setDraft] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const pageURL = activeTab?.url || currentURL;
-  const address = pageURL === "about:blank" ? "" : pageURL;
+  const address = newTabAddress(pageURL) ? "" : pageURL;
   const canUseActiveTab = canNavigate && !busy && !!activeTab;
 
   function navigate(event: FormEvent) {
@@ -39,7 +44,9 @@ export function LiveBrowserToolbar({ tabs, currentURL, canNavigate, busy, onSele
     <div className="live-browser-tab-row">
       <div className="live-browser-tabs shared-scrollbarless" role="group" aria-label={translate("Browser tabs")}>
         {tabs.map(tab => {
-          const title = tab.title || (tab.url === "about:blank" ? "New tab" : tab.url) || "New tab";
+          const rawTitle = tab.title?.trim();
+          const title = newTabAddress(tab.url) && (tab.url !== "about:blank" || !rawTitle || newTabAddress(rawTitle))
+            ? translate("New tab") : rawTitle || tab.url || translate("New tab");
           return <div className="live-browser-tab" data-active={tab.active || undefined} key={tab.target_id}>
             <Tooltip content={title}>
               <button type="button" aria-pressed={!!tab.active} disabled={busy}

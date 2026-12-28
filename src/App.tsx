@@ -7,12 +7,12 @@ import { addPendingRuntimeInstall, downloadableBrowsers, runtimeInstalling } fro
 import { RuntimeInstallationProgress } from "./components/RuntimeInstallationProgress";
 import { BrowserRuntimeUpdatePrompt, ClawbrowserCloseProfilesPrompt, type BrowserRuntimeUpdateEntry } from "./components/BrowserRuntimeUpdatePrompt";
 import { InstallationProgress, InstallationSpinner } from "./components/InstallationProgress";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "./store";
 import { TitlebarActions } from "./components/DesktopShell";
 import { CommunityControls } from "./components/CommunityControls";
 import { Sidebar } from "./components/Sidebar";
-import { ChatView } from "./components/ChatView";
+import { ChatView, type ChatDrafts } from "./components/ChatView";
 import { SkillsView } from "./components/SkillsView";
 import { MiniAppsPage } from "./pages/mini-apps";
 import { LiveView } from "./components/LiveView";
@@ -79,11 +79,11 @@ import { SettingsDiagnostics } from "./components/SettingsDiagnostics";
 import { availableRuntimeUpdates, latestRuntimeOperation, type AppUpdateStatus, type BrowserRuntimeUpdateStatus, type BrowserRuntimeUpdateInstallStatus } from "./lib/settingsUpdates";
 import { settingsAttention, settingsSectionForUpdates, type SettingsSection } from "./lib/settingsSections";
 import { AutomationStudio } from "./components/AutomationStudio";
-import { MainViewNavigation } from "./components/MainViewNavigation";
 import { FeedbackModal } from "./components/FeedbackModal";
 import { feedbackPromptBlocked, feedbackPromptConfig, markFeedbackSubmitted, shouldPromptForFeedback } from "./lib/feedbackPrompt";
 import { multiloginSelectionForWorkspace } from "./lib/multiloginSelection";
 import { settingsStorage } from "./lib/settingsStorage";
+import { isLocalHome, LOCAL_HOME } from "./lib/localHome";
 import { useMiniAppLibrary, useMiniAppsOwner } from "./lib/miniAppLibrary";
 import { countWorkspaceProfiles } from "./lib/workspaceProfiles";
 
@@ -253,7 +253,7 @@ function BrowserRuntimeUpdateProgress({ status, onClose, onCancel, onRetry, onOp
         <Icon name="xmark" size={12} />
       </button></Tooltip>
       {!!progressItems?.length && <div className="runtime-install-items">{progressItems.map(item =>
-        <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} />)}</div>}
+        <RuntimeInstallationProgress key={item.runtime} item={item} onCancel={onCancel} onRetry={onRetry} />)}</div>}
       {installing && !status.items?.length && <InstallationProgress label={translate("Updating %1", status.currentName ?? "browser toolsets")} percent={status.percent} />}
     </div>
   );
@@ -607,7 +607,7 @@ function SettingsModal({
                   <div className="settings-group">
                     <div className="settings-row">
                       <span className="small">{translate("Send error reports")}</span>
-                      <Tooltip content={errorReporting.available ? ERROR_REPORTING_HINT : translate("Development builds do not send error reports.")}><label className="toggle">
+                      <Tooltip content={errorReporting.available ? translate(ERROR_REPORTING_HINT) : translate("Development builds do not send error reports.")}><label className="toggle">
                         <input
                           type="checkbox"
                           aria-label={translate("Send error reports")}
@@ -618,7 +618,7 @@ function SettingsModal({
                       </label></Tooltip>
                     </div>
                     <p className="muted small settings-group-note">
-                      {ERROR_REPORTING_HINT}
+                      {translate(ERROR_REPORTING_HINT)}
                       {!errorReporting.available && translate(" Development builds do not send error reports.")}
                     </p>
                   </div>
@@ -847,7 +847,8 @@ export function App() {
     return Number.isFinite(saved) && saved >= UI_SCALE_MIN && saved <= UI_SCALE_MAX ? saved : 1;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [liveControlsOpen, setLiveControlsOpen] = useState(false);
+  const [liveControlsAnchor, setLiveControlsAnchor] = useState<HTMLElement | null>(null);
+  const closeLiveControls = useCallback(() => setLiveControlsAnchor(null), []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateStatus>({ status: "idle" });
   const [browserRuntimeUpdates, setBrowserRuntimeUpdates] = useState<BrowserRuntimeUpdateStatus>({ status: "idle", runtimes: [] });
@@ -902,6 +903,7 @@ export function App() {
   const utilityDialog = useStore(s => s.utilityDialog);
   const setTab = useStore((s) => s.setTab);
   const activeWorkspaceId = useStore(s => s.activeWorkspaceId);
+  const localHome = useStore(isLocalHome);
   const currentMiniAppOwner = useMiniAppsOwner();
   const miniAppOwner = authed || preview === 'main' ? currentMiniAppOwner : undefined;
   // The SwipeForge app publishes through this workspace's browser profiles; a
@@ -915,14 +917,15 @@ export function App() {
   useEffect(() => {
     if (!window.nextbrowser) return;
     const profiles = (JSON.parse(miniAppProfiles) as [string, string, string][]).map(([name, runtime, label]) => ({ name, runtime, label }));
-    void invoke('mini_apps_context', { owner: miniAppOwner, workspaceId: activeWorkspaceId, profiles }).catch(console.warn);
+    void invoke('mini_apps_context', localHome ? { owner: LOCAL_HOME } :
+      { owner: miniAppOwner, workspaceId: activeWorkspaceId, profiles }).catch(console.warn);
     return window.nextbrowser.on('mini-apps:agent-open', payload => {
       const target = payload as { owner: string; workspaceId: string; id: string };
       if (miniAppOwner && target.owner === miniAppOwner && target.workspaceId === activeWorkspaceId) {
         setTab('mini-apps', { owner: miniAppOwner, id: target.id });
       }
     });
-  }, [miniAppOwner, activeWorkspaceId, miniAppProfiles, setTab]);
+  }, [localHome, miniAppOwner, activeWorkspaceId, miniAppProfiles, setTab]);
   const openPermissionChat = useCallback((id: string) => {
     const state = useStore.getState();
     if (!state.conversations.some(conv => conv.id === id && (!conv.workspaceId || conv.workspaceId === state.activeWorkspaceId))) return;
@@ -943,12 +946,17 @@ export function App() {
   const liveWorkspace = tab === "live" && !!liveSession && liveSession.workspaceId === activeWorkspaceId;
   const [hiddenBrowser, setHiddenBrowser] = useState<typeof liveSession>();
   const browserOpen = liveWorkspace && hiddenBrowser !== liveSession;
-  const dock = useSessionDock(miniAppOwner, activeWorkspaceId, selectedConversation);
-  const { focus: liveFocus, focusPanel: focusLivePanel } = dock;
+  const conversations = useStore(s => s.conversations);
+  const dock = useSessionDock(miniAppOwner, activeWorkspaceId, selectedConversation, conversations);
+  const chatDrafts = useMemo<ChatDrafts>(() => new Map(), [miniAppOwner, activeWorkspaceId]);
   const { library } = useMiniAppLibrary(miniAppOwner);
   const installed = library?.installed ?? [];
   const panels = panelIds(dock.layout);
-  const hasSessionApps = installed.some(app => panels.includes(miniPanel(app.id)));
+  function openBrowserTab(...args: Parameters<typeof openLiveSession>) {
+    setHiddenBrowser(undefined);
+    openLiveSession(...args);
+    dock.focusPanel("live");
+  }
   useEffect(() => {
     if (!library) return;
     const removed = panels.filter(panel => isMiniPanel(panel) && !library.installed.some(app => miniPanel(app.id) === panel));
@@ -984,7 +992,7 @@ export function App() {
   useEffect(() => {
     if (!liveWorkspace) setHiddenBrowser(undefined);
   }, [liveWorkspace]);
-  const automationDock = tab === "automation" && hasSessionApps;
+  const automationDock = tab === "automation";
   const chatWorkspace = tab === "chat" || liveWorkspace || automationDock;
   const bootstrap = useStore((s) => s.bootstrap);
   const showOnboarding = useStore((s) => s.showOnboarding);
@@ -1776,7 +1784,10 @@ export function App() {
       >
         <Sidebar
           projectsDock={projectsDock}
-          liveProjects={liveWorkspace ? { slot: liveProjectsSlot, showChat: () => focusLivePanel("chat") } : undefined}
+          liveProjects={liveWorkspace || tab === "chat" ? {
+            slot: liveWorkspace ? liveProjectsSlot : null,
+            showChat: () => dock.showChat(useStore.getState().activeConversation()?.id),
+          } : undefined}
           onOpenSettings={openSettingsFromButton}
           onOpenFaq={() => setFaqOpen(true)}
           onFeedback={feedbackAvailable ? () => setFeedbackOpen(true) : undefined}
@@ -1791,26 +1802,23 @@ export function App() {
           <Spinner size={12} /> {translate("Syncing workspace…")}</div>}
         <div className={"tab-content" + (tab === "skills" ? " tab-content-bleed" : "")}>
           <ChatLiveWorkspace visible={chatWorkspace} live={liveWorkspace} browserOpen={browserOpen}
-            focus={liveFocus} onFocusPanel={focusLivePanel} projectsRef={setLiveProjectsSlot}
-            layout={dock.layout} setLayout={dock.setLayout} owner={miniAppOwner} apps={installed}
-            onCloseApp={panel => dock.remove([panel])} onGuestReady={guestReady}
+            dock={dock} projectsRef={setLiveProjectsSlot} owner={miniAppOwner} apps={installed}
+            onGuestReady={guestReady} automation={automationDock} liveSessions={liveSessions} onOpenBrowser={openBrowserTab}
+            liveKey={liveKey} onLiveMenu={focusedLive ? setLiveControlsAnchor : undefined}
             onToggle={() => {
-              if (browserOpen) setLiveControlsOpen(false);
+              if (browserOpen) closeLiveControls();
               setHiddenBrowser(browserOpen ? liveSession : undefined);
             }}
-            chat={automationDock ? <AutomationStudio /> : <ChatView permission={permission} headerAccessory={backgroundTaskPills} showSessionNavigation={tab === "chat" && !hasSessionApps && !settingsOpen} />}>
+            chat={(id, active) => automationDock ? <AutomationStudio /> : <ChatView permission={permission} conversationId={id} drafts={chatDrafts}
+              onOpenBrowser={openBrowserTab} headerAccessory={active ? backgroundTaskPills : undefined} />}>
             {liveWorkspace && !focusedLive && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
             <div className={"persistent-tab-panel" + (focusedLive ? "" : " is-hidden")}>
               <LiveView active={focusedLive} requestedKey={liveKey ?? ""} profileOptions={liveSessions}
-                controlsOpen={liveControlsOpen} onControlsChange={setLiveControlsOpen} onOverview={showLiveOverview} />
+                controlsAnchor={liveControlsAnchor} onControlsClose={closeLiveControls} onOverview={showLiveOverview} />
             </div>
           </ChatLiveWorkspace>
           {tab === "skills" && <SkillsView onOpenAgentSettings={() => openSettings("agent")} />}
           {tab === "mini-apps" && <MiniAppsPage />}
-          {tab === "automation" && !automationDock && <>
-            {!settingsOpen && !utilityDialog && <MainViewNavigation />}
-            <AutomationStudio />
-          </>}
           {tab === "live" && !liveWorkspace && <LiveSessionsGrid key={activeWorkspaceId} sessions={liveSessions} onOpen={openLiveSession} />}
           {tab === "account" && <AccountProfileView onDevices={() => openSettings("devices")} />}
           {tab === "usage" && <UsageView />}

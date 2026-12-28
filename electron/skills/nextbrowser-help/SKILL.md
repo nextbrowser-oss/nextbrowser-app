@@ -30,7 +30,7 @@ Use this skill when the user asks about Nextbrowser itself: how to set it up, wh
 ### Proxies
 - The user can add their own proxy under **Personal proxies** and use it for a profile. Its traffic goes through their proxy provider instead of the Nextbrowser allowance.
 - "We couldn't set up your proxy account": the service could not prepare the managed proxy, so the profile was stopped. Try again in a minute; if it repeats, contact support with the Ref code. A profile with the user's own proxy still starts meanwhile.
-- **Allocation unavailable**: Usage could not load the account's proxy traffic. Press **Refresh**; if it stays, contact support or use an own proxy.
+- **Allocation unavailable**: **Proxy usage** could not load the account's proxy traffic. Press **Refresh proxy usage**; if it stays, contact support or use an own proxy.
 - With a VPN on, profiles may not start: they connect to their proxy directly, and a VPN in system-proxy mode does not carry them. Turn on TUN (VPN) mode in the VPN app, or let gate.nodemaven.com bypass the VPN.
 
 ### Account

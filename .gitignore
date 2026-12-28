@@ -13,4 +13,5 @@ xwin-cache
 e2e-out/
 build/live-window-helper.exe
 build/windows-runtime/
+/local-data/
 build/live-window-helper

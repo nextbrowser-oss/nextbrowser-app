@@ -57,7 +57,7 @@ it("keeps the star status and its tooltip on GitHub while Discord stays neutral"
   const discordClasses = discord.className;
   expect(github.className).toContain("community-github--missing");
   fireEvent.pointerOver(github);
-  expect((await screen.findByRole("tooltip")).textContent).toContain("Star Nextbrowser on GitHub to get 1 GB free");
+  expect((await screen.findByRole("tooltip")).textContent).toContain("Star Nextbrowser on GitHub and get 1 GB of free proxy traffic");
   fixture.githubStar = { ...status, required: false, claimed: true };
   rerender(view());
   expect(github.className).toContain("community-github--verified");
@@ -74,12 +74,22 @@ it("keeps the star status and its tooltip on GitHub while Discord stays neutral"
   await screen.findByText("Join Nextbrowser on Discord");
 });
 
+it("shows the red GitHub offer even when the server does not require a star", async () => {
+  fixture.githubStar = { ...status, required: false };
+  render(view());
+  const github = screen.getByRole("button", { name: "Star Nextbrowser on GitHub" });
+  expect(github.className).toContain("community-github--missing");
+  fireEvent.pointerOver(github);
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Star Nextbrowser on GitHub and get 1 GB of free proxy traffic");
+});
+
 it.each([undefined, null])("keeps unavailable account status neutral (%s)", async value => {
   fixture.githubStar = value;
   render(view());
   const github = screen.getByRole("button", { name: "Star Nextbrowser on GitHub" });
   expect(github.className).toContain("community-github--unknown");
-  await act(async () => {});
+  fireEvent.pointerOver(github);
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Star Nextbrowser on GitHub and get 1 GB of free proxy traffic");
 });
 
 it("retains the repository count, refresh signal and separate community destinations", async () => {

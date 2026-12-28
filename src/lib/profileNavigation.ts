@@ -1,6 +1,7 @@
 import type { Conversation } from "../types";
 import type { LiveSessionOption } from "./liveSessions";
 
+export const EDIT_LIVE_PROFILE_EVENT = "nextbrowser:edit-live-profile";
 export const PROFILE_ACTIONS_EVENT = "nextbrowser:profile-card-actions";
 export function openProfileActions(name: string, anchor: HTMLElement) {
   window.dispatchEvent(new CustomEvent(PROFILE_ACTIONS_EVENT, { detail: { name, anchor } }));

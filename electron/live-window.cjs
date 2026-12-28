@@ -1,9 +1,9 @@
-const { spawn } = require("node:child_process");
+const childProcess = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { randomUUID } = require("node:crypto");
 
 function startHelper(executable, reportFocus, onEvent = () => {}) {
-  const child = spawn(executable, [], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  const child = childProcess.spawn(executable, [], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   const lines = createInterface({ input: child.stdout });
   let pending, failure;
   const fail = error => {
@@ -139,10 +139,18 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
       width: frame.width / zoom, height: frame.height / zoom,
     };
   };
+  // macOS reports placement changes as events, which the renderer misses while
+  // it is not listening yet: the first one precedes the start reply. So every
+  // reply repeats the current placement.
+  const reply = (window, session) => ({
+    id: session.id, attached: session.attached,
+    ...(platform === "darwin" ? { visible: session.visible, frame: browserFrame(window, session.frame) } : {}),
+  });
   const windows = new WeakMap();
   const queues = new WeakMap();
   const closing = new WeakSet();
   const boundsPending = new WeakSet();
+  const boundsDirty = new WeakSet();
   const serialize = (window, operation) => {
     const next = (queues.get(window) ?? Promise.resolve()).then(operation);
     const settled = next.catch(() => undefined);
@@ -211,12 +219,14 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
               catch { /* That window closed in the meantime. */ }
             }
             if (event.event === "pointer") window.setIgnoreMouseEvents(event.passthrough === true);
+            if (event.event === "browser-frame") session.frame = event.frame ?? null;
+            if (event.event === "browser-visible") session.visible = event.visible === true;
             if (event.event === "browser-frame") window.webContents.send("live-window:frame", browserFrame(window, event.frame));
             if (event.event === "browser-visible") window.webContents.send("live-window:visible", event.visible === true);
           });
           const host = platform === "darwin" ? macWindowID(window) : Number(window.getNativeWindowHandle().readBigUInt64LE());
           const session = {
-            helper, id: randomUUID(), attached: true, layout: getLayout(), raw: layout,
+            helper, id: randomUUID(), attached: true, visible: false, frame: null, layout: getLayout(), raw: layout,
             target: { pid, executable, runtime, host },
           };
           // The attach reply and the first focus event can share a stdout chunk.
@@ -226,7 +236,7 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
             if (result.attached) {
               holdFullScreen(window, true);
               showHole(window, !session.layout.hidden);
-              return { id: session.id, attached: true };
+              return reply(window, session);
             }
             if (result.permission) {
               windows.delete(window);
@@ -266,17 +276,17 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
           holdFullScreen(window, false);
           onBrowserFocus(window, false);
           if (!result.available) return null;
-        } else if (operation === "layout") {
+        } else if (operation === "layout" || operation === "recover") {
           session.layout = getLayout();
           session.raw = layout;
           showHole(window, session.attached && !session.layout.hidden);
-          const result = await session.helper.send({ operation: "layout", layout: session.layout });
+          const result = await session.helper.send({ operation: "layout", layout: session.layout, ...(operation === "recover" ? { recover: true } : {}) });
           if (!result.available) return null;
         } else if (operation === "status") {
           const result = await session.helper.send({ operation: "status" });
           if (!result.available) return null;
         }
-        return { id: session.id, attached: session.attached };
+        return reply(window, session);
       });
     },
     close(window) {
@@ -285,15 +295,20 @@ function createLiveWindowManager({ helperPath, sessionPID, browserExecutable, on
     },
     reset(window) { return serialize(window, () => release(window)); },
     syncBounds(window) {
-      if (!windows.get(window)?.attached || boundsPending.has(window)) return;
+      if (!windows.get(window)?.attached) return;
+      boundsDirty.add(window);
+      if (boundsPending.has(window)) return;
       boundsPending.add(window);
       void serialize(window, async () => {
+        boundsDirty.delete(window);
         const session = windows.get(window);
-        if (session?.attached && !closing.has(window)) {
-          if (platform === "darwin") session.layout = layoutFor(window, session.raw);
-          await session.helper.send({ operation: "layout", layout: session.layout });
-        }
-      }).catch(error => console.warn("[live-window]", error.message)).finally(() => boundsPending.delete(window));
+        if (!session?.attached || closing.has(window)) return;
+        if (platform === "darwin") session.layout = layoutFor(window, session.raw);
+        await session.helper.send({ operation: "layout", layout: session.layout });
+      }).catch(error => console.warn("[live-window]", error.message)).finally(() => {
+        boundsPending.delete(window);
+        if (boundsDirty.has(window)) this.syncBounds(window);
+      });
     },
     hasWork(window) { return windows.has(window) || queues.has(window); },
   };

@@ -16,7 +16,7 @@
 .catalog-author { display:block; color:var(--muted); font-size:11px; line-height:1.3; overflow-wrap:anywhere; }
 .catalog-card .catalog-author { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .catalog-app-title button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
-.catalog-card p { font-size:12px; line-height:1.35; color:var(--muted); margin:4px 0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.catalog-card p { flex:0 0 auto; font-size:12px; line-height:1.35; color:var(--muted); margin:4px 0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; text-overflow:clip; }
 .catalog-card-actions,.catalog-review-links { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .catalog-card-actions { margin-top:auto; }
 .catalog-card-actions button { font-size:12px; min-height:28px; padding:4px 9px; }

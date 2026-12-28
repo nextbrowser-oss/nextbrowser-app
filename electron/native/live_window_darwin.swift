@@ -185,6 +185,7 @@ final class Attachment {
   var hiddenByHelper = false
   var focused = false
   var passthrough = false
+  var lastVisibilityChange = Date.distantPast
   var lastRaise = Date.distantPast
   var lastHostOrder = Date.distantPast
   var lastRecovery = Date.distantPast
@@ -262,6 +263,8 @@ final class Attachment {
       pid = candidate
       window = nil
       // Off the current Space, the window is adopted once it appears on it.
+      // A browser hidden by an earlier helper or by Command-H lists no windows.
+      if Layout(request["layout"]) != nil { showBrowser() }
       let deadline = Date().addingTimeInterval(1.5)
       while window == nil, Date() < deadline {
         if let found = standardWindow(pid) { adopt(found) } else { Thread.sleep(forTimeInterval: 0.1) }
@@ -288,13 +291,20 @@ final class Attachment {
     reportFocus(false)
     reportVisible(false)
     setPassthrough(false)
-    showBrowser()
+    revealBrowser()
     if alive, let window, let originalFrame { setFrame(window, originalFrame) }
     return ["available": alive]
   }
 
   func update(_ request: [String: Any]) -> [String: Any] {
     layout = Layout(request["layout"])
+    if request["recover"] as? Bool == true {
+      // The user asked for the browser again, so the automatic limit restarts.
+      recoveries = 0
+      lastRecovery = .distantPast
+      lastLookup = .distantPast
+      lastVisibilityChange = .distantPast
+    }
     fastUntil = Date().addingTimeInterval(1)
     tick(force: true)
     return ["attached": attached, "available": alive]
@@ -302,16 +312,38 @@ final class Attachment {
 
   func hideBrowser() {
     setPassthrough(false)
-    guard !hiddenByHelper, let app = NSRunningApplication(processIdentifier: pid) else { return }
-    hiddenByHelper = app.isHidden || app.hide()
-    debug("hide \(hiddenByHelper)")
+    hiddenByHelper = true
+    setBrowserHidden(true)
   }
 
   func showBrowser() {
-    guard hiddenByHelper else { return }
     hiddenByHelper = false
-    NSRunningApplication(processIdentifier: pid)?.unhide()
-    debug("unhide")
+    setBrowserHidden(false)
+  }
+
+  // macOS hides and shows an app a moment after the request, and drops a
+  // request that contradicts one still under way. So this compares the real
+  // state on every check and asks again until it matches.
+  func setBrowserHidden(_ hidden: Bool) {
+    let now = Date()
+    guard now.timeIntervalSince(lastVisibilityChange) > 0.2,
+          let app = NSRunningApplication(processIdentifier: pid), app.isHidden != hidden else { return }
+    lastVisibilityChange = now
+    visibleSince = hidden ? .distantFuture : now
+    let sent = hidden ? app.hide() : app.unhide()
+    debug("\(hidden ? "hide" : "unhide") \(sent)")
+  }
+
+  // Before this helper lets go: nothing would show the browser afterwards, so
+  // wait out a hide that is still under way.
+  func revealBrowser() {
+    let recentlyHidden = hiddenByHelper && Date().timeIntervalSince(lastVisibilityChange) < 0.5
+    hiddenByHelper = false
+    let deadline = Date().addingTimeInterval(recentlyHidden ? 0.5 : 0)
+    repeat {
+      if let app = NSRunningApplication(processIdentifier: pid), app.isHidden { app.unhide() }
+      if recentlyHidden { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+    } while Date() < deadline
   }
 
   // Nextbrowser opens its transparent panel only over a placed browser.
@@ -372,6 +404,7 @@ final class Attachment {
     }
     if processAlive, window == nil, now.timeIntervalSince(lastLookup) > 0.5 {
       lastLookup = now
+      if layout != nil, onScreenWindows().contains(where: { $0.id == host }) { showBrowser() }
       if let found = standardWindow(pid) { adopt(found) }
     }
     guard alive, let window else {

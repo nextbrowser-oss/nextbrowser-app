@@ -7,11 +7,11 @@ function localEndpoint(value) {
   return url;
 }
 
-async function connectStartPageTransport(endpoint, pageURL) {
+async function connectStartPageTransport(endpoint, pageURL, expectedPid) {
   const base = localEndpoint(endpoint);
   const page = localEndpoint(pageURL);
   if (page.protocol !== 'http:' || !/^\/start\/[a-f0-9]{32}\/$/.test(page.pathname)) throw new Error('Invalid start page.');
-  const version = await fetch(new URL('/json/version', base), { signal: AbortSignal.timeout(3000) }).then(r => r.json());
+  const version = await fetch(new URL('/json/version', base), { redirect: 'error', signal: AbortSignal.timeout(3000) }).then(r => r.json());
   const socketURL = localEndpoint(version.webSocketDebuggerUrl);
   if (socketURL.protocol !== 'ws:' || socketURL.port !== base.port) throw new Error('Invalid browser connection.');
   const socket = new WebSocket(socketURL);
@@ -73,6 +73,12 @@ async function connectStartPageTransport(endpoint, pageURL) {
       socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
       socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Browser connection failed.')); }, { once: true });
     });
+    // This socket serves home requests across tabs. Check it independently
+    // before enabling interception: the verified viewer's port may be reused.
+    if (expectedPid !== undefined) {
+      const { processInfo } = await call('SystemInfo.getProcessInfo');
+      if (!processInfo.some(p => p.type === 'browser' && p.id === expectedPid)) throw Error('Live browser changed');
+    }
     await call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }, { exclude: true }] });
     await Promise.all(sessions.values());
   } catch (error) { socket.close(); throw error; }
@@ -82,13 +88,13 @@ async function connectStartPageTransport(endpoint, pageURL) {
 function createStartPageTransports() {
   const connections = new Map();
   return {
-    async ensure(endpoint, pageURL) {
+    async ensure(endpoint, pageURL, expectedPid) {
       const current = connections.get(endpoint);
-      if (current?.pageURL === pageURL && !current.transport.closed) return;
-      current?.transport.close();
-      connections.delete(endpoint);
-      const transport = await connectStartPageTransport(endpoint, pageURL);
-      connections.set(endpoint, { pageURL, transport });
+      if (current?.pageURL === pageURL && !current.transport.closed &&
+          (expectedPid === undefined || current.pid === expectedPid)) return;
+      const transport = await connectStartPageTransport(endpoint, pageURL, expectedPid);
+      connections.get(endpoint)?.transport.close();
+      connections.set(endpoint, { pageURL, transport, pid: expectedPid });
     },
     close() { for (const c of connections.values()) c.transport.close(); connections.clear(); },
   };

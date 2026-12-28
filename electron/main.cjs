@@ -55,6 +55,7 @@ function miniAppProfilePublisher() {
 let miniAppsHost;
 function miniApps() {
   return miniAppsHost ??= require('./mini-apps/host.cjs').createHost({
+    localHome: localHome.directory,
     root: path.join(dataDir(), 'mini-apps-v1'), session, dialog, WebContentsView, BrowserWindow, workspaceApps, libraryChanged: () => emit('mini-apps:changed'),
     onInstalled: owner => { void journeyReporter.report("mini_app_installed", owner.slice("account/".length)); },
     safeStorage, openExternal: url => shell.openExternal(url), focusApp: focusMainWindow, profilePublisher: miniAppProfilePublisher(),
@@ -74,6 +75,28 @@ function miniApps() {
 const { createStartPageServer } = require('./start-page-server.cjs');
 const startPageTransports = require('./start-page-transport.cjs').createStartPageTransports();
 let startPageServer;
+function desktopStartPages() {
+  return startPageServer ??= createStartPageServer({ distDir: path.join(__dirname, '..', 'dist'), storageDir: dataDir(), requestDesktop: requestStartPageDesktop });
+}
+
+async function openDesktopHome(scope, endpoint, expectedPid) {
+  await requestStartPageDesktop(scope, { type: 'authorize' });
+  const url = await desktopStartPages().open(scope);
+  // Headless passes the endpoint checked against its attached PID. Other
+  // local viewers resolve their managed profile here as before.
+  if (scope.runtime !== 'camoufox') {
+    if (!endpoint) {
+      const args = ['--runtime', scope.runtime, ...(scope.profile === '__default' ? [] : ['--profile', scope.profile])];
+      const result = await executeNextctl([...args, 'status', '--format', 'json'], { timeoutMs: 8_000 });
+      const status = result.code === 0 ? JSON.parse(result.stdout).data : null;
+      if (!managedBrowserPID(status, scope.runtime)) throw userError('Open this local browser profile first.');
+      endpoint = status.session.endpoint;
+    }
+    await startPageTransports.ensure(endpoint, url, expectedPid);
+  }
+  return url;
+}
+
 const startPageRequests = new Map();
 function requestStartPageDesktop(scope, action) {
   return new Promise((resolve, reject) => {
@@ -137,7 +160,6 @@ const { autoUpdater } = require("electron-updater");
 const { createAppUpdateDownload } = require("./app-update-download.cjs");
 const { downloadUpdateFile } = require("./update-transfer.cjs");
 const { createRuntimeInstallCoordinator } = require("./runtime-install-coordinator.cjs");
-const { CAMOUFOX_FETCH_PROGRESS_SCRIPT, camoufoxProgressReader, stripCamoufoxProgress } = require("./camoufox-progress.cjs");
 const { execFile, execFileSync, spawn } = require("node:child_process");
 const { nextctlPlatformArchive: platformNextctlArchive, runningUnderRosetta } = require("./nextctl-archive.cjs");
 const { feedbackBuildContext } = require("./app-build-info.cjs");
@@ -145,6 +167,7 @@ const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const localHome = require('./local-home.cjs').createLocalHome(app);
 const windowsSetup = require("./windows-setup.cjs");
 const macSetup = require("./macos-setup.cjs");
 const windowsSetupFolder = process.platform === "win32" && windowsSetup.sessionDirectory(process.argv);
@@ -188,6 +211,12 @@ const checkingWindowClose = new WeakSet();
 const allowedWindowClose = new WeakSet();
 const isDevPackage = app.isPackaged && require("../package.json").nextBrowserBuildChannel === "dev";
 const isDevBuild = !app.isPackaged || isDevPackage;
+const headlessLive = isDevBuild && process.platform === 'win32' && process.env.NEXTBROWSER_HEADLESS_LIVE === '1'
+  ? require('./headless-live.cjs').createHeadlessLive({
+      scopeFor: (sender, workspaceId) => miniApps().agentScope(sender, workspaceId),
+      execute: args => executeNextctl(args),
+      resolveStartPage: (sender, target, endpoint, pid) => openDesktopHome({ sender, ...target, profile: target.profile || '__default' }, endpoint, pid),
+    }) : null;
 // Display branding must not move existing account/session storage.
 const existingUserDataPath = app.getPath("userData");
 const existingSessionDataPath = app.getPath("sessionData");
@@ -208,6 +237,7 @@ const { agentWorkspaceDir } = require("./agent-workspace.cjs");
 const { APP_SETTINGS_FILE, createAppSettings, writeFileAtomic } = require("./app-settings.cjs");
 const { parseAgentControlBody, resolveScopedProfile } = require("./agent-control-scope.cjs");
 const { createCamoufoxVenv } = require("./camoufox-python.cjs");
+const { runCamoufoxFetch, ensureCamoufoxSetup, readyCamoufoxExecutable } = require("./camoufox-setup.cjs");
 const { isAgentIntegrationInstall, newerNbcAtInstallTarget } = require("./nbc-install-guard.cjs");
 const { workspaceProjects, deleteWorkspaceProject } = require("./agent-project-control.cjs");
 const {
@@ -233,6 +263,7 @@ const {
   runCommand,
 } = require("./command-runner.cjs");
 const { terminateProcessTree } = require("./process-tree.cjs");
+const { stopLocalBrowsers } = require("./browser-quit.cjs");
 const {
   createPersonalProxy,
   deletePersonalProxy,
@@ -327,6 +358,8 @@ const { describeAutomationResult } = require("./automation-failure-report.cjs");
 const { userError } = require("./user-error.cjs");
 
 const children = new Map();
+// Stop can arrive during setup, before there is a child or a built-in run.
+const agentDispatches = new Map();
 // Agent runs the user stopped: their non-zero exit is not a failure. Runs the
 // app stopped because they took too long are a failure of their own.
 const stoppedAgentRuns = new Set();
@@ -389,7 +422,6 @@ let clawbrowserRuntimeUpdateActive = false;
 let clawbrowserRuntimeLaunches = 0;
 let nextctlInstallPromise = null;
 let verifiedNextctlBin = "";
-let camoufoxInstallPromise = null;
 let dasbrowserInstallPromise = null;
 const browserRuntimeInstallAbortControllers = new Map();
 let agentControlServer = null;
@@ -545,6 +577,8 @@ const journeyReporter = require("./journey.cjs").createJourneyReporter({
 let appQuitting = false;
 let quittingForUpdate = false;
 let quitFlushStarted = false;
+let browserStopPromise = null;
+let browsersStopped = false;
 
 function systemVersion() {
   try {
@@ -1042,6 +1076,7 @@ async function run(binary, args, extraEnv = {}, options = {}) {
     maxBuffer: 32 * 1024 * 1024,
     requestId: options.requestId,
     timeoutMs: options.timeoutMs,
+    signal: options.signal,
     onStdout: options.onStdout,
     onStderr: options.onStderr,
     ...(observed ? { onSettled: (settled) => { outcome = settled; } } : {}),
@@ -1304,9 +1339,13 @@ async function executeNextctlRaw(commandArgs, options = {}) {
           accountForLaunch: runtimeBackendEndpoint, writeTotals: personalProxyOutbox.write, nativeProxyMeters,
         }).catch(() => undefined)
       : undefined;
+    // Quitting cancels commands by request id, so every launch needs one.
+    const launchOptions = requiresBrowserRuntime(adaptedArgs) && !options.requestId
+      ? { ...options, requestId: `launch:${randomUUID()}` } : options;
     try {
+      if (browserStopPromise && requiresBrowserRuntime(adaptedArgs)) throw userError("Nextbrowser is closing.");
       const extraEnv = { ...options.extraEnv, NBC_DESKTOP_PROXY_METER: meter?.token ?? "" };
-      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, options);
+      const result = await run(bin, ["--verify-on-start-only", ...adaptedArgs], extraEnv, launchOptions);
       if (result.code !== 0) meter?.close();
       return result;
     } catch (error) {
@@ -2247,7 +2286,8 @@ async function checkForBrowserRuntimeUpdates() {
     ...browserRuntimeUpdateStatus,
     status: "checking",
   });
-  browserRuntimeUpdateCheckPromise = installedCamoufoxExecutable().then((camoufox) => checkBrowserRuntimeUpdates({
+  browserRuntimeUpdateCheckPromise = checkBrowserRuntimeUpdates({
+    readCamoufoxExecutable: installedCamoufoxExecutable,
     fetchImpl: systemProxy.fetch,
     runtimeRoot: nextbrowserRuntimeRoot(),
     windowsClawbrowserBuild: require("../package.json").windowsClawbrowserBuild,
@@ -2257,10 +2297,9 @@ async function checkForBrowserRuntimeUpdates() {
     readDasbrowserVersion: installedDasbrowserVersion,
     isRuntimeInstalled: {
       clawbrowser: !!clawbrowserExecutable,
-      camoufox: !!camoufox,
       dasbrowser: !!resolveDasbrowserRuntime(dasbrowserRuntimeOptions()),
     },
-  })).then((status) => {
+  }).then((status) => {
     setBrowserRuntimeUpdateStatus(status);
     return status;
   }).catch((error) => {
@@ -2287,9 +2326,12 @@ function camoufoxVenvPython() {
 async function installedCamoufoxExecutable() {
   const python = camoufoxVenvPython();
   if (!fsSync.existsSync(python)) return null;
-  const result = await run(python, ["-c", "from camoufox.pkgman import camoufox_path, launch_path; print(launch_path(camoufox_path(download_if_missing=False)))"], {}, { timeoutMs: 8_000 }).catch(() => null);
-  const executable = result?.stdout.trim().split(/\r?\n/).at(-1);
-  return result?.code === 0 && executable && path.isAbsolute(executable) && fsSync.existsSync(executable) ? executable : null;
+  const executable = await readyCamoufoxExecutable({
+    python,
+    readProbe: () => fs.readFile(path.join(__dirname, "camoufox-probe.py"), "utf8"),
+    run: (file, args, options) => run(file, args, {}, options),
+  });
+  return executable && fsSync.existsSync(executable) ? executable : null;
 }
 async function findClawbrowserReleaseAsset(root) {
   const expected = process.platform === "darwin" ? "Clawbrowser.app" : process.platform === "win32" ? "clawbrowser.exe" : "clawbrowser";
@@ -2459,6 +2501,47 @@ async function windowsReleaseBrowser(extracted) {
   if (result.code !== 0) throw Error(result.stderr.trim().slice(0, 500) || "Could not extract the Clawbrowser payload");
   return path.join(extracted, "Chrome-bin", "clawbrowser.exe");
 }
+const macSetupBrowser = step => ["clawbrowser", "camoufox", "dasbrowser"].includes(step);
+// macOS setup: install a missing browser, update an outdated one, and keep a
+// current one. Returns "installed", "updated" or "existing" for the page.
+async function installSetupBrowserOnMac(id) {
+  const present = await setupBrowserExecutable(id);
+  if (!present) {
+    await prepareMissingBrowser(id);
+    return "installed";
+  }
+  const check = await checkForBrowserRuntimeUpdates().catch(() => undefined);
+  if (check?.runtimes?.find(item => item.runtime === id)?.status !== "available") return "existing";
+  const result = await runtimeInstaller().install([id]);
+  const item = result.items.find(entry => entry.runtime === id);
+  if (item?.status !== "ready") throw new Error(item?.errors?.[0]?.message || item?.message || `Could not update ${id}.`);
+  return "updated";
+}
+// Download sizes for the setup's component list, in bytes; unknown sizes are left out.
+async function setupComponentSizes() {
+  const head = async url => {
+    const response = await systemProxy.fetch(url, { method: "HEAD", headers: { "User-Agent": "Nextbrowser-setup" }, signal: AbortSignal.timeout(10_000) });
+    const length = Number(response.headers.get("content-length"));
+    return response.ok && Number.isSafeInteger(length) && length > 0 ? length : undefined;
+  };
+  // Camoufox fetches the latest camoucat browser build itself; the Python packages are small beside it.
+  // Setup offers local browsers on Apple Silicon only.
+  const camoufox = async () => {
+    const response = await systemProxy.fetch("https://api.github.com/repos/daijro/camoucat/releases/latest", {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Nextbrowser-setup" }, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return undefined;
+    const asset = (await response.json()).assets?.find(item => typeof item?.name === "string" && item.name.endsWith("-mac.arm64.zip"));
+    return Number.isSafeInteger(asset?.size) && asset.size > 0 ? asset.size : undefined;
+  };
+  const clawbrowser = async () => {
+    const check = await checkForBrowserRuntimeUpdates();
+    const url = check?.runtimes?.find(item => item.runtime === "clawbrowser")?.downloadUrl;
+    return url ? head(url) : undefined;
+  };
+  const [claw, camo, das] = await Promise.all([clawbrowser(), camoufox(), officialDasbrowserDownloadUrl().then(head)]
+    .map(job => job.catch(() => undefined)));
+  return Object.fromEntries(Object.entries({ clawbrowser: claw, camoufox: camo, dasbrowser: das }).filter(([, size]) => size));
+}
 function setupBrowserExecutable(id) {
   if (id === "camoufox") return installedCamoufoxExecutable();
   if (id === "dasbrowser") return resolveDasbrowserRuntime(dasbrowserRuntimeOptions());
@@ -2548,57 +2631,45 @@ async function updateClawbrowserRuntime(latestVersion, { signal, onProgress = ()
     clawbrowserRuntimeUpdateActive = false;
   }
 }
-async function fetchCamoufoxBrowser(python, onProgress) {
-  onProgress({ phase: "downloading", percent: undefined, canCancel: false, message: "Downloading Camoufox browser data…" });
-  const result = await run(python, ["-u", "-c", CAMOUFOX_FETCH_PROGRESS_SCRIPT], {}, {
-    timeoutMs: 30 * 60 * 1000, onStderr: camoufoxProgressReader(onProgress),
-  });
-  return { ...result, stderr: stripCamoufoxProgress(result.stderr) };
+async function fetchCamoufoxBrowser(python, onProgress, signal) {
+  return runCamoufoxFetch({ python, run, signal, onProgress });
 }
-async function updateCamoufoxRuntime(latestVersion, onProgress = () => {}) {
-  const python = camoufoxVenvPython();
-  const version = assertRuntimeReleaseVersion(latestVersion);
-  if (!launchable(python) || !(await camoufoxPythonSupported(python))) return installCamoufoxRuntime(version, onProgress);
-  onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Updating the Camoufox Python package…" });
-  const install = await run(python, [
-    "-m", "pip", "install", "--disable-pip-version-check", "--upgrade", `camoufox[geoip]==${version}`,
-  ], {}, { timeoutMs: 30 * 60 * 1000 });
-  if (install.code !== 0) throw new Error((install.stderr || install.stdout || "Camoufox package update failed.").trim());
-  const browser = await fetchCamoufoxBrowser(python, onProgress);
-  if (browser.code !== 0) throw new Error((browser.stderr || browser.stdout || "Camoufox browser download failed.").trim());
-}
-async function installCamoufoxRuntime(latestVersion, onProgress = () => {}) {
-  if (camoufoxInstallPromise) return camoufoxInstallPromise;
-  const version = assertRuntimeReleaseVersion(latestVersion);
+async function updateCamoufoxRuntime(latestVersion, onProgress = () => {}, signal, missingOnly = false) {
   const python = camoufoxVenvPython();
   const venv = path.dirname(path.dirname(python));
-  camoufoxInstallPromise = (async () => {
-    // Replaces any venv an earlier attempt left, including one a Microsoft
-    // Store Python wrote where only that Python can see it.
-    await createCamoufoxVenv({
-      platform: process.platform,
-      venv,
-      venvPython: python,
-      run: (file, args, options) => run(file, args, {}, options),
-      exists: async (file) => launchable(file),
-      remove: (dir) => fs.rm(dir, { recursive: true, force: true }),
-      uvVenv: (args) => runCamoufoxUV(venv, args),
-    });
-    onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Installing the Camoufox Python package…" });
-    const packageInstall = await run(python, [
-      "-m", "pip", "install", "--disable-pip-version-check", `camoufox[geoip]==${version}`,
-    ], {}, { timeoutMs: 30 * 60 * 1000 });
-    if (packageInstall.code !== 0) throw new Error((packageInstall.stderr || packageInstall.stdout || "Camoufox package installation failed.").trim());
-    const browser = await fetchCamoufoxBrowser(python, onProgress);
-    if (browser.code !== 0) throw new Error((browser.stderr || browser.stdout || "Camoufox browser download failed.").trim());
-  })().finally(() => {
-    camoufoxInstallPromise = null;
+  const root = nextbrowserRuntimeRoot();
+  return ensureCamoufoxSetup({
+    python,
+    latestVersion,
+    missingOnly,
+    currentVersion: await installedCamoufoxVersion(root),
+    signal,
+    onProgress,
+    readProbe: () => fs.readFile(path.join(__dirname, "camoufox-probe.py"), "utf8"),
+    run: (file, args, options) => run(file, args, {}, options),
+    ensureVenv: async ({ signal: setupSignal }) => {
+      if (!launchable(python)) {
+        onProgress({ phase: "preparing", percent: undefined, canCancel: false, message: "Preparing the Camoufox Python environment…" });
+      }
+      await createCamoufoxVenv({
+        platform: process.platform,
+        venv,
+        venvPython: python,
+        run: (file, args, options) => run(file, args, {}, options),
+        // A locked interpreter is not a missing one: the latter permits
+        // removal of the venv, so propagate all other filesystem failures.
+        exists: async (file) => {
+          try { return (await fs.stat(file)).isFile(); }
+          catch (error) { if (error?.code === "ENOENT") return false; throw error; }
+        },
+        remove: (dir) => fs.rm(dir, { recursive: true, force: true }),
+        uvVenv: (args, options) => runCamoufoxUV(venv, args, { ...options, onProgress }),
+        signal: setupSignal,
+      });
+      return python;
+    },
+    fetchBrowser: (targetPython, options) => fetchCamoufoxBrowser(targetPython, options.onProgress, options.signal),
   });
-  return camoufoxInstallPromise;
-}
-async function camoufoxPythonSupported(python) {
-  const result = await run(python, ["-c", "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)"], {}, { timeoutMs: 10_000 }).catch(() => null);
-  return !!result && result.code === 0;
 }
 function camoufoxUVRelease() {
   const releases = {
@@ -2613,30 +2684,37 @@ function camoufoxUVRelease() {
   return release;
 }
 // Runs the uv the app keeps beside the Camoufox venv, downloading it first.
-async function runCamoufoxUV(venv, args) {
+async function runCamoufoxUV(venv, args, { signal, onProgress = () => {} } = {}) {
   const release = camoufoxUVRelease();
   const runtimeDir = path.dirname(venv);
   const executable = process.platform === "win32" ? "uv.exe" : "uv";
   const uv = path.join(runtimeDir, "uv", executable);
   if (!launchable(uv)) {
+    onProgress({ phase: "downloading", percent: undefined, canCancel: true, message: "Downloading the Camoufox Python installer…" });
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-camoufox-uv-"));
     try {
       const archive = path.join(tempDir, release.asset);
       const extracted = path.join(tempDir, "extract");
-      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive);
+      await downloadFile(`https://github.com/astral-sh/uv/releases/download/0.8.14/${release.asset}`, archive, { signal,
+        onProgress: progress => onProgress({ phase: "downloading", canCancel: true, message: "Downloading the Camoufox Python installer…", ...progress }) });
+      signal?.throwIfAborted();
+      onProgress({ phase: "installing", percent: undefined, canCancel: false, message: "Verifying and unpacking the Camoufox Python installer. This step will finish before stopping." });
       const digest = createHash("sha256").update(await fs.readFile(archive)).digest("hex");
       if (digest !== release.digest) throw new Error("Camoufox Python installer checksum verification failed.");
       await extractArchive(archive, release.asset.endsWith(".zip") ? "zip" : "tar", extracted);
+      signal?.throwIfAborted();
       const source = findBinaryUnderRoots(executable, [extracted]);
       if (!source) throw new Error("Camoufox Python installer did not contain uv.");
       await fs.mkdir(path.dirname(uv), { recursive: true });
       await fs.copyFile(source, uv);
       if (process.platform !== "win32") await fs.chmod(uv, 0o700);
+      signal?.throwIfAborted();
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-  return run(uv, args, {}, { timeoutMs: 15 * 60 * 1000 });
+  onProgress({ phase: "downloading", percent: undefined, canCancel: true, message: "Preparing a compatible Camoufox Python environment…" });
+  return run(uv, args, {}, { timeoutMs: 15 * 60 * 1000, signal });
 }
 async function installedBrowserRuntimeVersion(runtime) {
   if (runtime === "clawbrowser") {
@@ -2651,19 +2729,21 @@ async function installedBrowserRuntimeVersion(runtime) {
 function runtimeInstaller() {
   if (!browserRuntimeInstaller) browserRuntimeInstaller = createRuntimeInstallCoordinator({
     checkForUpdates: checkForBrowserRuntimeUpdates,
-    installRuntime: async (update, onProgress, signal) => {
+    installRuntime: async (update, onProgress, signal, { missingOnly } = {}) => {
       try {
         signal.throwIfAborted();
+        let targetVersion = update.latestVersion;
         if (update.runtime === "clawbrowser") await updateClawbrowserRuntime(update.latestVersion, { signal, onProgress, downloadUrl: update.downloadUrl, digest: update.digest, firstInstall: update.status === "not-installed" });
         else if (update.runtime === "camoufox") {
           // Python mutates the environment. It finishes safely if cancellation
           // is requested, independently of the other browser's download.
           onProgress({ phase: "preparing", percent: undefined, canCancel: false, message: "Preparing the Camoufox Python environment…" });
-          await updateCamoufoxRuntime(update.latestVersion, onProgress);
-          if (!(await installedCamoufoxExecutable())) throw new Error("Camoufox setup finished without a browser executable.");
+          const setup = await updateCamoufoxRuntime(update.latestVersion, onProgress, signal, missingOnly);
+          targetVersion = setup.targetVersion;
         } else if (update.runtime === "dasbrowser") await ensureDasbrowserRuntime({ force: true, reportStatus: false, signal, onProgress });
+        signal.throwIfAborted();
         onProgress({ phase: "verifying", percent: undefined, canCancel: false, message: `Verifying installed ${update.name} version…` });
-        const expected = assertRuntimeReleaseVersion(update.latestVersion);
+        const expected = assertRuntimeReleaseVersion(targetVersion);
         const installed = await installedBrowserRuntimeVersion(update.runtime);
         if (!installed || compareVersions(installed, expected) < 0) throw new Error(`${update.name} was downloaded, but its installed version is still ${installed || "unknown"}.`);
       } catch (error) {
@@ -2751,22 +2831,15 @@ async function invokeCommand(command, args = {}, sender) {
       if (!available || appQuitting) return null;
       return liveWindows.handle(window, args);
     }
+    case "start_page_pins":
     case "live_start_page_url": {
       const window = sender && BrowserWindow.fromWebContents(sender);
       if (!window || !chromeWindows.has(window) || window.webContents !== sender ||
           !['clawbrowser', 'camoufox', 'dasbrowser'].includes(args.runtime) || typeof args.workspaceId !== 'string' ||
           (args.profile != null && (typeof args.profile !== 'string' || args.profile.length > 256))) throw userError('Select a browser profile in this workspace.');
       const scope = { sender, workspaceId: args.workspaceId, runtime: args.runtime, profile: args.profile || '__default' };
-      await requestStartPageDesktop(scope, { type: 'authorize' });
-      startPageServer ??= createStartPageServer({ distDir: path.join(__dirname, '..', 'dist'), storageDir: dataDir(), requestDesktop: requestStartPageDesktop });
-      const url = await startPageServer.open(scope);
-      if (args.runtime !== 'camoufox') {
-        const result = await executeNextctl(['--runtime', args.runtime, ...(args.profile ? ['--profile', args.profile] : []), 'status', '--format', 'json'], { timeoutMs: 8_000 });
-        const status = result.code === 0 ? JSON.parse(result.stdout).data : null;
-        if (!managedBrowserPID(status, args.runtime)) throw userError('Open this local browser profile first.');
-        await startPageTransports.ensure(status.session.endpoint, url);
-      }
-      return url;
+      if (command === "start_page_pins") return desktopStartPages().desktopPins(scope, args.pins, args.expectedRevision);
+      return openDesktopHome(scope);
     }
     case "start_page_response": {
       const pending = startPageRequests.get(args.id);
@@ -2788,6 +2861,7 @@ async function invokeCommand(command, args = {}, sender) {
         throw userError("Type DROP in the emergency reset dialog to confirm.");
       }
       workspaceResetInProgress = true;
+      headlessLive?.resetAll();
       try {
         cancelAllCommands();
         for (const child of children.values()) child.kill();
@@ -2849,13 +2923,19 @@ async function invokeCommand(command, args = {}, sender) {
       if (appUpdateStatus.status !== "downloaded" || quittingForUpdate || browserRuntimeInstaller?.isActive()) return false;
       try {
         // The installer takes over on quit; error reports wait for next launch.
+        // Browsers close first: the installer may end this process early.
         quittingForUpdate = true;
         await prepareScheduleQuit(BrowserWindow.getAllWindows().find(window => chromeWindows.has(window)));
+        appQuitting = true;
+        await stopBrowsersForQuit();
         errorReporter.persistSync();
         autoUpdater.quitAndInstall(process.platform === "win32", true);
         return true;
       } catch (error) {
         quittingForUpdate = false;
+        appQuitting = false;
+        browserStopPromise = null;
+        browsersStopped = false;
         reportUpdaterError(error, "install");
         return false;
       }
@@ -3637,88 +3717,107 @@ async function invokeCommand(command, args = {}, sender) {
       const bin = builtin ? "" : resolveBinary(args.binary, args.envVar);
       if (!builtin && !bin) throw userError(`${args.binary} executable not found.`);
       const conversationId = String(args.conversationId || "");
+      // Keep the reply ID reserved through cleanup of its scope file.
+      if (agentDispatches.has(args.replyId)) throw userError("An agent is already running for this reply.");
       const controlToken = randomUUID();
-      const controlURL = await ensureAgentControlServer();
-      const profileScope = new Map(
-        (Array.isArray(args.browserProfiles) ? args.browserProfiles : [])
-          .filter((item) => item && typeof item.name === "string" && ["clawbrowser", "dasbrowser", "camoufox"].includes(item.runtime))
-          .map((item) => [item.name, {
-            runtime: item.runtime,
-            conversationId,
-            ownerConversationId: typeof item.ownerConversationId === "string" ? item.ownerConversationId : "",
-            wasRunning: item.running === true,
-          }]),
-      );
-      for (const [profile, access] of profileScope) {
-        if (access.ownerConversationId) agentControlProfileOwners.set(profile, access.ownerConversationId);
-      }
-      agentControlScopes.set(controlToken, profileScope);
-      const desktop = desktopAgentContext(args.agentId, sender, args.workspaceId, args.plain);
-      const {miniApps:desktopScope, desktopSettings} = desktop;
-      const artifactScope = args.workspaceId
-        ? { workspaceId: String(args.workspaceId), conversationId, agentId: String(args.agentId || "codex"),
-          ...desktop, replyId:args.replyId }
-        : null;
-      if (artifactScope) agentControlArtifactScopes.set(controlToken, artifactScope);
-      const profileScopeDir = path.join(nextbrowserRuntimeRoot(), "chat-scopes");
-      const profileScopeFile = path.join(profileScopeDir, `${args.replyId}.json`);
-      await fs.mkdir(profileScopeDir, { recursive: true });
-      await fs.writeFile(profileScopeFile, JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection)), "utf8");
-      // A plain run is a one-shot call with nothing of the chat around it: no
-      // workspace instructions, no Clawbrowser MCP, and a working directory of
-      // its own. The X reply engine drafts this way — what it hands the model
-      // is a stranger's post, and that post must not reach a browser tool.
-      const plain = args.plain === true;
-      if (!plain && args.workspaceId) activeChatProfileScopes.set(controlToken, {
-        workspaceId: String(args.workspaceId), conversationId, profileScope, profileScopeFile,
-        multiloginSelection: args.multiloginSelection, update: Promise.resolve(),
-      });
-      const cwd = plain ? await plainRunDir() : args.workingDir;
-      if (!plain && !builtin && args.workingDir) await ensureWorkspaceInstructions(args.workingDir, String(args.browserContext || ""));
-      let agentArgs = args.args || [];
-      let stdinText = args.stdinText;
-      if (!plain && (builtin || args.agentId === 'codex' || desktopSettings.effective.harness2Recovery)) {
-        let installed;
-        // The inventory is a hint. A changed workspace or unreadable package
-        // must not prevent a chat from starting or retain its control token.
-        if (desktopScope) {
-          try { installed = miniApps().installedApps(desktopScope).map(app => app.id); }
-          catch { /* The live MCP call reports discovery errors to the agent. */ }
-        }
-        const preamble = miniAppMcp.turnContext(desktopSettings, installed) + '\n\n';
-        if (typeof stdinText === 'string' || builtin || args.agentId === 'codex') stdinText = preamble + (stdinText ?? '');
-        else if (Number.isInteger(args.promptArgIndex) && typeof agentArgs[args.promptArgIndex] === 'string') {
-          agentArgs = [...agentArgs];
-          agentArgs[args.promptArgIndex] = preamble + agentArgs[args.promptArgIndex];
-        }
-      }
-      if (args.agentId === 'claude' && desktop.comparison) agentArgs = [...miniAppMcp.claudeArgs(controlURL), ...agentArgs];
-      let customMcpEnv = {};
-      if (!plain && args.agentId === "codex") {
-        await ensureCodexTerminalProfile();
-        const nextctlBin = await resolveOrInstallNextctl();
-        if (!nextctlBin) throw new Error("nextctl is required for Clawbrowser MCP.");
-        const requestedTraceFile = activeAutomationTraceFile();
-        const supportedTraceFile = requestedTraceFile && await nextctlHasAutomationTrace(nextctlBin)
-          ? requestedTraceFile
-          : "";
-        const browserMcpArgs = codexClawbrowserMCPArgs(nextctlBin, supportedTraceFile, String(args.workspaceId || ''), desktopSettings.effective.preferWebsiteWebMCP);
-        if (artifactScope?.miniApps) browserMcpArgs.push(...miniAppMcp.codexArgs(controlURL));
-        agentArgs = [...browserMcpArgs, ...agentArgs];
-        if (args.workspaceId) {
-          const custom = codexUserMcp(await userMcp().enabled(args.workspaceId));
-          agentArgs = [...browserMcpArgs, ...custom.args, ...(args.args || [])];
-          customMcpEnv = custom.env;
-        }
-      }
-      const emitStep = (step) => { if (step) emit("agent:step", [args.replyId, step]); };
-      const emitText = (text) => emit("agent:chunk", [args.replyId, text]);
-      const claudeStream = args.stepFormat === "claude-stream-json"
-        ? createClaudeStreamDecoder({ onText: emitText, onStep: emitStep })
-        : null;
-      const codexSteps = args.stepFormat === "codex-stderr" ? createCodexStepDecoder({ onStep: emitStep }) : null;
-      const startedAt = Date.now();
+      const dispatch = new AbortController();
+      agentDispatches.set(args.replyId, dispatch);
+      let profileScopeFile;
       try {
+        const controlURL = await ensureAgentControlServer();
+        dispatch.signal.throwIfAborted();
+        const profileScope = new Map(
+          (Array.isArray(args.browserProfiles) ? args.browserProfiles : [])
+            .filter((item) => item && typeof item.name === "string" && ["clawbrowser", "dasbrowser", "camoufox"].includes(item.runtime))
+            .map((item) => [item.name, {
+              runtime: item.runtime,
+              conversationId,
+              ownerConversationId: typeof item.ownerConversationId === "string" ? item.ownerConversationId : "",
+              wasRunning: item.running === true,
+            }]),
+        );
+        for (const [profile, access] of profileScope) {
+          if (access.ownerConversationId) agentControlProfileOwners.set(profile, access.ownerConversationId);
+        }
+        agentControlScopes.set(controlToken, profileScope);
+        const desktop = desktopAgentContext(args.agentId, sender, args.workspaceId, args.plain);
+        const {miniApps:desktopScope, desktopSettings} = desktop;
+        const artifactScope = args.workspaceId
+          ? { workspaceId: String(args.workspaceId), conversationId, agentId: String(args.agentId || "codex"),
+            ...desktop, replyId:args.replyId }
+          : null;
+        if (artifactScope) agentControlArtifactScopes.set(controlToken, artifactScope);
+        const profileScopeDir = path.join(nextbrowserRuntimeRoot(), "chat-scopes");
+        await fs.mkdir(profileScopeDir, { recursive: true });
+        dispatch.signal.throwIfAborted();
+        // A restored reply ID is data, not a filename. Only clean up a file
+        // we successfully created, including when writing its contents fails.
+        const scopePath = path.join(profileScopeDir, `${randomUUID()}.json`);
+        const scopeData = JSON.stringify(mcpProfileScope(profileScope, args.multiloginSelection));
+        const scopeHandle = await fs.open(scopePath, "wx", 0o600);
+        profileScopeFile = scopePath;
+        await scopeHandle.writeFile(scopeData, "utf8").finally(() => scopeHandle.close());
+        dispatch.signal.throwIfAborted();
+        // A plain run is a one-shot call with nothing of the chat around it: no
+        // workspace instructions, no Clawbrowser MCP, and a working directory of
+        // its own. The X reply engine drafts this way — what it hands the model
+        // is a stranger's post, and that post must not reach a browser tool.
+        const plain = args.plain === true;
+        if (!plain && args.workspaceId) activeChatProfileScopes.set(controlToken, {
+          workspaceId: String(args.workspaceId), conversationId, profileScope, profileScopeFile,
+          multiloginSelection: args.multiloginSelection,
+        });
+        const cwd = plain ? await plainRunDir() : args.workingDir;
+        if (!plain && !builtin && args.workingDir) await ensureWorkspaceInstructions(args.workingDir, String(args.browserContext || ""));
+        dispatch.signal.throwIfAborted();
+        let agentArgs = args.args || [];
+        let stdinText = args.stdinText;
+        if (!plain && (builtin || args.agentId === 'codex' || desktopSettings.effective.harness2Recovery)) {
+          let installed;
+          // The inventory is a hint. A changed workspace or unreadable package
+          // must not prevent a chat from starting or retain its control token.
+          if (desktopScope) {
+            try { installed = miniApps().installedApps(desktopScope).map(app => app.id); }
+            catch { /* The live MCP call reports discovery errors to the agent. */ }
+          }
+          const preamble = miniAppMcp.turnContext(desktopSettings, installed) + '\n\n';
+          if (typeof stdinText === 'string' || builtin || args.agentId === 'codex') stdinText = preamble + (stdinText ?? '');
+          else if (Number.isInteger(args.promptArgIndex) && typeof agentArgs[args.promptArgIndex] === 'string') {
+            agentArgs = [...agentArgs];
+            agentArgs[args.promptArgIndex] = preamble + agentArgs[args.promptArgIndex];
+          }
+        }
+        if (args.agentId === 'claude' && desktop.comparison) agentArgs = [...miniAppMcp.claudeArgs(controlURL), ...agentArgs];
+        let customMcpEnv = {};
+        if (!plain && args.agentId === "codex") {
+          await ensureCodexTerminalProfile();
+          dispatch.signal.throwIfAborted();
+          const nextctlBin = await resolveOrInstallNextctl();
+          dispatch.signal.throwIfAborted();
+          if (!nextctlBin) throw new Error("nextctl is required for Clawbrowser MCP.");
+          const requestedTraceFile = activeAutomationTraceFile();
+          const supportedTraceFile = requestedTraceFile && await nextctlHasAutomationTrace(nextctlBin)
+            ? requestedTraceFile
+            : "";
+          dispatch.signal.throwIfAborted();
+          const browserMcpArgs = codexClawbrowserMCPArgs(nextctlBin, supportedTraceFile, String(args.workspaceId || ''), desktopSettings.effective.preferWebsiteWebMCP);
+          if (artifactScope?.miniApps) browserMcpArgs.push(...miniAppMcp.codexArgs(controlURL));
+          agentArgs = [...browserMcpArgs, ...agentArgs];
+          if (args.workspaceId) {
+            const custom = codexUserMcp(await userMcp().enabled(args.workspaceId));
+            agentArgs = [...browserMcpArgs, ...custom.args, ...(args.args || [])];
+            customMcpEnv = custom.env;
+          }
+        }
+        const emitStep = (step) => { if (step) emit("agent:step", [args.replyId, step]); };
+        const emitText = (text) => emit("agent:chunk", [args.replyId, text]);
+        const claudeStream = args.stepFormat === "claude-stream-json"
+          ? createClaudeStreamDecoder({ onText: emitText, onStep: emitStep })
+          : null;
+        const codexSteps = args.stepFormat === "codex-stderr" ? createCodexStepDecoder({ onStep: emitStep }) : null;
+        const startedAt = Date.now();
+        // Both runners register their live handle synchronously after this check.
+        dispatch.signal.throwIfAborted();
         if (builtin) {
           const browserProfiles = Array.isArray(args.browserProfiles) ? args.browserProfiles : [];
           const selected = browserProfiles.find((item) => item?.selected === true && profileScope.has(item.name));
@@ -3790,11 +3889,23 @@ async function invokeCommand(command, args = {}, sender) {
             emit("agent:done", [args.replyId, result.code, result.stderr, result.stdout, reason]);
           },
         });
+      } catch (error) {
+        if (!dispatch.signal.aborted) throw error;
+        const result = { code: 130, stdout: "", stderr: "", reason: "" };
+        emit("agent:done", [args.replyId, result.code, result.stderr, result.stdout, result.reason]);
+        return result;
       } finally {
+        const update = activeChatProfileScopes.get(controlToken)?.update;
         activeChatProfileScopes.delete(controlToken);
         agentControlScopes.delete(controlToken);
         agentControlArtifactScopes.delete(controlToken);
-        await fs.unlink(profileScopeFile).catch(() => undefined);
+        // A queued workspace_profile_created can still publish the scope and its file.
+        if (update) {
+          await update.catch(() => undefined);
+          agentControlScopes.delete(controlToken);
+        }
+        if (profileScopeFile) await fs.unlink(profileScopeFile).catch(() => undefined);
+        agentDispatches.delete(args.replyId);
       }
     }
     case "workflow_author_run": {
@@ -3857,7 +3968,9 @@ async function invokeCommand(command, args = {}, sender) {
         if (args.reason === "timeout") timedOutAgentRuns.add(args.replyId);
         else stoppedAgentRuns.add(args.replyId);
         await terminateProcessTree(child.pid, { includeRoot: true });
-        children.delete(args.replyId);
+        if (children.get(args.replyId) === child) children.delete(args.replyId);
+      } else {
+        agentDispatches.get(args.replyId)?.abort();
       }
       return null;
     }
@@ -4171,7 +4284,8 @@ function createWindow() {
     ...(process.platform === "win32" ? { autoHideMenuBar: true } : {}),
     ...(icon ? { icon } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, backgroundThrottling: false,
-      additionalArguments: process.platform === "darwin" ? [] : ["--nextbrowser-custom-caption"] },
+      additionalArguments: process.platform === "darwin" ? [] : ["--nextbrowser-custom-caption",
+        ...(headlessLive ? ["--nextbrowser-headless-live"] : [])] },
   });
   chromeWindows.add(window);
   if (process.platform === "win32") fitWindowSize(window, size);
@@ -4201,7 +4315,16 @@ function createWindow() {
     if (!scheduleWorker) window.webContents.send("schedule:foreground");
   });
   window.on("close", (event) => {
-    if (!nativeWindowCloseReady && liveWindows.hasWork(window)) {
+    // Quitting closes the browsers first; a second click must not skip that.
+    if (browserStopPromise && !browsersStopped) {
+      event.preventDefault();
+      return;
+    }
+    const mainWindows = BrowserWindow.getAllWindows().filter(candidate => chromeWindows.has(candidate));
+    // Outside macOS closing the last window quits the app, and quitting
+    // releases the Live browser itself, after it has been closed.
+    const quits = process.platform !== "darwin" && !appQuitting && mainWindows.length === 1;
+    if (!quits && !nativeWindowCloseReady && liveWindows.hasWork(window)) {
       event.preventDefault();
       if (nativeWindowClosing) return;
       nativeWindowClosing = true;
@@ -4213,7 +4336,6 @@ function createWindow() {
       return;
     }
     if (appQuitting || allowedWindowClose.has(window)) return;
-    const mainWindows = BrowserWindow.getAllWindows().filter(candidate => chromeWindows.has(candidate));
     if (mainWindows.length !== 1) return;
     event.preventDefault();
     if (checkingWindowClose.has(window)) return;
@@ -4280,14 +4402,18 @@ function createWindow() {
     webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
   const windowWebContentsId = window.webContents.id;
+  const contents = window.webContents;
+  if (headlessLive) contents.once('destroyed', () => headlessLive.reset(contents));
   window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
+      headlessLive?.reset(contents);
       accountActivity.owner(window, null);
       killTerminalsForWebContents(windowWebContentsId);
       if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
     }
   });
   window.webContents.on("render-process-gone", () => {
+    headlessLive?.reset(contents);
     accountActivity.owner(window, null);
     killTerminalsForWebContents(windowWebContentsId);
     if (liveWindows.hasWork(window)) void liveWindows.reset(window).catch(() => undefined);
@@ -4412,9 +4538,19 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
           if (result.code !== 0) throw Error("Account sign-in failed");
         }
       },
-      installBrowser: async id => { if (!await setupBrowserExecutable(id)) await prepareMissingBrowser(id); },
+      installBrowser: installSetupBrowserOnMac,
+      // DEV builds install beside production instead of replacing it.
+      installName: isDevPackage ? "NextBrowser DEV.app" : macSetup.appName,
       testBrowser: async id => windowsSetup.testBrowser(id, await setupBrowserExecutable(id)),
       setConsent: enabled => errorReporter.setUserEnabled(enabled),
+      componentSizes: setupComponentSizes,
+      // Back stops the browser download in flight; the app copy and sign-in steps finish first.
+      cancelInstall: step => { if (macSetupBrowser(step)) browserRuntimeInstaller?.cancel(step); },
+      // The install page's live status: the browser installer's item for that runtime.
+      progress: step => {
+        const item = macSetupBrowser(step) && browserRuntimeInstaller?.snapshot().items.find(entry => entry.runtime === step);
+        return item?.status === "installing" ? { phase: item.phase, receivedBytes: item.receivedBytes, totalBytes: item.totalBytes } : undefined;
+      },
     });
   }).catch(() => { dialog.showErrorBox("Nextbrowser Setup", "Application installation failed."); app.exit(1); });
 } else if (windowsSetupFolder) {
@@ -4493,12 +4629,35 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
           throw userError("Open Multilogin in the desktop window.");
         }
       }
+      if (command === "pick_screen_color") {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame || !win.isFocused()) {
+          throw Error("Screen picker requires the active desktop window.");
+        }
+        return require("./screen-color.cjs").pickScreenColor();
+      }
       if (command === "workspace_apps_list") {
         const win = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(win) || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
           throw Error("Workspace apps require the desktop window.");
         }
         return workspaceApps.list(args?.owner);
+      }
+      if (command === "start_page_pins" && event.senderFrame !== event.sender.mainFrame) throw Error("Shortcuts require the main desktop window.");
+      if (command === 'local_home_pins' || command === 'local_home_sessions') {
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (workspaceResetInProgress || !chromeWindows.has(window) || window.webContents !== event.sender ||
+            event.senderFrame !== event.sender.mainFrame) throw Error('Local Home requires the desktop window.');
+        return command === 'local_home_pins'
+          ? localHome.pins(event.sender, args?.pins, args?.expectedRevision)
+          : localHome.sessions(args?.content);
+      }
+      if (command === 'headless_live') {
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (!headlessLive || workspaceResetInProgress || !chromeWindows.has(window) || window.webContents !== event.sender ||
+            event.senderFrame !== event.sender.mainFrame) throw Error('Unavailable Live viewer');
+        // Never include raw URLs, browser input or subprocess errors in IPC diagnostics.
+        return headlessLive.invoke(event.sender, args ?? {}).catch(() => { throw Error('Could not operate the local Live viewer'); });
       }
       if (command === "app_input_languages" || command === "app_set_interface_language") {
         const owner = BrowserWindow.fromWebContents(event.sender);
@@ -4538,6 +4697,7 @@ if (macBundle && (path.basename(macBundle) === macSetup.installerName || resumeM
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!chromeWindows.has(window) || event.senderFrame !== event.sender.mainFrame || window.webContents !== event.sender) throw Error("Mini apps require the desktop window.");
         const result = await miniApps().command(command, args ?? {}, window);
+        if (command === 'mini_apps_context') headlessLive?.revalidate(event.sender);
         if (command === 'mini_apps_context' && args?.owner && !window.isDestroyed()) {
           window.webContents.send('stock-mcp:settings-changed', { owner: args.owner, workspaceId: args.workspaceId });
         }
@@ -4639,6 +4799,36 @@ app.on("open-url", (event, url) => {
   event.preventDefault();
   handleDeepLink(url);
 });
+function stopLocalWork() {
+  for (const child of children.values()) child.kill();
+  for (const run of builtinAgentRuns.values()) run.abort();
+  for (const terminal of terminals.values()) terminal.process.kill();
+  terminals.clear();
+  agentControlScopes.clear();
+  agentControlArtifactScopes.clear();
+  agentControlProfileOwners.clear();
+  cancelAllCommands();
+  cancelAllAutomationRecipes();
+  cancelAllAutomationElementPicks();
+  cancelAllAutomationPageRecordings();
+}
+// nextctl starts browsers detached, so they outlive this process unless they
+// are stopped here. Agents and launches stop first: they could open another.
+function stopBrowsersForQuit() {
+  browserStopPromise ??= (async () => {
+    stopLocalWork();
+    const nextctl = verifiedNextctlBin || await resolveNextctl().catch(() => null);
+    await stopLocalBrowsers({
+      runtimeRoot: nextbrowserRuntimeRoot(),
+      nextctl: async (args, timeoutMs) => {
+        if (!nextctl) throw new Error("nextctl not found");
+        return run(nextctl, ["--verify-on-start-only", ...args], {}, { timeoutMs });
+      },
+    });
+    browsersStopped = true;
+  })();
+  return browserStopPromise;
+}
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", (event) => {
   if (gotLock && !scheduleWorker && !quittingForUpdate && !scheduleQuitPrepared) {
@@ -4649,6 +4839,14 @@ app.on("before-quit", (event) => {
     } else {
       void scheduleQuitPreparation.then(() => { if (!appQuitting) app.quit(); });
     }
+    return;
+  }
+  // Browsers close before the app window: detaching a Live browser or hiding
+  // the app first would leave the browser alone on the screen meanwhile.
+  if (gotLock && !browsersStopped) {
+    event.preventDefault();
+    appQuitting = true;
+    void stopBrowsersForQuit().finally(() => { browsersStopped = true; app.quit(); });
     return;
   }
   if (drainingLiveWindows) {
@@ -4680,23 +4878,13 @@ app.on("before-quit", (event) => {
   clientEnvironment.stop();
   for (const socket of remoteSignalSockets.values()) socket.close();
   remoteSignalSockets.clear();
-  for (const child of children.values()) child.kill();
-  for (const run of builtinAgentRuns.values()) run.abort();
-  for (const terminal of terminals.values()) terminal.process.kill();
-  terminals.clear();
-  agentControlScopes.clear();
-  agentControlArtifactScopes.clear();
-  agentControlProfileOwners.clear();
+  stopLocalWork();
   agentControlServer?.close();
   void startPageServer?.close();
   startPageTransports.close();
   for (const pending of startPageRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Nextbrowser is closing.')); }
   startPageRequests.clear();
   agentControlServer = null;
-  cancelAllCommands();
-  cancelAllAutomationRecipes();
-  cancelAllAutomationElementPicks();
-  cancelAllAutomationPageRecordings();
 });
 app.on("will-quit", () => {
   // A scheduler handoff or reset relaunches this executable immediately.

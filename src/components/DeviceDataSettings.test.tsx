@@ -64,3 +64,16 @@ describe("deviceDataAppSetup", () => {
     expect(deviceDataAppSetup({ ...loaded, profilesLoaded: false })).toBeUndefined();
   });
 });
+
+it("localizes privacy choices in Russian", async () => {
+  const { applyLanguage } = await import("../shared/lib/i18n");
+  try {
+    await applyLanguage("ru");
+    const html = renderToStaticMarkup(<DeviceDataGroups status={status()} onChange={() => undefined} />);
+    expect(html).toContain("Язык и регион");
+    expect(html).toContain("Раскладки клавиатуры");
+    expect(html).toContain("Языки системы, региональный формат, часовой пояс");
+  } finally {
+    await applyLanguage("en");
+  }
+});

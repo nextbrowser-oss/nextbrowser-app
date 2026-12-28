@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { textContrast } from "../e2e/lib/ui-settings.mjs";
 
 // Real renderer and real clicks, with an isolated IPC host. Never download or
 // install software, contact the backend, or read the person's app profile.
@@ -18,7 +19,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || (process.platform === "win32" ? path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome"), headless: true });
-  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
   page.setDefaultTimeout(10_000);
   page.on("console", (message) => { if (message.type() === "error") console.error(message.text().slice(0, 2000)); });
   const errors = [];
@@ -84,13 +85,13 @@ try {
         if (command === "manual_proxies_list") return [];
         if (command === "app_platform") return { platform: "win32", arch: "x64" };
         if (command === "browser_runtime_install_status") return { status: "idle" };
-        if (command === "github_star_status") return { eligible: false };
+        if (command === "github_star_status") return { required:false, claimed:false, revoked:false, repoUrl:"", rewardBytes:1_000_000_000 };
         if (command === "dashboard_auth_status") return { authed: true };
         return {};
       },
     };
   });
-  await page.goto(`${url}/?preview=main`);
+  await page.goto(`${url}/?preview=main`, {timeout:30000});
   await page.locator(".sidebar-mini button > svg").first().waitFor();
   const railIcons = await page.locator(".sidebar-mini button > svg").evaluateAll((icons) => icons.map((icon) => {
     const glyph = icon.getBoundingClientRect();
@@ -101,18 +102,65 @@ try {
   const avatar = await page.getByRole("button", { name: "Open Profile", exact: true }).locator(".account-avatar").boundingBox();
   assert.ok(avatar && avatar.width === 28 && avatar.height === 28);
   for (const sizes of railIcons) assert.deepEqual(sizes, [18, 18, 40, 40]);
+  const bar = page.locator(".chat-composer-dock .composer");
+  const chat = await page.locator(".chat .overlay-scroll-area").boundingBox();
+  const brand = await page.locator(".chat-home-brand").boundingBox();
+  const home = await page.locator(".chat-home").boundingBox() ?? await bar.boundingBox();
+  assert.ok(Math.abs(brand.y + home.y + home.height - 2 * chat.y - chat.height) <= 2, "the entire empty chat group starts centered");
+  // Mount saved history without contacting an agent. Opening a thread is not a first send.
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/store.ts");
+    const current = useStore.getState().activeConversation();
+    const saved = { id: "saved", role: "user", text: "Earlier message", status: "done", createdAt: 1 };
+    useStore.setState(state => ({ conversations: state.conversations.map(c => c.id === current.id ? { ...c, messages: [saved] } : c) }));
+  });
+  await page.getByText("Earlier message", { exact: true }).waitFor();
+  assert.equal(await bar.evaluate(el => el.closest(".chat-composer-dock").getAnimations().length), 0);
   for (const [width, height] of [[1280, 900], [600, 760], [900, 480], [600, 480]]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const rail = await page.locator("#app-sidebar").boundingBox();
     const input = await page.locator(".chat-composer-dock .composer").boundingBox();
-    const gap = rail.y + rail.height - input.y - input.height;
-    assert.ok(Math.abs(gap) <= 1, `Rail and composer bottom edges differ by ${gap}px at ${width}×${height}`);
+    const actions = await page.locator('.app-titlebar-actions').boundingBox();
+    const strip = await page.locator('.titlebar-tabs .live-workspace-pill').first().boundingBox();
+    assert.ok(actions.y > 0 && rail.y === actions.y && strip.y === actions.y && height - rail.y - rail.height === actions.y,
+      `Rail, tabs and app actions at ${width}×${height}: ${JSON.stringify({ rail, strip, actions })}`);
+    const inset = await bar.evaluate(el => parseFloat(getComputedStyle(el.closest('.chat-composer-dock')).paddingBottom));
+    assert.ok(Math.abs(height - input.y - input.height - inset) <= 1, `Composer bottom inset at ${width}×${height}`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: /^Settings(?:,|$)/ }).click();
   const modal = page.getByRole("dialog", { name: "Settings", exact: true });
   await modal.getByRole("tab", { name: "General", exact: true }).click();
   assert.equal(await modal.getByRole("group", { name: "Theme", exact: true }).count(), 0);
+  async function checkLanguagePicker() {
+    const language = modal.getByRole("combobox", { name: "Interface language", exact: true });
+    const selector = '.settings-modal .shared-select-trigger[aria-label="Interface language"]';
+    await page.mouse.move(0, 0);
+    for (const state of ["closed", "hover", "open"]) {
+      if (state === "hover") await language.hover();
+      if (state === "open") {
+        await language.click();
+        await modal.getByRole("listbox").waitFor();
+        await page.mouse.move(0, 0);
+      }
+      await page.evaluate(() => Promise.allSettled(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)));
+      const [label] = await textContrast(page, [selector + " > span"]);
+      assert.ok(label.ratio >= 4.5, `Interface language (${state}): ${JSON.stringify(label)}`);
+      assert.ok(await language.evaluate(el => getComputedStyle(el.querySelector("svg")).stroke === getComputedStyle(el).color));
+    }
+    const offsets = await modal.getByRole("listbox").getByRole("option").evaluateAll(options => options.map(option => {
+      const text = document.createRange();
+      text.selectNodeContents(option.querySelector("strong"));
+      return text.getBoundingClientRect().left - option.getBoundingClientRect().left - parseFloat(getComputedStyle(option).paddingLeft);
+    }));
+    assert.ok(offsets.length > 1 && offsets.every(x => Math.abs(x) < 1), `Language label offsets from the left edge: ${offsets}`);
+    await language.press("Escape");
+    assert.equal(await language.getAttribute("aria-expanded"), "false");
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await checkLanguagePicker();
   const themes = modal.getByRole("tab", { name: "Themes", exact: true });
   await themes.click();
   const theme = modal.getByRole("group", { name: "Theme", exact: true });
@@ -128,15 +176,35 @@ try {
   const paint = node => node.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage]);
   const initialLight = await paint(cover("Light", "light"));
   await page.screenshot({ path: "e2e-out/settings-themes.png" });
-  await modal.getByLabel("App accent", { exact: true }).fill("#42bc89");
-  await modal.getByLabel("Chat background", { exact: true }).fill("#182d24");
-  await modal.getByLabel("Your messages", { exact: true }).fill("#f0e1c0");
-  await modal.getByLabel("Agent messages", { exact: true }).fill("#20382e");
+  function themeColor(name) {
+    const swatch = modal.getByRole('button', {name, exact:true});
+    return {
+      async fill(hex) {
+        await swatch.click();
+        const studio = page.locator('.color-studio');
+        await studio.getByLabel('HEX').fill(hex);
+        await studio.getByRole('button', {name:'Apply',exact:true}).click();
+      },
+      async inputValue() {
+        await swatch.click();
+        const studio = page.locator('.color-studio');
+        const hex = await studio.getByLabel('HEX').inputValue();
+        await studio.getByRole('button', {name:'Cancel',exact:true}).click();
+        return hex.toLowerCase();
+      },
+    };
+  }
+  await themeColor("App accent").fill("#42bc89");
+  await themeColor("App background").fill("#182d24");
+  await themeColor("Your messages").fill("#f0e1c0");
+  await themeColor("Agent messages").fill("#20382e");
   await modal.getByRole("button", { name: "Dots", exact: true }).click();
   const corners = modal.getByRole("slider", { name: /Bubble corners/ });
   await corners.focus();
   await corners.press("Home");
   const preview = modal.getByRole("region", { name: "Dark chat preview" });
+  assert.equal(await preview.locator(".preview-rail > .brand-logo:first-child").count(), 1);
+  assert.equal(await preview.locator(".preview-desktop > header").count(), 0);
   assert.deepEqual(await paint(cover("Light", "light")), initialLight);
   assert.deepEqual(await paint(cover("System", "light")), initialLight);
   assert.deepEqual(await paint(cover("System", "dark")), await paint(cover("Dark", "dark")));
@@ -147,7 +215,7 @@ try {
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(24, 45, 36)");
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundSize), "14px 14px");
   assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundImage), await preview.locator(".preview-layer").evaluate(el => getComputedStyle(el).backgroundImage));
-  assert.equal(await page.locator(".app-titlebar-name").evaluate(el => getComputedStyle(el).color), "rgb(255, 255, 255)");
+  assert.equal(await page.locator(".app-titlebar").evaluate(el => getComputedStyle(el).color), "rgb(255, 255, 255)");
   // All surfaces between the chat and the wallpaper must let the same image show through.
   const paintedLayers = await messages.evaluate(el => {
     const layers = [document.querySelector(".app-titlebar")];
@@ -165,7 +233,7 @@ try {
   assert.equal(scrollbarColors[3], "rgb(66, 188, 137)");
   const thumbColor = () => messages.evaluate(el => getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundColor);
   await modal.getByRole("button", { name: "Gradient", exact: true }).click();
-  await modal.getByLabel("Gradient end").fill("#567abc");
+  await themeColor("Gradient end").fill("#567abc");
   assert.ok(await shell.evaluate(el => getComputedStyle(el).backgroundImage.includes("rgb(86, 122, 188)")));
   const image = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -178,7 +246,10 @@ try {
   await radio("Light").check();
   await waitForTheme("light");
   assert.equal(await modal.getByRole("button", { name: "Reset light appearance" }).isDisabled(), true);
-  await modal.getByLabel("App accent", { exact: true }).fill("#ce674a");
+  await modal.getByRole("tab", { name: "General", exact: true }).click();
+  await checkLanguagePicker();
+  await themes.click();
+  await themeColor("App accent").fill("#ce674a");
   assert.equal(await thumbColor(), "rgb(206, 103, 74)");
   assert.ok(await shell.evaluate(el => !getComputedStyle(el).backgroundImage.includes("data:image")));
   await page.emulateMedia({ colorScheme: "dark" });
@@ -198,10 +269,10 @@ try {
   await themes.click();
   assert.equal(await radio("Dark").isChecked(), true);
   await modal.getByRole("button", { name: "My photo", pressed: true }).waitFor();
-  assert.equal(await modal.getByLabel("App accent", { exact: true }).inputValue(), "#42bc89");
+  assert.equal(await themeColor("App accent").inputValue(), "#42bc89");
   assert.equal(await thumbColor(), "rgb(66, 188, 137)");
   const picker = modal.getByRole("combobox", { name: "Saved theme", exact: true });
-  const accent = modal.getByLabel("App accent", { exact: true });
+  const accent = themeColor("App accent");
   const saveName = modal.getByRole("button", { name: "Save", exact: true });
   const themeName = modal.getByRole("textbox", { name: "Theme name" });
   const choosePreset = async (name) => {
@@ -350,7 +421,7 @@ try {
   await modal.getByRole("button").filter({ hasText: "Proxy usage" }).click();
   await modal.getByRole("heading", { name: "Proxy usage", exact: true }).waitFor();
   await modal.getByRole("button", { name: "30 days", exact: true }).click();
-  await modal.getByText("Traffic over time", { exact: true }).waitFor();
+  await modal.getByText(/^Traffic over time · .+$/).waitFor();
   assert.equal(await modal.getByText("site0.example.com", { exact: true }).count(), 0);
   assert.equal(await modal.getByRole("columnheader", { name: "Domain" }).count(), 0);
   await page.screenshot({ path: "e2e-out/settings-proxy-usage.png" });

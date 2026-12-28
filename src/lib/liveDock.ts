@@ -1,6 +1,12 @@
 export const livePanels = ["live", "chat", "projects"] as const;
 export type MiniPanel = `mini:${string}`;
-export type LivePanel = typeof livePanels[number] | MiniPanel;
+export type SessionPanel = `session:${string}`;
+export type LivePanel = typeof livePanels[number] | MiniPanel | SessionPanel;
+export const sessionPanel = (id: string): SessionPanel => `session:${encodeURIComponent(id)}`;
+export const isSessionPanel = (value: unknown): value is SessionPanel =>
+  typeof value === "string" && /^session:[^,|/\s]+$/.test(value);
+export const isChatPanel = (panel: LivePanel): panel is "chat" | SessionPanel =>
+  panel === "chat" || isSessionPanel(panel);
 export const isMiniPanel = (value: unknown): value is MiniPanel =>
   typeof value === "string" && /^mini:(?:[a-z][a-z0-9-]{1,47}|workspace\.[a-f0-9]{64})$/.test(value);
 export const miniPanel = (id: string): MiniPanel => `mini:${id}`;
@@ -18,7 +24,7 @@ export const dockFocusKey = "nextbrowser.appearance.liveDockFocus.v1";
 export function readDockFocus(saved: string | null): LivePanel[] {
   const panels = saved?.split(",");
   if (panels && new Set(panels).size === panels.length && livePanels.every(panel => panels.includes(panel))
-    && panels.every(panel => livePanels.some(id => id === panel) || isMiniPanel(panel))) return panels as LivePanel[];
+    && panels.every(panel => livePanels.some(id => id === panel) || isMiniPanel(panel) || isSessionPanel(panel))) return panels as LivePanel[];
   return ["chat", "projects", "live"];
 }
 export const limitSplit = (percent: number) => Math.min(80, Math.max(20, Math.round(percent)));
@@ -28,7 +34,7 @@ export function readDock(saved: string | null, legacyWidth: string | null): Dock
   function valid(node: Dock | null, depth: number): boolean {
     if (!node || typeof node !== "object" || depth > 64) return false;
     if ("tabs" in node) return Array.isArray(node.tabs) && node.tabs.length > 0 && node.tabs.every(tab => {
-      if ((!livePanels.some(id => id === tab) && !isMiniPanel(tab)) || seen.has(tab)) return false;
+      if ((!livePanels.some(id => id === tab) && !isMiniPanel(tab) && !isSessionPanel(tab)) || seen.has(tab)) return false;
       seen.add(tab);
       return true;
     });
@@ -68,6 +74,17 @@ export function dockPanel(layout: Dock, panel: LivePanel, target: LivePanel, edg
   }
   const rest = without(layout, panel);
   return rest ? insert(rest) : layout;
+}
+
+/** Split a tab from its group first. An already detached tab moves alongside the other pane. */
+export function dockTarget(groups: Group[], panel: LivePanel, groupWith = false) {
+  const own = groups.find(group => group.tabs.includes(panel));
+  const others = groups.filter(group => group !== own);
+  const other = isChatPanel(panel) ? others.find(group => group.tabs.some(isChatPanel)) ?? others[0] : others[0];
+  if (groupWith) return other?.selected;
+  if (own && own.selected !== panel) return own.selected;
+  return own?.tabs.find(tab => tab !== panel && isChatPanel(tab))
+    ?? own?.tabs.find(tab => tab !== panel) ?? other?.selected;
 }
 
 export function resizeDock(node: Dock, path: string, percent: number): Dock {

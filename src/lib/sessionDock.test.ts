@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { dockFrames, dockPanel, miniPanel, panelIds, readDock, readDockFocus, resizeDock } from "./liveDock";
-import { openDockApp, removeDockApps } from "./sessionDock";
+import { openDockApp, projectSessions, removeDockApps, removeTabs } from "./sessionDock";
+import { dockTarget, sessionPanel } from "./liveDock";
+import type { Conversation } from "../types";
 
 const base = { layout: readDock(null, "59"), focus: readDockFocus(null) };
 const area = { left: 0, top: 0, width: 1009, height: 609 };
 const board = miniPanel("kanban");
 const music = miniPanel("music-player");
+
+describe("project session tabs", () => {
+  it("keeps the root and children of the current project in the current workspace", () => {
+    const conversations = [
+      { id: "main" }, { id: "child", projectId: "main" }, { id: "other" },
+      { id: "outside", projectId: "main", workspaceId: "other" },
+    ] as Conversation[];
+    const { active, sessions } = projectSessions(conversations, "child");
+    expect(active).toBe(sessionPanel("child"));
+    expect([...sessions.keys()]).toEqual(["chat", active]);
+    expect(projectSessions(conversations, "other").sessions.size).toBe(1);
+  });
+  it("round-trips session identities, splits beside a chat and regroups away from Processes", () => {
+    const id = sessionPanel("a, b/тест|c");
+    const focus = [id, ...base.focus];
+    const tabs = dockPanel(base.layout, id, "chat", "center");
+    expect(readDockFocus(focus.join(","))).toEqual(focus);
+    expect(readDock(JSON.stringify(tabs), null)).toEqual(tabs);
+    expect(dockTarget(dockFrames(tabs, area, true, focus).groups, id)).toBe("chat");
+    const layout = dockPanel(tabs, id, "chat", "bottom");
+    expect(dockTarget(dockFrames(layout, area, true, focus).groups, id, true)).toBe("chat");
+    expect(removeTabs({ layout, focus }, [id])).toEqual(base);
+  });
+});
 
 describe("session mini app panels", () => {
   it("preserves private mini app tabs in a saved split layout", () => {

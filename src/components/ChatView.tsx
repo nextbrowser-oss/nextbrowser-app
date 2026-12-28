@@ -1,7 +1,11 @@
 import { formattingLocale, translate } from "../shared/lib/i18n";
 import { glassSurfaceClassName, CommandList, FileDropArea, IconButton, OverlayScrollArea, Tooltip } from "../shared/ui";
 import "./chat.css";
-import { type ClipboardEvent, Fragment, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
+import { BrandLogo } from "./BrandLogo";
+import { ChatHome } from "./ChatHome";
+import { ChatSearch } from "./ChatSearch";
+import { workspaceLiveSessions } from "../lib/liveSessions";
+import { type ClipboardEvent, Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";
 import { SCRIPTS } from "../skillsCatalog";
@@ -28,7 +32,6 @@ import { takeGuideDraft } from "../lib/guideDraft";
 import { takeStartPageDraft } from '../lib/startPageDraft';
 import { entityNameLimits } from "../lib/entityValidation";
 import { shouldDismissModalWithEscape } from "../lib/modalKeyboard";
-import { MainViewNavigation } from "./MainViewNavigation";
 import { SessionTitle } from "./SessionTitle";
 import { matchingAgentChatCommands, parseAgentChatCommand } from "../lib/agentChatCommands";
 import { uid } from "../lib/ids";
@@ -110,31 +113,50 @@ function errorSummary(text: string): string {
 }
 
 
-export function ChatView({ headerAccessory, showSessionNavigation, permission }: { headerAccessory?: ReactNode; showSessionNavigation: boolean; permission?: AgentPermissionRequest | null }) {
+export type ChatDrafts = Map<string, { text: string; attachments: ChatAttachment[] }>;
+
+// The very first send can create a session and remount ChatView. Hand off only
+// the outgoing bar position, keyed by the queued reply, until the next paint.
+const firstSendOrigins = new Map<string, number>();
+
+export function ChatView({ headerAccessory, permission, conversationId, drafts, onOpenBrowser }: {
+  headerAccessory?: ReactNode; permission?: AgentPermissionRequest | null;
+  conversationId?: string; drafts?: ChatDrafts;
+  onOpenBrowser?: ReturnType<typeof useStore.getState>["openLiveSession"];
+}) {
   const s = useStore();
-  const agentId = s.agentId;
+  const current = s.activeConversation();
+  const conv = conversationId ? s.conversations.find(item => item.id === conversationId) : current;
+  const active = current?.id === conv?.id;
+  const agentId = conv?.agent ?? s.agentId;
   const builtinAgent = isBuiltinAgent(agentId);
-  const conv = s.activeConversation();
   const project = conv && projectRoot(conv, s.conversations);
   const messages = conv?.messages ?? [];
   const remoteOnly = conv?.executionTarget === "vps";
-  const ready = s.agentReady();
-  const agentDetected = !!s.agentVersion();
-  const agentNeedsLogin = agentDetected && s.agentLoggedIn() === false;
-  const agentError = s.agentError();
+  const runtime = s.runtime[agentId];
+  const ready = active ? s.agentReady() : !!runtime?.ready && runtime.loggedIn !== false;
+  const agentVersion = active ? s.agentVersion() : runtime?.version;
+  const agentDetected = !!agentVersion;
+  const agentNeedsLogin = agentDetected && (active ? s.agentLoggedIn() : runtime?.loggedIn) === false;
+  const agentError = active ? s.agentError() : runtime?.error;
   // Scope the running state to the active conversation: an agent-global reply
   // in another chat must not hide this composer's Send button.
   const runningReplyId = s.runtime[agentId]?.runningReplyId;
   const running = !!runningReplyId && messages.some((message) => message.id === runningReplyId);
+  const stop = () => {
+    if (active) s.stopRunning();
+    else if (running && runningReplyId) s.stopReply(runningReplyId);
+  };
   const latestCompletedAssistantId = [...messages].reverse().find((message) =>
     message.role === "assistant" && message.status === "done" && message.text.trim(),
   )?.id;
 
-  const [draft, setDraft] = useState("");
+  const conversationKey = `${agentId}:${conv?.id ?? "new"}`;
+  const [draft, setDraft] = useState(() => drafts?.get(conversationKey)?.text ?? "");
   const { skin, apply: applySkin } = useComposerSkin();
   const [editingGrid, setEditingGrid] = useState(false);
   const [guideDraftLoaded, setGuideDraftLoaded] = useState(false);
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>(() => drafts?.get(conversationKey)?.attachments ?? []);
   const [scriptOpen, setScriptOpen] = useState(false);
   const [commandNotice, setCommandNotice] = useState<string>();
   const [commandMenuDismissed, setCommandMenuDismissed] = useState(false);
@@ -145,6 +167,18 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
   const [editingReply, setEditingReply] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [actionError, setActionError] = useState<string>();
+  const openShortcut = useCallback<ReturnType<typeof useStore.getState>["openLiveSession"]>((key, pin) => {
+    const state = useStore.getState();
+    const workspace = state.workspaces.find(w => w.id === state.activeWorkspaceId);
+    // Live can suppress a missing default browser or one already represented by a named profile.
+    const targets = workspaceLiveSessions(workspace, state.profiles, state.statuses, state.profileSessions, state.defaultSession);
+    if (!pin || !targets.some(option => option.key === key && option.target.runtime === pin.runtime)) {
+      setActionError(translate("Choose a profile in this workspace"));
+      return;
+    }
+    setActionError(undefined);
+    (onOpenBrowser ?? state.openLiveSession)(key, pin);
+  }, [onOpenBrowser]);
   const [promptDetail, setPromptDetail] = useState<string | null>(null);
   const [projectCreatorOpen, setProjectCreatorOpen] = useState(false);
   const [projectAgentId, setProjectAgentId] = useState(s.agentId);
@@ -163,6 +197,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
   }, [conv?.workspaceId]);
 
   useEffect(() => {
+    if (!active) return;
     const openProjectCreator = () => {
       setProjectAgentId(useStore.getState().agentId);
       setProjectName("");
@@ -171,7 +206,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
     };
     window.addEventListener("nextbrowser:create-project", openProjectCreator);
     return () => window.removeEventListener("nextbrowser:create-project", openProjectCreator);
-  }, []);
+  }, [active]);
   useEffect(() => {
     if (!projectCreatorOpen) return;
     const dismissProjectCreator = (event: KeyboardEvent) => {
@@ -187,28 +222,70 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scriptWrapRef = useRef<HTMLDivElement>(null);
   const scriptMenuRef = useRef<HTMLDivElement>(null);
-  const conversationKey = `${agentId}:${conv?.id ?? "new"}`;
   const faqThread = useFaqThread(conversationKey, messages.at(-1)?.id);
+  const initialFaq = faqThread.answersAfter();
+  const followMessages = !!(messages.length || initialFaq.length);
+  const emptyChat = !followMessages && !conv?.terminalPreview;
+  const showModes = emptyChat && !remoteOnly;
+  const [webMode, setWebMode] = useState(false);
+  const searching = showModes && webMode;
+  useLayoutEffect(() => { setWebMode(false); }, [conversationKey, showModes, s.activeWorkspaceId, s.accountOwnerId]);
+  const firstReplyId = messages[1]?.id;
+  useLayoutEffect(() => {
+    if (!firstReplyId) return;
+    const from = firstSendOrigins.get(firstReplyId);
+    if (from === undefined) return;
+    const dock = composerRef.current?.closest(".chat-composer-dock");
+    if (!dock) return;
+    // Measure the bar, not the whole start group. Its bottom stays put while controls reflow.
+    const bar = composerRef.current?.closest(".composer");
+    if (!bar) return;
+    const shift = from - bar.getBoundingClientRect().bottom;
+    if (shift >= -1) return;
+    const move = dock.animate([{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }],
+      { duration: 340, easing: "cubic-bezier(.22, .75, .25, 1)" });
+    return () => move.cancel();
+  }, [firstReplyId]);
   const providerDraft = useRef<{ key: string; text: string; attachments: ChatAttachment[] }>();
 
-  const activateApiAgent = () => {
-    if (builtinAgent) return;
+  // Drafts only live in this workspace's in-memory map.
+  const pendingDraft = useRef({ text: draft, attachments });
+  const activateChatAgent = (next: string) => {
+    if (next === agentId) return;
     if (remoteOnly || running) throw new Error("Stop the current agent and use a local chat to change providers.");
-    let id: string;
+    let target: string;
     if (conv) {
-      id = s.changeEmptyProjectAgent(conv.id, BUILTIN_AGENT_ID) ? conv.id : s.createProjectSession(conv.id, BUILTIN_AGENT_ID);
+      target = s.changeEmptyProjectAgent(conv.id, next) ? conv.id : s.createProjectSession(conv.id, next);
+    } else if (s.conversationsForAgent(next).length) {
+      // Switching the global agent here would resume an unrelated project's chat.
+      target = s.createProject(translate("New project"), "chat", next);
     } else {
-      s.switchAgent(BUILTIN_AGENT_ID);
-      id = useStore.getState().newChat();
+      s.switchAgent(next);
+      target = "new";
     }
-    if (!id) throw new Error("Could not open an API agent session in this project.");
-    providerDraft.current = { key: `${BUILTIN_AGENT_ID}:${id}`, text: draft, attachments };
+    if (!target) throw new Error("Could not open an agent session in this project.");
+    const key = `${next}:${target}`;
+    const pending = pendingDraft.current;
+    if (pending.text || pending.attachments.length) drafts?.set(key, pending);
+    // Split panes can keep the source chat mounted when the new tab opens.
+    if (conversationId && target !== conversationId && drafts) {
+      setDraft(""); setAttachments([]); setGuideDraftLoaded(false);
+    } else {
+      providerDraft.current = { key, ...pending };
+    }
+    pendingDraft.current = { text: "", attachments: [] };
   };
 
-  useEffect(() => {
-    // A provider switch carries the unsent prompt into the new agent session.
-    // Ordinary chat navigation still clears the previous chat's draft.
-    const staged = providerDraft.current?.key === conversationKey ? providerDraft.current : undefined;
+  useLayoutEffect(() => { pendingDraft.current = { text: draft, attachments }; }, [conversationKey, draft, attachments]);
+  useLayoutEffect(() => () => {
+    if (!drafts) return;
+    const pending = pendingDraft.current;
+    if (pending.text || pending.attachments.length) drafts.set(conversationKey, pending);
+    else drafts.delete(conversationKey);
+  }, [conversationKey, drafts]);
+
+  useLayoutEffect(() => {
+    const staged = providerDraft.current?.key === conversationKey ? providerDraft.current : drafts?.get(conversationKey);
     providerDraft.current = undefined;
     setAttachments(staged?.attachments ?? []);
     setDraft(staged?.text ?? "");
@@ -219,7 +296,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
     setScriptOpen(false);
     setWorkflowDraft(null);
     setWorkflowRejection(null);
-  }, [conversationKey]);
+  }, [conversationKey, drafts]);
 
   useEffect(() => {
     if (!editingReply) return;
@@ -264,9 +341,11 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
   }, [scriptOpen]);
 
   useEffect(() => {
+    if (!active) return;
     const stageDraft = (value: string) => {
       const next = value.trim();
       if (!next) return;
+      setWebMode(false);
       setDraft(next);
       setGuideDraftLoaded(true);
       window.requestAnimationFrame(() => composerRef.current?.focus());
@@ -279,21 +358,34 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
     };
     window.addEventListener("nextbrowser:guide-draft", onGuideDraft);
     return () => window.removeEventListener("nextbrowser:guide-draft", onGuideDraft);
-  }, []);
+  }, [active]);
+
+  function appendStartDraft(text: string) {
+    setWebMode(false);
+    setDraft(current => current.trim() ? `${current}\n\n${text}` : text);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
 
   useEffect(() => {
+    if (!active) return;
     const load = () => {
       const text = takeStartPageDraft(conv?.id);
-      if (text) { setDraft(current => current.trim() ? `${current}\n\n${text}` : text); requestAnimationFrame(() => composerRef.current?.focus()); }
+      if (text) appendStartDraft(text);
     };
     load(); window.addEventListener('nextbrowser:start-page-draft', load);
     return () => window.removeEventListener('nextbrowser:start-page-draft', load);
-  }, [conv?.id]);
+  }, [active, conv?.id]);
 
   const enqueueInChat = (text: string, files: ChatAttachment[] = []) => {
     const previous = !legacyContextSent.current.has(conversationKey) && conv?.terminalPreview
       ? terminalToChatHandoff(conv.terminalPreview, s.selectedProfile) : undefined;
-    s.enqueue(text, undefined, undefined, files, chatPromptWithDeferredContext(previous, text));
+    const from = emptyChat && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ? composerRef.current?.closest(".composer")?.getBoundingClientRect().bottom : undefined;
+    const replyId = s.enqueue(text, undefined, conversationId, files, chatPromptWithDeferredContext(previous, text));
+    if (replyId && from !== undefined) {
+      firstSendOrigins.set(replyId, from);
+      window.requestAnimationFrame(() => firstSendOrigins.delete(replyId));
+    }
     if (previous) legacyContextSent.current.add(conversationKey);
   };
   const acceptCommand = (name: string) => {
@@ -318,7 +410,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
         else setCommandNotice("Project: " + (conv?.title ?? "New project"));
         break;
       case "stop":
-        if (running) s.stopRunning();
+        if (running) stop();
         else setCommandNotice(translate("This project has no running response."));
         break;
       case "retry": {
@@ -332,8 +424,8 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
       case "skills": s.setTab("skills"); break;
       case "scripts": setScriptOpen(true); break;
       case "usage": s.setTab("usage"); break;
-      case "version": setCommandNotice(agentById(agentId).name + ": " + (s.agentVersion() ?? "not connected")); break;
-      case "status": setCommandNotice(agentById(agentId).name + " · " + (running ? "responding" : ready ? "ready" : "not connected") + " · " + s.queuedCount() + " queued"); break;
+      case "version": setCommandNotice(agentById(agentId).name + ": " + (agentVersion ?? "not connected")); break;
+      case "status": setCommandNotice(agentById(agentId).name + " · " + (running ? "responding" : ready ? "ready" : "not connected") + " · " + messages.filter(m => m.status === "queued").length + " queued"); break;
     }
     setDraft(""); setGuideDraftLoaded(false); setCommandMenuDismissed(true);
   };
@@ -346,9 +438,11 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
     setCommandNotice(undefined);
     setActionError(undefined);
     const visiblePrompt = t || "Please inspect the attached file(s).";
+    enqueueInChat(visiblePrompt, attachments);
+    // The first send can replace this composer before React commits the cleared state.
+    pendingDraft.current = { text: "", attachments: [] };
     setDraft("");
     setGuideDraftLoaded(false);
-    enqueueInChat(visiblePrompt, attachments);
     setAttachments([]);
   };
 
@@ -483,14 +577,13 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
 
   return (
     <div ref={chatBoundaryRef} className="chat-layout">
-      <FileDropArea className="chat" onFiles={handleDroppedFiles} disabled={!ready}
-        unavailableLabel="Connect an agent to attach files">
+      <FileDropArea className="chat" onFiles={handleDroppedFiles} disabled={!ready || searching}
+        unavailableLabel={searching ? translate("Switch to chat to attach files") : "Connect an agent to attach files"}>
         <div className="chat-header">
-          {s.tab !== "live" && <div className={`${glassSurfaceClassName} chat-project-title`}>
+          {!drafts && s.tab !== "live" && <div className={`${glassSurfaceClassName} chat-project-title`}>
             <strong>{project?.title ?? translate("New project")}</strong>
             {conv && <SessionTitle />}
           </div>}
-          {showSessionNavigation && project && !s.utilityDialog && <MainViewNavigation />}
           <span className="spacer" />
           {remoteOnly && (
             <Tooltip content={conv?.vpsConnectionLabel
@@ -520,8 +613,18 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
           )}
           {headerAccessory && <div className="chat-header-accessories">{headerAccessory}</div>}
         </div>
-          <OverlayScrollArea contentClassName="messages" overlayClassName="chat-composer-dock" endButtonLabel="Scroll to latest message" autoFollow resetKey={conversationKey} overlay={
+          <OverlayScrollArea contentClassName="messages" className={emptyChat ? "chat-start-pane" : undefined}
+            overlayClassName={emptyChat ? "chat-composer-dock is-centered" : "chat-composer-dock"}
+            endButtonLabel={followMessages ? "Scroll to latest message" : undefined}
+            autoFollow={followMessages} resetKey={conversationKey} overlay={
             <>
+              {emptyChat && <div className="chat-home-brand">
+                <BrandLogo size={52} />
+                <div className="chat-home-wordmark">
+                  <span aria-hidden="true">Nextbrowser</span>
+                  <small className="chat-home-version">{__APP_VERSION__}</small>
+                </div>
+              </div>}
               {!ready && messages.length > 0 && (
                 <div className="chat-agent-error small" role="status">
                   <span>{agentName} · {agentNeedsLogin ? translate("Sign-in required") : builtinAgent ? translate("Not set up") : translate("Not connected")}</span>{" "}
@@ -541,7 +644,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                   <AgentInstallLink agent={agentSpec} error={agentError} surface="agent_chat" />
                 </div>
               )}
-              {guideDraftLoaded && (
+              {!searching && guideDraftLoaded && (
                 <div className="guide-draft-notice" role="status">
                   <Icon name="doc.text" size={14} />
                   <span>
@@ -557,7 +660,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                   >{translate("Clear")}</button>
                 </div>
               )}
-              {attachments.length > 0 && (
+              {!searching && attachments.length > 0 && (
                 <div className="pending-attachments">
                   {attachments.map((file) => (
                     <Tooltip key={file.path} content={file.path}><span className="attachment-chip">
@@ -578,10 +681,17 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
               {actionError && !editingReply && (
                 <div className="chat-action-error error small" role="alert">{actionError}</div>
               )}
-              {commandNotice && <div className="chat-command-notice" role="status">{commandNotice}</div>}
+              {!searching && commandNotice && <div className="chat-command-notice" role="status">{commandNotice}</div>}
               {permission && permission.conversationId === conv?.id && <AgentPermissionCard key={permission.id} request={permission} />}
-              {faqThread.suggestionsOpen && <FaqSuggestions onAsk={faqThread.ask} onClose={faqThread.closeSuggestions} />}
-              <ComposerSurface skin={skin}>
+              {!searching && faqThread.suggestionsOpen && <FaqSuggestions onAsk={faqThread.ask} onClose={faqThread.closeSuggestions} />}
+              {showModes && <ChatSearch key={JSON.stringify([s.accountOwnerId, s.activeWorkspaceId, conversationKey])}
+                web={searching} skin={skin} onOpenBrowser={openShortcut} onMode={web => {
+                  setScriptOpen(false);
+                  setActionError(undefined);
+                  setWebMode(web);
+                  if (!web) requestAnimationFrame(() => composerRef.current?.focus());
+                }} />}
+              {!searching && <ComposerSurface skin={skin}>
                 {activeCommand && <CommandList id={commandMenuId} label={translate("Agent commands")} activeId={activeCommand.name} anchor={composerRef.current?.closest<HTMLElement>(".composer")}
                   options={commandMatches.map(command => ({ id: command.name, title: "/" + command.name, description: command.description }))}
                   onChoose={acceptCommand} />}
@@ -683,8 +793,8 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                                 </>
                               )}
                               {officialScripts.length === 0 && customScripts.length === 0 && (
-                                <Tooltip content={translate("Create a custom script")}><button onClick={openScriptCreator}>
-                                  <Icon name="plus" size={13} /> {translate("Create script")}</button></Tooltip>
+                                <><p className="script-menu-empty">{translate("No custom scripts yet. Create one bound to a domain and run it from chat.")}</p><Tooltip content={translate("Create a custom script")}><button onClick={openScriptCreator}>
+                                  <Icon name="plus" size={13} /> {translate("Create script")}</button></Tooltip></>
                               )}
                               {(officialScripts.length > 0 || customScripts.length > 0) && (
                                 <Tooltip content={translate("Create a new custom script")}><button onClick={openScriptCreator}>
@@ -695,9 +805,18 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                         </div>
                     ) },
                     { key: 'agent', name: 'Agent', content: (
-                        <AgentModelPicker key={conversationKey} agentId={agentId} version={builtinAgent ? s.agentVersion() : undefined}
-                          disabled={running || remoteOnly || !!s.runtime[BUILTIN_AGENT_ID]?.runningReplyId}
-                          onActivate={activateApiAgent} onRefresh={s.refreshBuiltinAgent} />
+                        <AgentModelPicker key={conv?.id ?? "new"} agentId={agentId} version={builtinAgent ? agentVersion : undefined}
+                          disabled={running || (remoteOnly && ready) ||
+                            (builtinAgent && !!runningReplyId && (remoteOnly || messages.length > 0 || !!runtime?.authorizing))}
+                          connectionOnly={remoteOnly}
+                          apiBusy={!!s.runtime[BUILTIN_AGENT_ID]?.runningReplyId}
+                          connection={{ ready, busy: !!runtime?.authorizing, needsLogin: agentNeedsLogin, error: agentError,
+                            onConnect: () => agentNeedsLogin ? s.loginAgent() : s.authorizeAgent({ agentId }),
+                            onSetup: openAgentSettings,
+                            opensSession: messages.length > 0,
+                            onChoose: !remoteOnly && conv?.chatMode !== "terminal" && !conv?.terminalPreview
+                              ? activateChatAgent : undefined }}
+                          onActivate={() => activateChatAgent(BUILTIN_AGENT_ID)} onRefresh={s.refreshBuiltinAgent} />
                     ) },
                     ...(builtinAgent && !remoteOnly && s.activeWorkspaceId ? [{
                       key: 'permissions', name: 'Permissions',
@@ -710,7 +829,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                   </IconButton>
                   <ComposerSkinPicker skin={skin} onApply={applySkin} />
                   {running ? (
-                    <IconButton label={translate("Stop the running agent response")} appearance="embedded" onClick={() => s.stopRunning()}>
+                    <IconButton label={translate("Stop the running agent response")} appearance="embedded" onClick={stop}>
                       <Icon name="stop.fill" size={16} />
                     </IconButton>
                   ) : (
@@ -724,93 +843,14 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                     </IconButton>
                   )}
                 </div>
-              </ComposerSurface>
+              </ComposerSurface>}
+              {showModes && <ChatHome key={conversationKey} onOpenBrowser={openShortcut} />}
             </>
           }>
           {conv?.terminalPreview && <details className="chat-legacy-activity">
             <summary>{translate("Previous terminal activity")}</summary><pre>{conv.terminalPreview}</pre>
           </details>}
-          {messages.length === 0 && (
-            <div className="empty-state chat-empty-state">
-              <div className="empty-state-mark">
-                <Icon name="cursorarrow" size={24} />
-              </div>
-              <div>
-                <strong>{agentNeedsLogin ? translate("Sign in to %1", agentName) : ready ? translate("Agent connected") : translate("Connect %1", agentName)}</strong>
-                <p className="muted">{translate("Choose a browser profile and start it. Website actions stay blocked until its connection check passes.")}</p>
-              </div>
-              {!ready && agentError && <div className="error small" role="status">
-                <UserFacingError message={agentError} surface="agent_chat" />
-                <AgentInstallLink agent={agentSpec} error={agentError} surface="agent_chat" />
-              </div>}
-              {conv && !remoteOnly && conv.chatMode !== "terminal" && !conv.terminalPreview && (
-                <label className="modal-field">
-                  <span>{translate("Agent for this project")}</span>
-                  <select aria-label={translate("Agent for this project")} value={agentId} disabled={s.runtime[agentId]?.authorizing}
-                    onChange={(event) => s.changeEmptyProjectAgent(conv.id, event.target.value)}>
-                    {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                  </select>
-                  <small className="muted">{translate("You can change the agent while this chat is empty.")}</small>
-                </label>
-              )}
-              <div className="empty-actions">
-                {!ready && builtinAgent && (
-                  <Tooltip content={translate("Choose a model provider and add its key")}><button
-                    className="btn-bordered-prominent" data-learn="agent-connect"
-                    onClick={openAgentSettings}
-                  >
-                    <Icon name="bolt.fill" size={14} />{translate("Set up")} {agentName}
-                  </button></Tooltip>
-                )}
-                {!ready && !builtinAgent && (
-                  <Tooltip content={agentNeedsLogin ? translate("Log in to %1", agentName) : translate("Connect the selected agent CLI")}><button
-                    className="btn-bordered-prominent" data-learn="agent-connect"
-                    disabled={s.runtime[agentId]?.authorizing}
-                    onClick={() => agentNeedsLogin ? s.loginAgent() : s.authorizeAgent()}
-                  >
-                    <Icon name="bolt.fill" size={14} />
-                    {s.runtime[agentId]?.authorizing ? translate("Checking…") : agentNeedsLogin ? translate("Sign in to %1", agentName) : agentError ? translate("Check again") : translate("Connect %1", agentName)}
-                  </button></Tooltip>
-                )}
-                <Tooltip content={translate("Open Skills")}><button className="btn-bordered" onClick={() => s.setTab("skills")}>
-                  <Icon name="square.grid.2x2.fill" size={14} />{translate("Open Skills")}</button></Tooltip>
-                {s.proxy ? (
-                  <Tooltip content={translate("Choose a profile in this workspace")}><button className="btn-bordered" onClick={() => window.dispatchEvent(new CustomEvent("nextbrowser:start-selected-profile"))}>
-                    <Icon name="play.fill" size={14} />{translate("Start session")}</button></Tooltip>
-                ) : (
-                  <Tooltip content={translate("Sign in to create managed profiles")}><button className="btn-bordered" onClick={() => s.setDashboardKeyPromptOpen(true)}>
-                    <Icon name="lock" size={14} />{translate("Create first profile")}</button></Tooltip>
-                )}
-              </div>
-              <div className="empty-suggestion-grid">
-                <Tooltip content={translate("Start the active browser profile and verify its connection country and IP")}><button
-                  className="empty-suggestion"
-                  onClick={() =>
-                    s.tryGuidePrompt(
-                      "Using the nextctl CLI, start the active browser profile with verification and confirm its current proxy country and IP.",
-                    )
-                  }
-                >
-                  <Icon name="globe" size={15} />
-                  <span>
-                    <strong>{translate("Proxy check")}</strong>
-                    <span className="muted small">{translate("Verify proxy country and IP")}</span>
-                  </span>
-                </button></Tooltip>
-                <Tooltip content={translate("Open Processes to inspect a running browser session")}><button
-                  className="empty-suggestion"
-                  onClick={s.showLiveOverview}
-                >
-                  <Icon name="waveform" size={15} />
-                  <span>
-                    <strong>{translate("Open Processes")}</strong>
-                    <span className="muted small">{translate("Inspect the running browser")}</span>
-                  </span>
-                </button></Tooltip>
-              </div>
-            </div>
-          )}
-          <FaqChatAnswers items={faqThread.answersAfter()} />
+          <FaqChatAnswers items={initialFaq} />
           {messages.map((m) => (
             <Fragment key={m.id}>
             <MessageBubble
@@ -830,7 +870,7 @@ export function ChatView({ headerAccessory, showSessionNavigation, permission }:
                   setEditText(user.text);
                 }
               }}
-              onStop={() => s.stopRunning()}
+              onStop={stop}
               onRetry={() => {
                 const index = messages.findIndex((candidate) => candidate.id === m.id);
                 const user = [...messages.slice(0, index)].reverse().find((candidate) => candidate.role === "user");

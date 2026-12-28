@@ -2,19 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Icon } from "../../../components/Icon";
 import { trackEvent } from "../../../lib/analytics";
 import { translate } from "../../../shared/lib/i18n";
-import { Button } from "../../../shared/ui";
+import { Trophy } from "lucide-react";
+import { Button, Dialog, IconButton } from "../../../shared/ui";
 import { useStore } from "../../../store";
-import { LEVELS, TOTAL_XP, earnedXp, levelStates, rankFor, type Level, type LevelState } from "../model/levels";
+import { LEVELS, levelStates, rankFor, type Level, type LevelState } from "../model/levels";
 import { useLearning } from "../model/progress";
 import { LevelArt } from "./LevelArt";
 import "./learning.css";
 
-function RankCard({ xp, completed }: { xp: number; completed: ReadonlySet<string> }) {
-  const { current, next } = rankFor(xp);
-  const from = current.minXp;
-  const to = next?.minXp ?? TOTAL_XP;
-  const percent = to > from ? Math.round(((xp - from) / (to - from)) * 100) : 100;
-  const earned = LEVELS.filter((level) => completed.has(level.id));
+function RankCard({ completed }: { completed: ReadonlySet<string> }) {
+  const [showAchievements, setShowAchievements] = useState(false);
+  const done = LEVELS.filter(level => completed.has(level.id)).length;
+  const { current, next } = rankFor(done);
+  const from = next ? current.minLevels : 0;
+  const to = next?.minLevels ?? LEVELS.length;
+  const percent = Math.round(((done - from) / (to - from)) * 100);
   return (
     <div className="learn-rank claw-card">
       <div className="learn-rank-head">
@@ -23,24 +25,43 @@ function RankCard({ xp, completed }: { xp: number; completed: ReadonlySet<string
           <span className="muted small">{translate("Your rank")}</span>
           <strong>{current.title}</strong>
         </span>
-        <span className="learn-rank-xp"><strong>{xp}</strong> XP</span>
+        <IconButton label={translate("Achievements")} size="small" appearance="plain" className="learn-trophy"
+          aria-haspopup="dialog" aria-expanded={showAchievements} onClick={() => setShowAchievements(true)}>
+          <Trophy size={17} aria-hidden="true" />
+        </IconButton>
+        <span className="learn-rank-count muted small">{translate("%1 of %2 levels", done, LEVELS.length)}</span>
       </div>
       <div className="learn-meter" role="progressbar" aria-label={translate("Progress to the next rank")}
-        aria-valuemin={from} aria-valuemax={to} aria-valuenow={xp}>
+        aria-valuemin={from} aria-valuemax={to} aria-valuenow={done}>
         <span style={{ width: `${percent}%` }} />
       </div>
       <div className="learn-rank-foot muted small">
-        <span>{next ? translate("%1 XP to “%2”", to - xp, next.title) : translate("Every level is complete")}</span>
-        <span>{translate("%1 of %2 levels", earned.length, LEVELS.length)}</span>
+        {next ? translate("Levels to “%2”: %1", to - done, next.title) : translate("Every level is complete")}
       </div>
-      {earned.length > 0 && (
-        <ul className="learn-badges" aria-label={translate("Badges")}>
-          {earned.map((level) => (
-            <li key={level.id} className="learn-badge" style={{ "--level-tint": level.tint } as CSSProperties}>
-              <Icon name="checkmark.seal.fill" size={13} />{level.badge}
-            </li>
-          ))}
-        </ul>
+      {showAchievements && (
+        <Dialog title={translate("Achievements")} className="learn-achievements" onClose={() => setShowAchievements(false)}>
+          <ul className="learn-awards">
+            {LEVELS.map((level, index) => {
+              const earned = completed.has(level.id);
+              return (
+                <li key={level.id} className={earned ? "is-earned" : undefined}>
+                  <LevelArt illustration={level.illustration} tint={level.tint} />
+                  <div>
+                    <div className="learn-award-meta">
+                      <span>{translate("Level %1", index + 1)}</span>
+                      <span className="learn-award-state">
+                        <Icon name={earned ? "checkmark.seal.fill" : "lock.fill"} size={13} />
+                        {earned ? translate("Earned") : translate("Not earned yet")}
+                      </span>
+                    </div>
+                    <h3>{level.badge}</h3>
+                    <p>{level.badgeDescription}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Dialog>
       )}
     </div>
   );
@@ -66,28 +87,15 @@ function LevelNode({ level, index, state, selected, onSelect }: {
           <strong>{level.title}</strong>
           <span className="learn-node-summary">{level.summary}</span>
         </span>
-        <span className="learn-node-xp">{state === "complete" ? <Icon name="checkmark.seal.fill" size={14} /> : `+${level.xp}`}</span>
+        {state === "complete" && <span className="learn-node-done" aria-hidden="true"><Icon name="checkmark.seal.fill" size={14} /></span>}
       </button>
     </li>
   );
 }
 
-function LevelDetail({ level, index, state, onReadTheory }: {
-  level: Level;
-  index: number;
-  state: LevelState;
-  onReadTheory: () => void;
-}) {
-  const startPractice = useLearning((s) => s.startPractice);
-  const celebrate = useLearning((s) => s.celebrate);
-  const clearCelebration = useLearning((s) => s.clearCelebration);
+function useScrollEdges(content: string) {
   const scroller = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ more: false, scrolled: false });
-
-  // Every level starts at the top of its description.
-  useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [level.id]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -104,6 +112,26 @@ function LevelDetail({ level, index, state, onReadTheory }: {
       element.removeEventListener("scroll", update);
       observer?.disconnect();
     };
+  }, [content]);
+
+  const edges = `${overflow.more ? " has-more" : ""}${overflow.scrolled ? " is-scrolled" : ""}`;
+  return { scroller, edges, more: overflow.more };
+}
+
+function LevelDetail({ level, index, state, onReadTheory }: {
+  level: Level;
+  index: number;
+  state: LevelState;
+  onReadTheory: () => void;
+}) {
+  const startPractice = useLearning((s) => s.startPractice);
+  const celebrate = useLearning((s) => s.celebrate);
+  const clearCelebration = useLearning((s) => s.clearCelebration);
+  const { scroller, edges, more } = useScrollEdges(level.id);
+
+  // Every level starts at the top of its description.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
   }, [level.id]);
 
   const previous = LEVELS[index - 1];
@@ -119,42 +147,35 @@ function LevelDetail({ level, index, state, onReadTheory }: {
         <div className="learn-celebration" role="status">
           <span className="learn-confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} />)}</span>
           <Icon name="checkmark.seal.fill" size={22} />
-          <span><strong>{translate("Level complete!")}</strong> {translate("+%1 XP and the “%2” badge.", level.xp, level.badge)}</span>
+          <span><strong>{translate("Level complete!")}</strong> {translate("You earned the “%1” badge.", level.badge)}</span>
           <Button className="learn-celebration-close" aria-label={translate("Close")} onClick={clearCelebration}><Icon name="xmark" size={12} /></Button>
         </div>
       )}
-      <div ref={scroller} className={`learn-level-scroll${overflow.more ? " has-more" : ""}${overflow.scrolled ? " is-scrolled" : ""}`}
+      <div ref={scroller} className={`learn-level-scroll shared-scrollbarless${edges}`}
         tabIndex={0} aria-label={translate("Level description")}>
         <LevelArt illustration={level.illustration} tint={level.tint} className="learn-level-art" />
         <div className="learn-level-kicker">
           <span>{translate("Level %1", index + 1)}</span>
-          <span className="learn-xp-chip"><Icon name="star.fill" size={11} />+{level.xp} XP</span>
           {state === "complete" && <span className="learn-state-chip is-complete"><Icon name="checkmark" size={11} />{translate("Completed")}</span>}
           {state === "locked" && <span className="learn-state-chip is-locked"><Icon name="lock.fill" size={11} />{translate("Locked")}</span>}
         </div>
         <h3 id="learn-level-title">{level.title}</h3>
-        {level.description.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-
-        <div className="learn-reward">
-          <span className="learn-reward-icon" aria-hidden="true"><Icon name="checkmark.seal.fill" size={20} /></span>
-          <span>
-            <strong>{translate("What you get")}</strong>
-            <span>{level.outcome}</span>
-            <span className="muted small">{translate("Reward: +%1 XP and the “%2” badge", level.xp, level.badge)}</span>
-          </span>
-        </div>
+        <p>{level.description}</p>
 
         <h4 className="learn-steps-title">{translate("Practice: repeat it in the app")}</h4>
         <ol className="learn-steps">
           {level.steps.map((step, stepIndex) => (
             <li key={step.id}>
               <span className="learn-step-num" aria-hidden="true">{stepIndex + 1}</span>
-              <span><strong>{step.title}</strong><span className="muted small">{step.hint}</span></span>
+              <span>{step.title}</span>
             </li>
           ))}
         </ol>
+        <p className="learn-reward">
+          <Icon name="checkmark.seal.fill" size={16} />{translate("Reward: the “%1” badge", level.badge)}
+        </p>
       </div>
-      {overflow.more && <span className="learn-scroll-cue" aria-hidden="true"><Icon name="chevron.down" size={14} /></span>}
+      {more && <span className="learn-scroll-cue" aria-hidden="true"><Icon name="chevron.down" size={14} /></span>}
       <footer className="learn-level-actions">
         {state === "locked" ? (
           <Button className="learn-play" disabled>
@@ -173,50 +194,7 @@ function LevelDetail({ level, index, state, onReadTheory }: {
   );
 }
 
-/**
- * Height for the level card: the whole column, but never past the bottom of the
- * window, so its buttons stay in sight wherever the page is scrolled.
- */
-function useFittedHeight() {
-  const frame = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number>();
-  useLayoutEffect(() => {
-    const element = frame.current;
-    if (!element) return undefined;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const rect = element.getBoundingClientRect();
-      if (!rect.height || getComputedStyle(element).position !== "absolute") {
-        setHeight(undefined);
-        return;
-      }
-      const top = Math.max(rect.top, STICKY_TOP);
-      const fitted = Math.round(Math.min(rect.bottom, window.innerHeight - BOTTOM_GAP) - top);
-      setHeight(Math.max(MIN_CARD_HEIGHT, fitted));
-    };
-    const schedule = () => { if (!raf) raf = window.requestAnimationFrame(update); };
-    update();
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
-    observer?.observe(element);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
-      observer?.disconnect();
-    };
-  }, []);
-  return { frame, height };
-}
-
-const STICKY_TOP = 12;
-const BOTTOM_GAP = 16;
-const MIN_CARD_HEIGHT = 360;
-
 export function LearningView({ onReadArticle }: { onReadArticle: (articleId: string) => void }) {
-  const { frame, height } = useFittedHeight();
   const accountOwnerId = useStore((s) => s.accountOwnerId);
   const load = useLearning((s) => s.load);
   const completed = useLearning((s) => s.completed);
@@ -225,26 +203,42 @@ export function LearningView({ onReadArticle }: { onReadArticle: (articleId: str
   useEffect(() => load(accountOwnerId), [load, accountOwnerId]);
 
   const states = levelStates(completed);
-  const xp = earnedXp(completed);
   const selectedIndex = Math.max(0, LEVELS.findIndex((level) => level.id === selectedLevelId));
   const level = LEVELS[selectedIndex];
+  const { scroller: path, edges } = useScrollEdges(level.id);
+
+  // Restoring a later level (or shrinking the window) must reveal it inside the list only.
+  useLayoutEffect(() => {
+    const list = path.current;
+    const selected = list?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!list || !selected) return;
+    const reveal = () => {
+      const bounds = list.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+      else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [path, selectedIndex]);
 
   return (
     <div className="learn-layout">
       <aside className="learn-tree" aria-label={translate("Levels")}>
-        <RankCard xp={xp} completed={completed} />
-        <ol className="learn-path">
-          {LEVELS.map((item, index) => (
-            <LevelNode key={item.id} level={item} index={index} state={states[index]} selected={index === selectedIndex}
-              onSelect={() => selectLevel(item.id)} />
-          ))}
-        </ol>
-      </aside>
-      <div className="learn-detail">
-        <div ref={frame} className="learn-level-frame" style={height ? { "--level-card-height": `${height}px` } as CSSProperties : undefined}>
-          <LevelDetail level={level} index={selectedIndex} state={states[selectedIndex]} onReadTheory={() => onReadArticle(level.articleId)} />
+        <RankCard completed={completed} />
+        <div ref={path} className={`learn-path-scroll shared-scrollbarless${edges}`} tabIndex={0} aria-label={translate("Levels")}>
+          <ol className="learn-path">
+            {LEVELS.map((item, index) => (
+              <LevelNode key={item.id} level={item} index={index} state={states[index]} selected={index === selectedIndex}
+                onSelect={() => selectLevel(item.id)} />
+            ))}
+          </ol>
         </div>
-      </div>
+      </aside>
+      <LevelDetail level={level} index={selectedIndex} state={states[selectedIndex]} onReadTheory={() => onReadArticle(level.articleId)} />
     </div>
   );
 }
