@@ -168,18 +168,36 @@ function SessionPreview({ session }: { session: LiveSessionOption }) {
 export function LiveSessionsGrid({ sessions, onOpen }: { sessions: LiveSessionOption[]; onOpen: (key: string) => void }) {
   const [query, setQuery] = useState("");
   const filtered = useVisibleProfiles(sessions, query);
+  const focus = useStore(s => s.liveFocus);
+  const [highlighted, setHighlighted] = useState<string>();
+  // "Open in Processes" lands here: bring that card into view and mark it, without starting it.
+  useEffect(() => {
+    if (!focus) return;
+    const card = [...document.querySelectorAll<HTMLButtonElement>(".live-session-open")].find(button => button.dataset.profileKey === focus);
+    if (!card) return;
+    useStore.getState().clearLiveFocus();
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView?.({ block: "center", behavior: still ? "auto" : "smooth" });
+    card.focus({ preventScroll: true });
+    setHighlighted(focus);
+  }, [focus, filtered]);
+  useEffect(() => {
+    if (!highlighted) return;
+    const timer = window.setTimeout(() => setHighlighted(undefined), 2400);
+    return () => window.clearTimeout(timer);
+  }, [highlighted]);
   return <section className="live-sessions-overview" aria-label={translate("Processes")}>
     <header className="live-sessions-header">
       <h1>{translate("Processes")}</h1>
       <ProfileListTools query={query} onChange={setQuery} onCreate={createLiveProfile} />
     </header>
     {filtered.length > 0 ? <div className="live-sessions-grid">
-      {filtered.map(session => <ProfileCard key={session.key} session={session} onOpen={onOpen} />)}
+      {filtered.map(session => <ProfileCard key={session.key} session={session} onOpen={onOpen} highlighted={session.key === highlighted} />)}
     </div> : <p className="live-session-empty">{query.trim() ? translate("No matching profiles") : translate("No profiles yet. Create a browser profile to get started.")}</p>}
   </section>;
 }
 
-function ProfileCard({ session, onOpen }: { session: LiveSessionOption; onOpen: (key: string) => void }) {
+function ProfileCard({ session, onOpen, highlighted = false }: { session: LiveSessionOption; onOpen: (key: string) => void; highlighted?: boolean }) {
   const name = session.target.runtime === "multilogin" ? undefined : session.target.profile || "__default";
   const profile = useStore(s => s.profiles.find(profile => profile.name === name));
   const selected = useStore(s => name && s.selectedProfile === name);
@@ -191,7 +209,7 @@ function ProfileCard({ session, onOpen }: { session: LiveSessionOption; onOpen: 
     else { setAnchor(element); setMenuOpen(true); }
   };
   const connection = profile?.proxy_mode === "manual" ? "Personal proxy" : profile?.proxy_mode === "direct" ? "No proxy" : profile ? "Managed proxy" : "";
-  return <article className="live-session-card" onContextMenu={event => {
+  return <article className={"live-session-card" + (highlighted ? " is-highlighted" : "")} onContextMenu={event => {
     event.preventDefault(); settings(event.currentTarget.querySelector<HTMLButtonElement>(".live-session-open")!);
   }} onKeyDown={event => {
     if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {

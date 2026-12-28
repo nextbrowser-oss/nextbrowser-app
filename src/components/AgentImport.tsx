@@ -43,17 +43,19 @@ function AgentSources({ owner, workspaceId }: { owner: string; workspaceId: stri
   }, [owner, workspaceId]);
   return (
     <section className="personal-profiles account-network-section">
-      <header>
-        <h3>{translate("Agent profiles")}</h3>
+      <div className="account-agent-row">
+        <div>
+          <h3>{translate("Agent profiles")}</h3>
+          <div className="account-agent-sources">
+            {sources ? sources.map(s => {
+              const available = (Object.keys(kinds) as Kind[]).filter(kind => s.counts[kind] > 0);
+              return <div key={s.provider}>{s.provider} · {available.length ? available.map(kind => kinds[kind][0]).join(", ") : s.warnings ? translate("Scan incomplete") : translate("No local files found")}</div>;
+            }) : scanFailed ? translate("Could not scan local sources. Open the library to try again.") : translate("Checking for local Codex and Claude data…")}
+          </div>
+        </div>
         <Button disabled={!sources && !scanFailed} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           {translate("Import agent data")}
         </Button>
-      </header>
-      <div className="account-agent-sources">
-        {sources ? sources.map(s => {
-          const available = (Object.keys(kinds) as Kind[]).filter(kind => s.counts[kind] > 0);
-          return <div key={s.provider}>{s.provider} · {available.length ? available.map(kind => kinds[kind][0]).join(", ") : s.warnings ? translate("Scan incomplete") : translate("No local files found")}</div>;
-        }) : scanFailed ? translate("Could not scan local sources. Open the library to try again.") : translate("Checking for local Codex and Claude data…")}
       </div>
       {open && (
         <Dialog title={translate("Import agent data")} closeLabel={translate("Close library")}

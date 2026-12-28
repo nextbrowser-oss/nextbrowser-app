@@ -1,12 +1,14 @@
 const { translate } = require("./interface-messages.cjs");
 const fs = require('node:fs/promises');
 const { createReadStream } = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { openBrowser, findBrowser, importPage } = require('./personal-browser.cjs');
+const { openBrowser, findBrowser, importPage, passwordsPage } = require('./personal-browser.cjs');
 const { writeArchive, readArchive } = require('./personal-archive.cjs');
 const firefox = require('./personal-firefox.cjs');
 const safari = require('./personal-safari.cjs');
+const { exists, processSlug, processDataDir, processProfileExists, freeProcessName } = require('./personal-process.cjs');
 const { findSources, inspectSource, hasPortableData, categories, files } = require('./personal-sources.cjs');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -177,7 +179,7 @@ async function countItems(dir,kinds) {
       else {
         const { DatabaseSync } = require('node:sqlite');
         const db = new DatabaseSync(path.join(dir,files[kind]),{readOnly:true,allowExtension:false});
-        try { counts[kind] = db.prepare('SELECT COUNT(*) AS n FROM ' + {history:'urls',favicons:'favicons',topSites:'top_sites'}[kind]).get().n; }
+        try { counts[kind] = db.prepare('SELECT COUNT(*) AS n FROM ' + {history:'urls',favicons:'favicons',topSites:'top_sites',cookies:'cookies'}[kind]).get().n; }
         finally { db.close(); }
       }
     } catch { /* The count is informational; the import itself already succeeded. */ }
@@ -202,16 +204,19 @@ function describe(root, profile) {
   }
   return {...profile, backup: {archivePath:path.join(root,profile.id,backup.archive), keyPath:path.join(keyDirectory(root),backup.key)}};
 }
-async function importProfile(root, source, name, selected, active = () => true, origin) {
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw Error('Choose a profile name (up to 80 characters).');
+// via: where the data came from when there is no scanned browser source ('bookmarks', 'archive').
+async function importProfile(root, source, name, selected, active = () => true, origin, via) {
+  name = profileName(name);
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  name = await availableName(root,name);
   const stage = await fs.mkdtemp(path.join(root,'.import-'));
   try {
     const id = randomUUID(), dest = path.join(stage,'browser','Default');
     const reader = {Firefox:firefox,Safari:safari}[origin?.browser];
     const imported = reader ? await reader.snapshot(source,dest,selected,writeTabSession) : await snapshot(source,dest,selected);
-    const profile = {id,name:name.trim(),kind:'personal',imported};
     const counts = await countItems(dest,imported);
+    const profile = {id,name,kind:'personal',imported,importedAt:new Date().toISOString(),counts};
+    if (via) profile.via = via;
     if (origin) {
       const after = await inspectSource(source,origin.browser);
       const versions = {};
@@ -220,18 +225,41 @@ async function importProfile(root, source, name, selected, active = () => true, 
         if (!version || after.items[kind]?.version !== version || after.items[kind].busy) throw Error(changed);
         versions[kind] = version;
       }
-      profile.source = {id:origin.id,browser:origin.browser,versions};
+      profile.source = {id:origin.id,browser:origin.browser,name:origin.name,versions};
     }
     if (!active()) throw Error('The active account changed.');
     profile.backup = await makeBackup(root,stage,profile,dest);
+    profile.backedUpAt = new Date().toISOString();
     await fs.writeFile(path.join(stage,'profile.json'),JSON.stringify(profile));
     if (!active()) throw Error('The active account changed.');
     await fs.rename(stage,path.join(root,id));
-    return {...describe(root,profile),counts};
+    return describe(root,profile);
   } catch (error) { await fs.rm(stage,{recursive:true,force:true}); throw error; }
 }
 
 function ownerRoot(base, owner) { return path.join(base,createHash('sha256').update(owner).digest('hex')); }
+async function readProfile(dir) {
+  try { return JSON.parse(await fs.readFile(path.join(dir,'profile.json'),'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') throw Error('Personal profile not found. Reopen the list of profiles.'); throw error; }
+}
+
+// Profile names are labels the person chooses; 1–80 characters without control characters.
+function profileName(name) {
+  const value = typeof name === 'string' ? name.trim() : '';
+  if (!value || value.length > 80 || /[\u0000-\u001f\u007f]/.test(value)) throw Error('Choose a profile name (up to 80 characters).');
+  return value;
+}
+// A new import never takes the name of another profile in the account: "Name (2)", "Name (3)"…
+async function availableName(root,name) {
+  const taken = new Set((await localProfiles(root)).map(p => String(p.name).toLocaleLowerCase()));
+  if (!taken.has(name.toLocaleLowerCase())) return name;
+  for (let n = 2; ; n++) {
+    const suffix = ' (' + n + ')';
+    const candidate = name.slice(0,80 - suffix.length).trimEnd() + suffix;
+    if (!taken.has(candidate.toLocaleLowerCase())) return candidate;
+  }
+}
+
 async function saveMetadata(dir, profile) {
   const temp = path.join(dir,'.meta-' + randomUUID());
   try {
@@ -260,13 +288,15 @@ async function backupExisting(root,id,current) {
   if (wizardWindows.has(dir)) throw Error('Close the profile browser, then finish the backup.');
   if (ongoingBackups.has(dir)) return ongoingBackups.get(dir);
   const job = (async () => {
-    const profile = JSON.parse(await fs.readFile(path.join(dir,'profile.json'),'utf8'));
+    const profile = await readProfile(dir);
     if (profile.backup && !profile.pendingBackup) return describe(root,profile);
     const stage = await fs.mkdtemp(path.join(root,'.backup-'));
     try {
-      const imported = await snapshot(path.join(dir,'browser','Default'),path.join(stage,'snapshot'),categories);
+      // Sessions go into the archive only for profiles that imported them on purpose.
+      const kinds = categories.filter(k => k !== 'cookies' || profile.imported?.includes('cookies'));
+      const imported = await snapshot(path.join(dir,'browser','Default'),path.join(stage,'snapshot'),kinds);
       if (!current()) throw Error('The active account changed.');
-      const updated = {...profile,imported,pendingBackup:false};
+      const updated = {...profile,imported,pendingBackup:false,counts:await countItems(path.join(stage,'snapshot'),imported),backedUpAt:new Date().toISOString()};
       updated.backup = await makeBackup(root,stage,updated,path.join(stage,'snapshot'));
       if (!current()) throw Error('The active account changed.');
       const archive = path.join(dir,updated.backup.archive);
@@ -287,7 +317,7 @@ async function restoreProfile(root,archive,key,current) {
   try {
     const {name,selected} = await readArchive(archive,key,stage);
     if (!current()) throw Error('The active account changed.');
-    return await importProfile(root,stage,name,selected,current);
+    return await importProfile(root,stage,name,selected,current,undefined,'archive');
   } finally { await fs.rm(stage,{recursive:true,force:true}); }
 }
 
@@ -300,6 +330,63 @@ async function localProfiles(root) {
     if (profile.id !== entry.name) throw Error('Invalid local profile reference.');
     return describe(root,profile);
   }));
+}
+
+// Profiles imported before counts and dates were recorded get them once, from what the
+// profile itself holds and when its folder was created.
+async function completeDetails(root,profile) {
+  if ((profile.counts && profile.importedAt) || !profile.imported?.length) return profile;
+  const dir = path.join(root,profile.id);
+  if (wizardWindows.has(dir) || ongoingBackups.has(dir)) return profile;
+  try {
+    const counts = profile.counts ?? await countItems(path.join(dir,'browser','Default'),profile.imported);
+    const stat = await fs.stat(dir);
+    // Re-read right before saving, so a rename made while counting is kept.
+    const stored = await readProfile(dir);
+    const updated = {...stored,counts:stored.counts ?? counts,importedAt:stored.importedAt ?? new Date(stat.birthtimeMs || stat.mtimeMs).toISOString()};
+    if (!updated.backedUpAt && updated.backup) updated.backedUpAt = updated.importedAt;
+    await saveMetadata(dir,updated);
+    return describe(root,updated);
+  } catch { return profile; /* Details are informational; the list still shows the profile. */ }
+}
+
+// Chromium keeps SingletonLock (a link to "host-pid") in a profile it has open. A lock whose
+// process has gone is left over from a crash and does not block.
+async function browserOpen(dir) {
+  let target;
+  try { target = await fs.readlink(path.join(dir,'browser','SingletonLock')); }
+  catch (error) { if (['ENOENT','EINVAL'].includes(error.code)) return false; throw error; }
+  const pid = Number(/-(\d+)$/.exec(target)?.[1]);
+  if (!pid) return true;
+  try { process.kill(pid,0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
+async function settledProfile(root,id) {
+  const dir = path.join(root,id);
+  if (wizardWindows.has(dir) || ongoingBackups.has(dir)) throw Error('A profile import or backup is already in progress.');
+  const profile = await readProfile(dir);
+  return {dir,profile};
+}
+
+// Copies what was imported into the ClawBrowser profile before its first start. The encrypted
+// archive holds the import as it was made: a profile opened in Chrome since then has cookies
+// encrypted with Chrome's key, which ClawBrowser cannot read.
+async function seedProcessProfile(root,profile,dataDir) {
+  if (await exists(dataDir)) return false; // Started before: keep its data.
+  const dest = path.join(dataDir,'Default');
+  const kinds = profile.imported?.filter(kind => categories.includes(kind)) ?? [];
+  if (!kinds.length) { await fs.mkdir(dest,{recursive:true,mode:0o700}); return true; }
+  const stage = await fs.mkdtemp(path.join(root,'.process-'));
+  try {
+    let source = path.join(root,profile.id,'browser','Default');
+    const backup = describe(root,profile).backup;
+    if (backup && await statFile(backup.archivePath) && await statFile(backup.keyPath)) {
+      await readArchive(backup.archivePath,backup.keyPath,stage);
+      source = stage;
+    }
+    try { await snapshot(source,dest,kinds); }
+    catch (error) { await fs.rm(dataDir,{recursive:true,force:true}); throw error; }
+    return true;
+  } finally { await fs.rm(stage,{recursive:true,force:true}); }
 }
 
 const sourceCatalogues = new WeakMap();
@@ -358,15 +445,63 @@ async function sourceStatus(root,source,profiles,digests = new Map()) {
   return {id:source.id,browser:source.browser,name:source.name,items,previouslyImported};
 }
 
-async function personalCommand({base, scope, current, dialog, shell, command, args}) {
+// Counts the logins in a password export (Passwords app, Safari, Chrome or Firefox CSV)
+// without keeping them. The browser's own password manager imports the file itself.
+function countPasswords(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i+1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i+1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += ch;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const header = (rows.shift() || []).map(h => h.replace(/^\uFEFF/,'').trim().toLowerCase());
+  const column = names => header.findIndex(h => names.includes(h));
+  const url = column(['url','website','origin','hostname','login_uri']), password = column(['password','login_password']);
+  if (url < 0 || password < 0 || column(['username','user','login','account','login_username']) < 0) {
+    throw Error('This is not a password export. Export the passwords as a CSV file from the Passwords app.');
+  }
+  return rows.filter(r => r[url]?.trim() && r[password]).length;
+}
+const passwordFiles = new WeakMap();
+
+async function personalCommand({base, runtimeRoot, scope, current, dialog, shell, command, args}) {
   if (!scope?.owner.startsWith('account/') || !current()) throw Error('Sign in to import personal profiles.');
   const root = ownerRoot(base,scope.owner);
   if (command.startsWith('personal_profiles_agent_')) {
     return require('./agent-library.cjs').agentCommand({root,keyDirectory:keyDirectory(root),scope,current,dialog,args,action:command.slice('personal_profiles_agent_'.length)});
   }
   if (command === 'personal_profiles_list') {
-    const profiles = await localProfiles(root);
+    const profiles = await Promise.all((await localProfiles(root)).map(profile => completeDetails(root,profile)));
     return current() ? profiles : [];
+  }
+  // The ClawBrowser profile that runs this personal profile in Processes, or a free name for one.
+  // The renderer creates it (no proxy, the real IP) after an import and assigns it to the workspace.
+  if (command === 'personal_profiles_process_prepare' && uuid.test(args.id)) {
+    if (!runtimeRoot) throw Error('Processes are not available.');
+    const {profile} = await settledProfile(root,args.id);
+    if (profile.process && await processProfileExists(runtimeRoot,profile.process)) return {name:profile.process,existing:true};
+    return {name:await freeProcessName(runtimeRoot,profile.name),existing:false};
+  }
+  // Links the created profile and copies the imported data into it before its first start.
+  if (command === 'personal_profiles_process_link' && uuid.test(args.id) && typeof args.process === 'string') {
+    if (!runtimeRoot) throw Error('Processes are not available.');
+    const {dir,profile} = await settledProfile(root,args.id);
+    if (processSlug(args.process) !== args.process || !await processProfileExists(runtimeRoot,args.process)) throw Error('The process profile was not created.');
+    if (!current()) throw Error('The active account changed.');
+    await seedProcessProfile(root,profile,processDataDir(runtimeRoot,args.process));
+    const linked = {...(await readProfile(dir)),process:args.process};
+    await saveMetadata(dir,linked);
+    return describe(root,linked);
   }
   if (command === 'personal_profiles_scan' || command === 'personal_profiles_choose_source') {
     let catalogue = sourceCatalogues.get(scope);
@@ -414,7 +549,7 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     const temp = await fs.mkdtemp(path.join(root,'.bookmarks-'));
     try {
       await fs.writeFile(path.join(temp,'Bookmarks'),JSON.stringify(tree),{mode:0o600});
-      return await importProfile(root,temp,path.basename(file).replace(/\.html?$/i,'').trim().slice(0,80) || 'Bookmarks',['bookmarks'],current);
+      return await importProfile(root,temp,path.basename(file).replace(/\.html?$/i,'').trim().slice(0,80) || 'Bookmarks',['bookmarks'],current,undefined,'bookmarks');
     } finally { await fs.rm(temp,{recursive:true,force:true}); }
   }
   if (command === 'personal_profiles_open_privacy') {
@@ -459,9 +594,58 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     const key = await choose(translate("Choose the recovery key for this archive"),'nbkey');
     return key ? restoreProfile(root,archive,key,current) : null;
   }
+  if (command === 'personal_profiles_rename' && uuid.test(args.id)) {
+    const name = profileName(args.name);
+    const {dir,profile} = await settledProfile(root,args.id);
+    if (profile.name === name) return describe(root,profile);
+    const others = (await localProfiles(root)).filter(p => p.id !== profile.id);
+    if (others.some(p => String(p.name).toLocaleLowerCase() === name.toLocaleLowerCase())) throw Error('Another personal profile already has this name.');
+    if (!current()) throw Error('The active account changed.');
+    // The encrypted archive keeps the name it was created with; a restore brings that name back.
+    const renamed = {...profile,name};
+    await saveMetadata(dir,renamed);
+    return describe(root,renamed);
+  }
+  if (command === 'personal_profiles_recovery_info' && uuid.test(args.id)) {
+    const profile = describe(root,await readProfile(path.join(root,args.id)));
+    if (!profile.backup) throw Error('This profile has no encrypted archive yet.');
+    const file = async location => {
+      const stat = await statFile(location);
+      if (!stat) return;
+      // The folder as people read it: the home folder shown as ~.
+      const home = os.homedir(), folder = path.dirname(location);
+      const shown = folder === home || folder.startsWith(home + path.sep) ? '~' + folder.slice(home.length) : folder;
+      return {name:path.basename(location),path:location,folder:shown,size:stat.size,modifiedAt:new Date(stat.mtimeMs).toISOString()};
+    };
+    const [archive,key] = await Promise.all([file(profile.backup.archivePath),file(profile.backup.keyPath)]);
+    return {archive,key,backedUpAt:profile.backedUpAt ?? archive?.modifiedAt,imported:profile.imported,counts:profile.counts ?? {}};
+  }
+  if (command === 'personal_profiles_save_recovery' && uuid.test(args.id) && ['archive','key'].includes(args.file)) {
+    const profile = describe(root,await readProfile(path.join(root,args.id)));
+    const file = args.file === 'key' ? profile.backup?.keyPath : profile.backup?.archivePath;
+    if (!file || !await statFile(file)) throw Error('Recovery file not found. Use your saved copy.');
+    const title = args.file === 'key' ? translate("Save the recovery key") : translate("Save the encrypted archive");
+    const picked = await dialog.showSaveDialog(scope.window,{title,defaultPath:path.basename(file)});
+    if (picked.canceled || !picked.filePath) return false;
+    if (!current()) throw Error('The active account changed.');
+    if (path.resolve(picked.filePath) === path.resolve(file)) return true;
+    await fs.copyFile(file,picked.filePath);
+    return true;
+  }
+  // The profile folder holds its encrypted archive, so both go to the Trash together.
+  if (command === 'personal_profiles_delete' && uuid.test(args.id)) {
+    const {dir} = await settledProfile(root,args.id);
+    const open = Error('Close the browser window of this profile, then delete it.');
+    if (await browserOpen(dir)) throw open;
+    if (!current()) throw Error('The active account changed.');
+    // Windows has no SingletonLock: there an open browser keeps its files in use instead.
+    try { await shell.trashItem(dir); }
+    catch (error) { if (process.platform === 'win32' && await statFile(path.join(dir,'profile.json'))) throw open; throw error; }
+    return true;
+  }
   if (command === 'personal_profiles_backup' && uuid.test(args.id)) return backupExisting(root,args.id,current);
   if (command === 'personal_profiles_reveal' && uuid.test(args.id)) {
-    const profile = describe(root,JSON.parse(await fs.readFile(path.join(root,args.id,'profile.json'),'utf8')));
+    const profile = describe(root,await readProfile(path.join(root,args.id)));
     const file = args.file === 'key' ? profile.backup?.keyPath : args.file === 'archive' ? profile.backup?.archivePath : undefined;
     if (!file || !await statFile(file)) throw Error('Recovery file not found. Use your saved copy.');
     if (!current()) throw Error('The active account changed.');
@@ -469,10 +653,9 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     return;
   }
   if (command === 'personal_profiles_native_import' && !args.id) {
-    const name = args.name?.trim();
-    if (!name || name.length > 80) throw Error('Choose a profile name.');
+    const name = await availableName(root,profileName(args.name));
     const executable = await findBrowser();
-    const profile = { id:randomUUID(), name, kind:'personal', imported:[], pendingBackup:true };
+    const profile = { id:randomUUID(), name, kind:'personal', imported:[], pendingBackup:true, importedAt:new Date().toISOString() };
     const dir = path.join(root,profile.id);
     if (!current()) throw Error('The active account changed.');
     await fs.mkdir(dir,{recursive:true,mode:0o700});
@@ -483,19 +666,10 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     } catch (error) { await fs.rm(dir,{recursive:true,force:true}); throw error; }
     return profile;
   }
-  if (['personal_profiles_open','personal_profiles_native_import'].includes(command) && uuid.test(args.id)) {
-    const dir = path.join(root,args.id);
-    if (!await statFile(path.join(dir,'profile.json'))) throw Error('Personal profile not found.');
+  if (command === 'personal_profiles_native_import' && uuid.test(args.id)) {
+    const {dir,profile} = await settledProfile(root,args.id);
     if (!current()) throw Error('The active account changed.');
     const executable = await findBrowser();
-    const wizard = command === 'personal_profiles_native_import';
-    const profile = JSON.parse(await fs.readFile(path.join(dir,'profile.json'),'utf8'));
-    if (wizard && (wizardWindows.has(dir) || ongoingBackups.has(dir))) throw Error('A profile import or backup is already in progress.');
-    if (!current()) throw Error('The active account changed.');
-    if (!wizard) {
-      await openBrowser(path.join(dir,'browser'),undefined,executable,true);
-      return true;
-    }
     const pending = {...profile,pendingBackup:true};
     await saveMetadata(dir,pending);
     try {
@@ -506,6 +680,39 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     } catch (error) { await saveMetadata(dir,profile); throw error; }
     return describe(root,pending);
   }
+  if (command === 'personal_profiles_open_passwords_app') {
+    if (process.platform !== 'darwin') throw Error('Export the passwords as a CSV file from the browser that saved them.');
+    // macOS 15 and later have a Passwords app; macOS 12–14 keep passwords in System Settings.
+    const app = '/System/Applications/Passwords.app';
+    if (await fs.stat(app).catch(() => undefined)) {
+      const failure = await shell.openPath(app);
+      if (failure) throw Error(failure);
+    } else await shell.openExternal('x-apple.systempreferences:com.apple.Passwords-Settings.extension');
+    return null;
+  }
+  if (command === 'personal_profiles_import_passwords' && uuid.test(args.id)) {
+    const {dir} = await settledProfile(root,args.id);
+    const title = translate("Choose the exported passwords file");
+    const picked = await dialog.showOpenDialog(scope.window,{title,properties:['openFile'],filters:[{name:title,extensions:['csv']}]});
+    if (picked.canceled || !picked.filePaths.length) return null;
+    if (!current()) throw Error('The active account changed.');
+    const file = picked.filePaths[0];
+    if ((await fs.stat(file)).size > 32 * 1024 * 1024) throw Error('This passwords file is too large.');
+    const count = countPasswords(await fs.readFile(file,'utf8'));
+    if (!count) throw Error('No passwords were found in this file.');
+    const executable = await findBrowser();
+    if (!current()) throw Error('The active account changed.');
+    await openBrowser(path.join(dir,'browser'),passwordsPage(executable),executable);
+    passwordFiles.set(scope,file);
+    return {count,file:path.basename(file)};
+  }
+  if (command === 'personal_profiles_trash_passwords_file') {
+    const file = passwordFiles.get(scope);
+    if (!file) return false;
+    passwordFiles.delete(scope);
+    await shell.trashItem(file);
+    return true;
+  }
   throw Error('Unknown personal profile action.');
 }
-module.exports = { personalCommand, tabUrls, importProfile, ownerRoot, restoreProfile };
+module.exports = { personalCommand, tabUrls, readTabs, importProfile, ownerRoot, restoreProfile, countPasswords };

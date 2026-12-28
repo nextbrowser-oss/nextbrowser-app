@@ -4,9 +4,13 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const firefox = require('./personal-firefox.cjs');
 const safari = require('./personal-safari.cjs');
+const { translate } = require('./interface-messages.cjs');
 
-const files = {bookmarks:'Bookmarks',history:'History',favicons:'Favicons',topSites:'Top Sites'};
-const categories = ['bookmarks','history','tabs','favicons','topSites'];
+const files = {bookmarks:'Bookmarks',history:'History',favicons:'Favicons',topSites:'Top Sites',cookies:'Cookies'};
+// Signed-in sessions come only from Safari, whose cookies are stored unencrypted.
+// Chromium encrypts its own with a key that stays in the original browser.
+const chromiumKinds = ['bookmarks','history','tabs','favicons','topSites'];
+const categories = [...chromiumKinds,'cookies'];
 
 function browserRoots(platform = process.platform, home = os.homedir(), env = process.env) {
   const brands = [
@@ -56,10 +60,10 @@ async function inspectSource(directory,browser,displayName) {
     return {id,dir,browser:'Firefox',name:displayName || path.basename(dir),items:await firefox.inspect(dir)};
   }
   if (browser === 'Safari' || (browser === 'Selected folder' && (await regularFile(path.join(dir,'Bookmarks.plist')) || await regularFile(path.join(dir,'History.db'))))) {
-    return {id,dir,browser:'Safari',name:displayName || 'Safari',items:await safari.inspect(dir)};
+    return {id,dir,browser:'Safari',name:displayName || translate('Default profile'),items:await safari.inspect(dir)};
   }
   const items = {};
-  for (const kind of categories) {
+  for (const kind of chromiumKinds) {
     try {
       const file = path.join(dir,files[kind] || 'Sessions');
       const entry = kind === 'tabs' ? await latestSession(dir) : {file,stat:await regularFile(file)};
@@ -127,6 +131,14 @@ async function findSources(roots = browserRoots()) {
     if (browser === 'Safari') {
       try { sources.push(await inspectSource(dir,browser)); }
       catch (e) { if (e.code === 'EPERM' || e.code === 'EACCES') needsAccess.push(browser); else if (e.code !== 'ENOENT') unavailable.add(browser); }
+      if (needsAccess.includes(browser)) continue;
+      let named = [];
+      try { named = await safari.namedProfiles(path.dirname(dir)); }
+      catch (e) { if (e.code === 'EPERM' || e.code === 'EACCES') needsAccess.push(browser); else if (e.code !== 'ENOENT') unavailable.add(browser); }
+      for (const profile of named) {
+        try { sources.push(await inspectSource(profile.dir,browser,profile.name)); }
+        catch (e) { if (e.code !== 'ENOENT') unavailable.add(browser); }
+      }
       continue;
     }
     let entries;

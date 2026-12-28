@@ -1,14 +1,20 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Download, FileUp, Flame, FolderOpen, Globe, Image, PanelsTopLeft, RefreshCw, TrendingUp } from "lucide-react";
+import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Cookie, Download, FileUp, FolderOpen, Image, ListChecks, Loader, PanelsTopLeft, RefreshCw, TrendingUp, TriangleAlert } from "lucide-react";
 import { invoke } from "../electronBridge";
 import { Button } from "../shared/ui";
+import { BrowserMark } from "./BrowserMark";
 
-export const categories = { bookmarks: "Bookmarks", history: "Browsing and download history", tabs: "Open tabs", favicons: "Site icons", topSites: "Frequently visited sites" };
+export const categories = { bookmarks: "Bookmarks", history: "Browsing and download history", tabs: "Open tabs", favicons: "Site icons", topSites: "Frequently visited sites", cookies: "Signed-in sites (cookies)" };
 export type Category = keyof typeof categories;
+/** Short names for the data chips of an imported profile. */
+export const shortLabels: Record<Category,string> = { bookmarks: "Bookmarks", history: "History", tabs: "Tabs", favicons: "Icons", topSites: "Top sites", cookies: "Sign-ins" };
 export interface PersonalProfile {
   id: string; name: string; imported: Category[];
-  source?: {id: string; browser?: string};
+  source?: {id: string; browser?: string; name?: string};
+  importedAt?: string; backedUpAt?: string; via?: "archive" | "bookmarks";
+  /** The ClawBrowser profile in Processes that runs this personal profile. */
+  process?: string;
   backup?: {archivePath: string; keyPath: string};
   pendingBackup?: boolean;
   counts?: Partial<Record<Category,number>>;
@@ -18,18 +24,21 @@ interface Source {
   previouslyImported?: boolean;
   items: Partial<Record<Category,{busy?: boolean; imported: boolean; updated?: boolean; unreadable?: boolean}>>;
 }
+/** What became of the Processes profile made right after the last import. */
+export interface ProcessNote { state: "creating" | "done" | "failed"; name?: string }
 interface Props {
-  workspaceId: string; owner: string; initialSource?: string; disabled: boolean;
-  onSaved: (profile: PersonalProfile) => void; onRestore: () => void; onBusy: (pending: boolean) => void;
+  workspaceId: string; owner: string; initialSource?: string; disabled: boolean; processNote?: ProcessNote;
+  /** askName: the import chose the name itself, so the person is offered to rename it. */
+  onSaved: (profile: PersonalProfile, askName?: boolean) => void; onRestore: () => void; onBusy: (pending: boolean) => void;
 }
 const kinds = Object.keys(categories) as Category[];
-const categoryIcons = { bookmarks:Bookmark, history:Clock3, tabs:PanelsTopLeft, favicons:Image, topSites:TrendingUp };
+const categoryIcons = { bookmarks:Bookmark, history:Clock3, tabs:PanelsTopLeft, favicons:Image, topSites:TrendingUp, cookies:Cookie };
 const limited = (browser?: string) => browser === "Firefox" || browser === "Safari";
 export const categoryLabel = (kind:Category,browser?:string) => limited(browser) && kind === "history" ? "Browsing history" : categories[kind];
 const label = (s: Source) => s.browser + " · " + s.name;
 const readyCount = (s: Source) => Object.values(s.items).filter(item => item && !item.busy && !item.unreadable && !item.imported).length;
 
-export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved,onRestore,onBusy}: Props) {
+export function PersonalImport({workspaceId,owner,initialSource,disabled,processNote,onSaved,onRestore,onBusy}: Props) {
   const [sources,setSources] = useState<Source[]>([]);
   const [active,setActive] = useState("");
   const [name,setName] = useState("");
@@ -45,6 +54,12 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
   const scope = {workspaceId,owner:"account/"+owner};
   const source = sources.find(s => s.id === active);
   const locked = pending || disabled;
+  // Data the chosen browser can give, and of it what can still be imported now.
+  const shownKinds = source ? kinds.filter(kind => limited(source.browser)
+    ? ["bookmarks","history","tabs"].includes(kind) || (source.browser === "Safari" && kind === "cookies")
+    : kind !== "cookies") : [];
+  const importable = shownKinds.filter(kind => { const item = source?.items[kind]; return !!item && !item.busy && !item.unreadable && !item.imported; });
+  const allSelected = importable.length > 0 && importable.every(kind => selected.includes(kind));
   useEffect(() => { onBusy(pending); return () => onBusy(false); }, [pending,onBusy]);
   function choose(s?: Source) {
     setActive(s?.id ?? ""); setName(s ? label(s).slice(0,80) : ""); setSelected([]);
@@ -80,7 +95,7 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
     setPending(true); setError(""); setDone(null);
     try {
       const profile = await invoke<PersonalProfile | null>("personal_profiles_import_bookmarks_file",scope);
-      if (ticket === generation.current && profile) { onSaved(profile); setDone(profile); }
+      if (ticket === generation.current && profile) { onSaved(profile,true); setDone(profile); }
     } catch (e) { if (ticket === generation.current) setError((e as Error).message); }
     finally { if (ticket === generation.current) setPending(false); }
   }
@@ -112,10 +127,9 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
         <h4>{translate("Browser profiles")} <span>{sources.length}</span></h4>
         <ul aria-label={translate("Browser profiles on this device")} className="personal-source-list">
           {sources.map(s => {
-            const Icon = s.browser === "Firefox" ? Flame : Globe;
             return <li key={s.id}><button type="button" aria-pressed={s.id === active} disabled={locked}
               onClick={() => { if (s.id !== active) choose(s); setError(""); }}>
-              <Icon size={17} aria-hidden="true"/>
+              <BrowserMark browser={s.browser} size={17}/>
               <span><strong>{s.name}</strong><small>{s.browser} · {readyCount(s)} {translate("available")}</small></span>
               {s.previouslyImported || Object.values(s.items).some(item => item?.imported)
                 ? <small className="personal-imported-badge"><Check size={12} aria-hidden="true"/>{translate("Imported")}</small>
@@ -127,10 +141,17 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
       <div className="personal-source-detail">
         <fieldset className="personal-source-items">
           <legend>{translate("Data to import")}</legend>
-          {kinds.filter(kind => !limited(source.browser) || ["bookmarks","history"].includes(kind) || (source.browser === "Firefox" && kind === "tabs")).map(kind => {
+          {importable.length > 1 && <label className="personal-data-row personal-data-all">
+            <ListChecks size={15} aria-hidden="true"/><span>{translate("Import everything")}</span><small>{translate("%1 of %2", selected.length, importable.length)}</small>
+            <span className="toggle"><input type="checkbox" role="switch" aria-label={translate("Import everything")}
+              disabled={locked} checked={allSelected} onChange={e => setSelected(e.target.checked ? importable : [])}/>
+              <span className="toggle-track"><span className="toggle-knob"/></span>
+            </span>
+          </label>}
+          {shownKinds.map(kind => {
             const item = source.items[kind];
-            const title = categoryLabel(kind,source.browser);
-            const status = !item ? "No data found" : item.imported ? "Imported" : item.unreadable ? "Unreadable" : item.busy ? "Close browser and rescan" : item.updated ? "Changed since import" : "Available";
+            const title = translate(categoryLabel(kind,source.browser));
+            const status = translate(!item ? "No data found" : item.imported ? "Imported" : item.unreadable ? "Unreadable" : item.busy ? "Close browser and rescan" : item.updated ? "Changed since import" : "Available");
             const Icon = categoryIcons[kind];
             return <label key={kind} className="personal-data-row">
               <Icon size={15} aria-hidden="true"/><span>{title}</span><small id={statusId + kind}>{status}</small>
@@ -145,13 +166,19 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
         <label className="personal-profile-name">{translate("New personal profile name")}<input className="shared-text-field" maxLength={80} required value={name} disabled={locked} onChange={e => setName(e.target.value)}/>
         </label>
         <div className="personal-import-footer">
-          <p>{translate("Saved on this device with an encrypted backup. Websites will ask you to sign in again.")}</p>
-          <Button type="submit" className="primary" disabled={locked || !name.trim() || !selected.length}><Download/>{importing ? translate("Importing…") : translate("Import selected data")}</Button>
+          <p>{selected.includes("cookies") ? translate("Only on this device, encrypted. Sites stay signed in.") : translate("Only on this device, encrypted.")}</p>
+          <Button type="submit" className="primary personal-import-submit" disabled={locked || !name.trim() || !selected.length}><Download/><span>{importing ? translate("Importing…") : translate("Import selected data")}</span></Button>
         </div>
       </div>
     </div> : <p>{pending ? translate("Scanning local browser profiles…") : translate("No browser profiles found. Choose a Firefox or Chromium profile folder to scan.")}</p>}
-    <p role="status">{done && <><Check size={14} aria-hidden="true"/>{translate("Imported into %1:",done.name)}{" "}
-      {done.imported.map(k => categoryLabel(k,done.source?.browser) + " — " + (done.counts?.[k]?.toLocaleString() ?? "✓")).join(" · ")}</>}</p>
+    <p role="status" className="personal-import-done">{done && <><Check size={14} aria-hidden="true"/><span>{translate("Imported into %1:",done.name)}{" "}
+      {done.imported.map(k => translate(categoryLabel(k,done.source?.browser)) + " — " + (done.counts?.[k]?.toLocaleString() ?? "✓")).join(" · ")}</span></>}</p>
+    {done && processNote && <p className={"personal-import-done personal-import-process" + (processNote.state === "failed" ? " is-failed" : "")} role="status">
+      {processNote.state === "creating" ? <Loader size={14} aria-hidden="true"/> : processNote.state === "done" ? <Check size={14} aria-hidden="true"/> : <TriangleAlert size={14} aria-hidden="true"/>}
+      <span>{processNote.state === "creating" ? translate("Creating a ClawBrowser profile in Processes…")
+        : processNote.state === "done" ? translate("Profile “%1” created in Processes: ClawBrowser, no proxy.", processNote.name ?? "")
+        : translate("The profile could not be added to Processes.")}</span>
+    </p>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }

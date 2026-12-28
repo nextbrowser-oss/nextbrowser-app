@@ -829,6 +829,11 @@ interface State {
   liveSession?: { workspaceId?: string; key?: string; pinnedSite?: { runtime: BrowserToolset; url: string } };
   openLiveSession: (key?: string, pinnedSite?: { runtime: BrowserToolset; url: string }) => void;
   showLiveOverview: () => void;
+  /** The Processes card to scroll to and highlight once, without starting the profile. */
+  liveFocus?: string;
+  /** Opens the Processes overview on one profile's card; nothing is started. */
+  focusLiveProfile: (key: string) => void;
+  clearLiveFocus: () => void;
   closeUtilityDialog: () => void;
   setAppActive: (v: boolean) => void;
   setProfileSearch: (q: string) => void;
@@ -5381,6 +5386,11 @@ export const useStore = create<State>((set, get) => {
     set({ liveSession: undefined });
     get().setTab("live");
   },
+  focusLiveProfile: (key) => {
+    set({ liveSession: undefined, liveFocus: key });
+    get().setTab("live");
+  },
+  clearLiveFocus: () => set({ liveFocus: undefined }),
   closeUtilityDialog: () => set(state => ({ utilityDialog: undefined,
     ...(state.utilityDialog === "connectors" ? { connectorPrompt: undefined } : {}) })),
   setAppActive: (v) => {

@@ -27,6 +27,13 @@ function importPage(executable) {
   return 'chrome://settings/importData';
 }
 
+// Each browser imports a password CSV in its own password manager; Edge does it from its import dialog.
+function passwordsPage(executable) {
+  if (/msedge|microsoft[ -]edge/i.test(executable)) return 'edge://settings/profiles/importBrowsingData';
+  if (/brave/i.test(executable)) return 'brave://password-manager/settings';
+  return 'chrome://password-manager/settings';
+}
+
 async function openBrowser(directory, url, binary, restore = false) {
   const executable = binary || await findBrowser();
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
@@ -38,4 +45,4 @@ async function openBrowser(directory, url, binary, restore = false) {
   child.unref();
   return child;
 }
-module.exports = { openBrowser, findBrowser, importPage };
+module.exports = { openBrowser, findBrowser, importPage, passwordsPage };
