@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "Profil „%1“ in den Prozessen erstellt: ClawBrowser, ohne Proxy.",
   "The profile could not be added to Processes.": "Das Profil konnte nicht zu den Prozessen hinzugefügt werden.",
   "Could not create the encrypted archive.": "Das verschlüsselte Archiv konnte nicht erstellt werden.",
-  "Could not restore the profile.": "Das Profil konnte nicht wiederhergestellt werden."
+  "Could not restore the profile.": "Das Profil konnte nicht wiederhergestellt werden.",
+  "Import everything": "Alles importieren"
 }

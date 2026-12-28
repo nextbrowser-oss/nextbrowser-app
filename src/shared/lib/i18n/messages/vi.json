@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "Đã tạo hồ sơ “%1” trong Tiến trình: ClawBrowser, không proxy.",
   "The profile could not be added to Processes.": "Không thể thêm hồ sơ vào Tiến trình.",
   "Could not create the encrypted archive.": "Không thể tạo kho lưu trữ mã hóa.",
-  "Could not restore the profile.": "Không thể khôi phục hồ sơ."
+  "Could not restore the profile.": "Không thể khôi phục hồ sơ.",
+  "Import everything": "Nhập tất cả"
 }

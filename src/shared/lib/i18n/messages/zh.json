@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "已在进程中创建配置文件“%1”：ClawBrowser，无代理。",
   "The profile could not be added to Processes.": "无法将配置文件添加到进程。",
   "Could not create the encrypted archive.": "无法创建加密归档。",
-  "Could not restore the profile.": "无法恢复配置文件。"
+  "Could not restore the profile.": "无法恢复配置文件。",
+  "Import everything": "全部导入"
 }

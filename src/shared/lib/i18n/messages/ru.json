@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "Профиль «%1» создан в процессах: ClawBrowser, без прокси.",
   "The profile could not be added to Processes.": "Не удалось добавить профиль в процессы.",
   "Could not create the encrypted archive.": "Не удалось создать зашифрованный архив.",
-  "Could not restore the profile.": "Не удалось восстановить профиль."
+  "Could not restore the profile.": "Не удалось восстановить профиль.",
+  "Import everything": "Импортировать всё"
 }

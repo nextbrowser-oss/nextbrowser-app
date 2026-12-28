@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Cookie, Download, FileUp, FolderOpen, Image, Loader, PanelsTopLeft, RefreshCw, TrendingUp, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Cookie, Download, FileUp, FolderOpen, Image, ListChecks, Loader, PanelsTopLeft, RefreshCw, TrendingUp, TriangleAlert } from "lucide-react";
 import { invoke } from "../electronBridge";
 import { Button } from "../shared/ui";
 import { BrowserMark } from "./BrowserMark";
@@ -54,6 +54,12 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,process
   const scope = {workspaceId,owner:"account/"+owner};
   const source = sources.find(s => s.id === active);
   const locked = pending || disabled;
+  // Data the chosen browser can give, and of it what can still be imported now.
+  const shownKinds = source ? kinds.filter(kind => limited(source.browser)
+    ? ["bookmarks","history","tabs"].includes(kind) || (source.browser === "Safari" && kind === "cookies")
+    : kind !== "cookies") : [];
+  const importable = shownKinds.filter(kind => { const item = source?.items[kind]; return !!item && !item.busy && !item.unreadable && !item.imported; });
+  const allSelected = importable.length > 0 && importable.every(kind => selected.includes(kind));
   useEffect(() => { onBusy(pending); return () => onBusy(false); }, [pending,onBusy]);
   function choose(s?: Source) {
     setActive(s?.id ?? ""); setName(s ? label(s).slice(0,80) : ""); setSelected([]);
@@ -135,9 +141,14 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,process
       <div className="personal-source-detail">
         <fieldset className="personal-source-items">
           <legend>{translate("Data to import")}</legend>
-          {kinds.filter(kind => limited(source.browser)
-            ? ["bookmarks","history","tabs"].includes(kind) || (source.browser === "Safari" && kind === "cookies")
-            : kind !== "cookies").map(kind => {
+          {importable.length > 1 && <label className="personal-data-row personal-data-all">
+            <ListChecks size={15} aria-hidden="true"/><span>{translate("Import everything")}</span><small>{translate("%1 of %2", selected.length, importable.length)}</small>
+            <span className="toggle"><input type="checkbox" role="switch" aria-label={translate("Import everything")}
+              disabled={locked} checked={allSelected} onChange={e => setSelected(e.target.checked ? importable : [])}/>
+              <span className="toggle-track"><span className="toggle-knob"/></span>
+            </span>
+          </label>}
+          {shownKinds.map(kind => {
             const item = source.items[kind];
             const title = translate(categoryLabel(kind,source.browser));
             const status = translate(!item ? "No data found" : item.imported ? "Imported" : item.unreadable ? "Unreadable" : item.busy ? "Close browser and rescan" : item.updated ? "Changed since import" : "Available");

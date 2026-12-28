@@ -243,6 +243,7 @@ button.personal-recovery-path:focus-visible { outline:2px solid var(--accent); o
 .personal-data-row:has(input:disabled:not(:checked)) .toggle-track { opacity:.5; }
 .personal-data-row .toggle input { inset:0; width:100%; height:100%; margin:0; pointer-events:auto; z-index:1; cursor:inherit; }
 .personal-data-row small { text-align:right; }
+.personal-data-all { padding-bottom:6px; margin-bottom:2px; border-bottom:1px solid var(--line); font-weight:600; }
 .personal-profile-name { display:grid; gap:4px; font-size:12px; font-weight:600; --field-surface:var(--surface-3); --field-text:var(--text); }
 .personal-profile-name input { min-width:0; }
 .personal-import-footer { display:flex; align-items:center; gap:8px 12px; justify-content:space-between; flex-wrap:wrap; }

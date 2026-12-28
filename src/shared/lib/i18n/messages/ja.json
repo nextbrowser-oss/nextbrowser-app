@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "プロファイル「%1」をプロセスに作成しました: ClawBrowser、プロキシなし。",
   "The profile could not be added to Processes.": "プロファイルをプロセスに追加できませんでした。",
   "Could not create the encrypted archive.": "暗号化アーカイブを作成できませんでした。",
-  "Could not restore the profile.": "プロファイルを復元できませんでした。"
+  "Could not restore the profile.": "プロファイルを復元できませんでした。",
+  "Import everything": "すべて読み込む"
 }

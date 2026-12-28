@@ -2493,5 +2493,6 @@
   "Profile “%1” created in Processes: ClawBrowser, no proxy.": "“%1” profili İşlemler’de oluşturuldu: ClawBrowser, proxy yok.",
   "The profile could not be added to Processes.": "Profil İşlemler’e eklenemedi.",
   "Could not create the encrypted archive.": "Şifreli arşiv oluşturulamadı.",
-  "Could not restore the profile.": "Profil geri yüklenemedi."
+  "Could not restore the profile.": "Profil geri yüklenemedi.",
+  "Import everything": "Tümünü içe aktar"
 }
