@@ -38,6 +38,9 @@ func debug(_ message: @autoclosure () -> String) {
   debugLog.write(Data("\(Date().timeIntervalSince1970) \(message())\n".utf8))
 }
 
+// Placement runs once per display frame: 120 times a second on ProMotion screens.
+let tickRate = max(60, NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60)
+
 func number(_ value: Any?) -> Double? {
   guard let value = value as? NSNumber, value.doubleValue.isFinite else { return nil }
   return value.doubleValue
@@ -124,9 +127,14 @@ func frame(of window: AXUIElement) -> CGRect? {
   return CGRect(origin: position, size: size)
 }
 
-func setFrame(_ window: AXUIElement, _ target: CGRect) {
+func setFrame(_ window: AXUIElement, _ target: CGRect, from current: CGRect? = nil) {
   var origin = target.origin, size = target.size
   guard let position = AXValueCreate(.cgPoint, &origin), let extent = AXValueCreate(.cgSize, &size) else { return }
+  // A plain move: one call, and the browser does not lay out its page again.
+  if let current, abs(current.width - size.width) <= 0.5, abs(current.height - size.height) <= 0.5 {
+    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+    return
+  }
   // Size first so the move is not clamped to the screen, then size again in
   // case the old origin limited the first resize.
   AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, extent)
@@ -200,6 +208,12 @@ final class Attachment {
   var observed = CGRect.null
   var reportedFrame: CGRect?? = .none
   var mouseDownAt: CGPoint?
+  // Where Nextbrowser was at the press, and the cursor relative to it, so a
+  // drag of Nextbrowser can be followed from the cursor ahead of the window server.
+  var pressHost: CGRect?
+  var pressOffset: CGPoint?
+  // The press resized Nextbrowser: its frame then comes from Electron only.
+  var pressResized = false
   var fastUntil = Date.distantPast
   var idleTicks = 0
 
@@ -393,14 +407,14 @@ final class Attachment {
     setPassthrough(layout.bounds.contains(point) && !layout.controls.contains { $0.contains(point) })
   }
 
-  // Runs every 16 ms; the window list is read every 100 ms while nothing moves.
+  // Runs once per display frame; the window list is read every 100 ms while nothing moves.
   func tick(force: Bool = false) {
     guard attached else { return }
     let now = Date()
     trackPointer()
     if force || now < fastUntil || mouseDownAt != nil { idleTicks = 0 } else {
       idleTicks += 1
-      if idleTicks % 6 != 0 { return }
+      if idleTicks % max(1, tickRate / 10) != 0 { return }
     }
     if processAlive, window == nil, now.timeIntervalSince(lastLookup) > 0.5 {
       lastLookup = now
@@ -434,14 +448,52 @@ final class Attachment {
     }
     if hiddenByHelper || visibleSince == .distantFuture { visibleSince = now }
     showBrowser()
-    if attribute(window, kAXMinimizedAttribute, Bool.self) == true {
-      AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    // Neither changes while the user drags a window; each read waits for the browser.
+    if mouseDownAt == nil {
+      if attribute(window, kAXMinimizedAttribute, Bool.self) == true {
+        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+      }
+      if attribute(window, "AXFullScreen", Bool.self) == true {
+        AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+      }
     }
-    if attribute(window, "AXFullScreen", Bool.self) == true {
-      AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+    // While the user drags Nextbrowser, follow its frame from the window
+    // server at once instead of waiting for Electron to report each move.
+    // Only during a press of the same size: a Space change animates the
+    // window, and Electron's frame is the real one then.
+    var hostFrame = layout.host
+    let liveHost = windows[hostIndex].bounds
+    if let down = mouseDownAt {
+      if pressOffset == nil {
+        pressHost = liveHost
+        pressOffset = CGPoint(x: down.x - liveHost.minX, y: down.y - liveHost.minY)
+        pressResized = false
+      } else if let pressHost, abs(liveHost.width - pressHost.width) > 0.5 || abs(liveHost.height - pressHost.height) > 0.5 {
+        pressResized = true
+      }
+    } else {
+      pressHost = nil
+      pressOffset = nil
+      pressResized = false
+    }
+    // Only a plain drag: a resize from the left or top edge moves the
+    // origin too, but the panel inside changes with it, which only the
+    // renderer knows.
+    if mouseDownAt != nil, !pressResized,
+       abs(liveHost.width - hostFrame.width) <= 0.5, abs(liveHost.height - hostFrame.height) <= 0.5 {
+      hostFrame.origin = liveHost.origin
+      // The window server moves the window a frame or two after the cursor,
+      // and the browser moves a frame after that: place it where the cursor
+      // puts Nextbrowser. Not when macOS holds the window back, as under the
+      // menu bar, where the cursor runs ahead of it.
+      if let pressHost, let pressOffset, let cursor = CGEvent(source: nil)?.location,
+         abs(liveHost.minX - pressHost.minX) > 0.5 || abs(liveHost.minY - pressHost.minY) > 0.5 {
+        let ahead = CGPoint(x: cursor.x - pressOffset.x, y: cursor.y - pressOffset.y)
+        if abs(ahead.x - liveHost.minX) < 48, abs(ahead.y - liveHost.minY) < 48 { hostFrame.origin = ahead }
+      }
     }
     // One point of overlap hides the hairline edge of the browser window.
-    let target = layout.bounds.offsetBy(dx: layout.host.minX, dy: layout.host.minY).insetBy(dx: -1, dy: -1)
+    let target = layout.bounds.offsetBy(dx: hostFrame.minX, dy: hostFrame.minY).insetBy(dx: -1, dy: -1)
     if browserIndex == nil {
       browserID = (windows.first { $0.pid == pid && close($0.bounds, target, tolerance: 2) }
         ?? windows.filter { $0.pid == pid }.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height })?.id ?? 0
@@ -451,7 +503,8 @@ final class Attachment {
     // frame can lag behind its own resizes while it starts.
     let current = browserIndex.map { windows[$0].bounds } ?? frame(of: window)
     let moving = current.map { !observed.isNull && !close($0, observed, tolerance: 0.5) } ?? false
-    if moving, let current, let down = mouseDownAt, grabbed(observed, down) {
+    // A move this helper made (following Nextbrowser) is not the user's drag.
+    if moving, let current, !close(current, desired, tolerance: 1), let down = mouseDownAt, grabbed(observed, down) {
       // The user grabbed the browser's tab strip or an edge. End that drag,
       // as the Windows helper does with WM_CANCELMODE.
       CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: CGEvent(source: nil)?.location ?? down,
@@ -460,19 +513,21 @@ final class Attachment {
     }
     observed = current ?? .null
     let changed = !close(target, desired, tolerance: 0.5)
+    // A browser still catching up with the last resize moves on its own;
+    // asking again every frame only makes it lay out the page again.
     if changed || (current.map { !close($0, target, tolerance: 0.5) } ?? true) &&
-        (moving || now.timeIntervalSince(lastPlace) > 1) {
+        (moving && now.timeIntervalSince(lastPlace) > 0.1 || now.timeIntervalSince(lastPlace) > 1) {
       // Retried once a second: macOS may keep a window off the Dock, and a
       // starting browser may restore its own size.
-      debug("place host=\(layout.host) panel=\(layout.bounds) from=\(current.map { "\($0)" } ?? "nil") to=\(target)")
-      setFrame(window, target)
+      debug("place host=\(hostFrame) panel=\(layout.bounds) from=\(current.map { "\($0)" } ?? "nil") to=\(target)")
+      setFrame(window, target, from: current)
       desired = target
       lastPlace = now
       fastUntil = now.addingTimeInterval(1)
     }
     if !changed, let current, !moving, now.timeIntervalSince(lastPlace) > 0.2 {
       reportFrame(close(current, target, tolerance: 0.5) ? nil
-        : current.insetBy(dx: 1, dy: 1).offsetBy(dx: -layout.host.minX, dy: -layout.host.minY))
+        : current.insetBy(dx: 1, dy: 1).offsetBy(dx: -hostFrame.minX, dy: -hostFrame.minY))
     }
     if browserIndex == nil {
       // Read the list again: the browser may have just been moved.
@@ -551,6 +606,6 @@ Thread.detachNewThread {
   }
 }
 
-let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { _ in attachment.tick() }
+let timer = Timer(timeInterval: 1.0 / Double(tickRate), repeats: true) { _ in attachment.tick() }
 RunLoop.main.add(timer, forMode: .common)
 RunLoop.main.run()
