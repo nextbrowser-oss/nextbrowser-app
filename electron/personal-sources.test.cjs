@@ -84,7 +84,9 @@ function bplist(root) {
   return Buffer.concat([...parts,table,trailer]);
 }
 
-test('Safari bookmarks and history are found and bookmarks import into a profile',async t => {
+// Safari's data layout and the Full-Disk-Access denial are macOS behaviour; Windows has no
+// Safari, and its chmod cannot deny reads, so the whole scan/import test is skipped there.
+test('Safari bookmarks and history are found and bookmarks import into a profile', { skip: process.platform === 'win32' }, async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),'nb-safari-'));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));
   const safari = browserRoots('darwin',tmp,{}).find(r => r.browser === 'Safari');
