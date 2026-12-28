@@ -1,6 +1,6 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Cookie, Download, FileUp, FolderOpen, Image, PanelsTopLeft, RefreshCw, TrendingUp } from "lucide-react";
+import { ArchiveRestore, Bookmark, Check, ChevronRight, Clock3, Cookie, Download, FileUp, FolderOpen, Image, Loader, PanelsTopLeft, RefreshCw, TrendingUp, TriangleAlert } from "lucide-react";
 import { invoke } from "../electronBridge";
 import { Button } from "../shared/ui";
 import { BrowserMark } from "./BrowserMark";
@@ -13,6 +13,8 @@ export interface PersonalProfile {
   id: string; name: string; imported: Category[];
   source?: {id: string; browser?: string; name?: string};
   importedAt?: string; backedUpAt?: string; via?: "archive" | "bookmarks";
+  /** The ClawBrowser profile in Processes that runs this personal profile. */
+  process?: string;
   backup?: {archivePath: string; keyPath: string};
   pendingBackup?: boolean;
   counts?: Partial<Record<Category,number>>;
@@ -22,8 +24,10 @@ interface Source {
   previouslyImported?: boolean;
   items: Partial<Record<Category,{busy?: boolean; imported: boolean; updated?: boolean; unreadable?: boolean}>>;
 }
+/** What became of the Processes profile made right after the last import. */
+export interface ProcessNote { state: "creating" | "done" | "failed"; name?: string }
 interface Props {
-  workspaceId: string; owner: string; initialSource?: string; disabled: boolean;
+  workspaceId: string; owner: string; initialSource?: string; disabled: boolean; processNote?: ProcessNote;
   /** askName: the import chose the name itself, so the person is offered to rename it. */
   onSaved: (profile: PersonalProfile, askName?: boolean) => void; onRestore: () => void; onBusy: (pending: boolean) => void;
 }
@@ -34,7 +38,7 @@ export const categoryLabel = (kind:Category,browser?:string) => limited(browser)
 const label = (s: Source) => s.browser + " · " + s.name;
 const readyCount = (s: Source) => Object.values(s.items).filter(item => item && !item.busy && !item.unreadable && !item.imported).length;
 
-export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved,onRestore,onBusy}: Props) {
+export function PersonalImport({workspaceId,owner,initialSource,disabled,processNote,onSaved,onRestore,onBusy}: Props) {
   const [sources,setSources] = useState<Source[]>([]);
   const [active,setActive] = useState("");
   const [name,setName] = useState("");
@@ -151,15 +155,19 @@ export function PersonalImport({workspaceId,owner,initialSource,disabled,onSaved
         <label className="personal-profile-name">{translate("New personal profile name")}<input className="shared-text-field" maxLength={80} required value={name} disabled={locked} onChange={e => setName(e.target.value)}/>
         </label>
         <div className="personal-import-footer">
-          <p>{selected.includes("cookies")
-            ? translate("Saved on this device with an encrypted backup. Sites stay signed in: anyone with this profile can use these sessions.")
-            : translate("Saved on this device with an encrypted backup. Websites will ask you to sign in again.")}</p>
-          <Button type="submit" className="primary" disabled={locked || !name.trim() || !selected.length}><Download/>{importing ? translate("Importing…") : translate("Import selected data")}</Button>
+          <p>{selected.includes("cookies") ? translate("Only on this device, encrypted. Sites stay signed in.") : translate("Only on this device, encrypted.")}</p>
+          <Button type="submit" className="primary personal-import-submit" disabled={locked || !name.trim() || !selected.length}><Download/><span>{importing ? translate("Importing…") : translate("Import selected data")}</span></Button>
         </div>
       </div>
     </div> : <p>{pending ? translate("Scanning local browser profiles…") : translate("No browser profiles found. Choose a Firefox or Chromium profile folder to scan.")}</p>}
-    <p role="status">{done && <><Check size={14} aria-hidden="true"/>{translate("Imported into %1:",done.name)}{" "}
-      {done.imported.map(k => translate(categoryLabel(k,done.source?.browser)) + " — " + (done.counts?.[k]?.toLocaleString() ?? "✓")).join(" · ")}</>}</p>
+    <p role="status" className="personal-import-done">{done && <><Check size={14} aria-hidden="true"/><span>{translate("Imported into %1:",done.name)}{" "}
+      {done.imported.map(k => translate(categoryLabel(k,done.source?.browser)) + " — " + (done.counts?.[k]?.toLocaleString() ?? "✓")).join(" · ")}</span></>}</p>
+    {done && processNote && <p className={"personal-import-done personal-import-process" + (processNote.state === "failed" ? " is-failed" : "")} role="status">
+      {processNote.state === "creating" ? <Loader size={14} aria-hidden="true"/> : processNote.state === "done" ? <Check size={14} aria-hidden="true"/> : <TriangleAlert size={14} aria-hidden="true"/>}
+      <span>{processNote.state === "creating" ? translate("Creating a ClawBrowser profile in Processes…")
+        : processNote.state === "done" ? translate("Profile “%1” created in Processes: ClawBrowser, no proxy.", processNote.name ?? "")
+        : translate("The profile could not be added to Processes.")}</span>
+    </p>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }

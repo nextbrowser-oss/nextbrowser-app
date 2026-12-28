@@ -421,3 +421,35 @@ test('a profile and its archive move to the Trash, but not while its browser is 
   assert.deepEqual((await call('list')).map(p => p.name),['First']);
   await assert.rejects(call('delete',{id:second.id}),/not found/);
 });
+
+test('a personal profile opens in Processes as a ClawBrowser profile seeded with the imported data',async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),'nb-process-'));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const {processDataDir} = require('./personal-process.cjs');
+  const source = path.join(tmp,'Chrome','Default');
+  await fs.mkdir(source,{recursive:true});
+  await fs.writeFile(path.join(source,'Bookmarks'),JSON.stringify({roots:{bookmark_bar:{type:'folder',children:[{type:'url',url:'https://fixture.invalid/'}]}}}));
+  const base = path.join(tmp,'personal'), root = ownerRoot(base,'account/one'), runtimeRoot = path.join(tmp,'runtime');
+  const call = (action,args={}) => personalCommand({scope:{owner:'account/one'},base,runtimeRoot,current:()=>true,args,command:'personal_profiles_'+action,dialog:{}});
+  const nextctlCreates = async name => { await fs.mkdir(path.join(runtimeRoot,'profiles','profiles'),{recursive:true}); await fs.writeFile(path.join(runtimeRoot,'profiles','profiles',name + '.json'),'{}'); };
+  const profile = await importProfile(root,source,'Safari · Основной профиль',['bookmarks']);
+  // Chrome rewrites the profile once it is opened there; the seed comes from the archive instead.
+  await fs.writeFile(path.join(root,profile.id,'browser','Default','Bookmarks'),'changed by Chrome');
+  await nextctlCreates('Safari'); // Taken by another profile.
+  const prepared = await call('process_prepare',{id:profile.id});
+  assert.deepEqual(prepared,{name:'Safari-2',existing:false});
+  await assert.rejects(call('process_link',{id:profile.id,process:'Safari-2'}),/was not created/);
+  await nextctlCreates('Safari-2');
+  const linked = await call('process_link',{id:profile.id,process:'Safari-2'});
+  assert.equal(linked.process,'Safari-2');
+  const data = processDataDir(runtimeRoot,'Safari-2');
+  assert.equal(path.basename(data),'id_' + Buffer.from('Safari-2').toString('hex'));
+  const bookmarks = JSON.parse(await fs.readFile(path.join(data,'Default','Bookmarks'),'utf8'));
+  assert.equal(bookmarks.roots.bookmark_bar.children[0].url,'https://fixture.invalid/');
+  assert.deepEqual(await call('process_prepare',{id:profile.id}),{name:'Safari-2',existing:true});
+  // A ClawBrowser profile that has run keeps its own data.
+  await fs.writeFile(path.join(data,'Default','Bookmarks'),'used');
+  await call('process_link',{id:profile.id,process:'Safari-2'});
+  assert.equal(await fs.readFile(path.join(data,'Default','Bookmarks'),'utf8'),'used');
+  await assert.rejects(call('process_link',{id:profile.id,process:'../evil'}),/was not created/);
+});

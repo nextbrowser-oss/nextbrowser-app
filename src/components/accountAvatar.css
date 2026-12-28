@@ -60,6 +60,8 @@
 }
 .github-account-actions, .github-account-choice { display: flex; align-items: center; gap: 6px; }
 .github-account-actions { justify-content: flex-end; }
+/* The star check is read out to screen readers; sighted people see it as the hint of its icons. */
+.github-watch-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .github-account-choice .github-account-option { flex: 1; min-width: 0; }
 .github-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 5px; }
 .github-account-picker p { margin: 3px 5px; font-size: 12px; line-height: 1.5; color: var(--muted); }
@@ -68,8 +70,10 @@
 .github-account-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .github-account-option svg { flex-shrink: 0; }
 .github-account-note { border-top: 1px solid var(--line); padding-top: 9px; }
-.github-watch-result { display: flex; align-items: center; gap: 6px; padding: 4px 0 0 24px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .account-network-data .personal-profiles header { min-height: 28px; }
+/* The import button stands centred beside the title and the list of sources. */
+.account-agent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.account-agent-row h3 { margin: 0 0 3px; }
 @container account (max-width: 720px) {
   .account-profile-columns { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,11 +1,11 @@
 import { getLanguage, translate } from "../shared/lib/i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Archive, Check, Download, Ellipsis, FolderKey, KeyRound, Lock, LockOpen, Monitor, Pencil, ScanSearch, Trash2, TriangleAlert, X } from "lucide-react";
+import { Archive, Check, Download, Ellipsis, FolderKey, KeyRound, Monitor, Pencil, ScanSearch, Trash2, TriangleAlert, X } from "lucide-react";
 import { Menu, MenuItem, MenuTrigger, Popover, Pressable } from "react-aria-components";
 import { invoke } from "../electronBridge";
 import { useStore } from "../store";
-import { Button, Dialog, glassSurfaceClassName, IconButton } from "../shared/ui";
-import { PersonalImport, shortLabels, type Category, type PersonalProfile as Profile } from "./PersonalImport";
+import { Button, Dialog, glassSurfaceClassName, IconButton, Tooltip } from "../shared/ui";
+import { PersonalImport, shortLabels, type Category, type PersonalProfile as Profile, type ProcessNote } from "./PersonalImport";
 import { BrowserMark } from "./BrowserMark";
 
 /** Profiles shown before "Show more", and how many each press adds. */
@@ -50,9 +50,12 @@ export function PersonalProfiles({ owner }: { owner: string }) {
   const [renaming,setRenaming] = useState<{id: string; value: string}>();
   const [confirm,setConfirm] = useState<string>();
   const [shown,setShown] = useState(STEP);
+  const [processNote,setProcessNote] = useState<ProcessNote>();
   const [revealFrom,setRevealFrom] = useState(Infinity);
   const mac = (window.nextbrowser?.platform ?? (/Mac/.test(navigator.platform) ? "darwin" : "")) === "darwin";
   const generation = useRef(0);
+  // One creation at a time per personal profile: the import and a quick "Open" share it.
+  const processJobs = useRef(new Map<string, Promise<string>>());
   const scope = { workspaceId, owner: "account/" + owner };
   // Newest imports first; profiles from before import dates keep their order at the end.
   const sorted = useMemo(() => [...profiles].sort((a, b) => (b.importedAt ?? "").localeCompare(a.importedAt ?? "")), [profiles]);
@@ -60,7 +63,7 @@ export function PersonalProfiles({ owner }: { owner: string }) {
     let alive = true;
     generation.current++;
     setProfiles([]); setRecovery(undefined); setPasswords(undefined); setRenaming(undefined); setConfirm(undefined); setForm(false); setInitialSource(undefined);
-    setBusy(false); setNotice(""); setError(""); setShown(STEP); setRevealFrom(Infinity);
+    setBusy(false); setNotice(""); setError(""); setShown(STEP); setRevealFrom(Infinity); setProcessNote(undefined);
     // Let the shell publish its account/workspace scope in this React commit first.
     let revision = 0;
     async function refresh() {
@@ -76,60 +79,90 @@ export function PersonalProfiles({ owner }: { owner: string }) {
     return () => { alive = false; generation.current++; unsubscribe?.(); };
   }, [workspaceId, owner]);
   const save = (profile: Profile) => setProfiles(list => [...list.filter(p => p.id !== profile.id), profile]);
-  async function run(action: "open" | "backup" | "restore", id?: string) {
-    const seq = generation.current;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const args = {...scope,id};
-      if (action === "open") { await invoke("personal_profiles_open",args); return; }
-      const profile = await invoke<Profile | null>("personal_profiles_" + action,args);
-      if (seq !== generation.current || !profile) return;
-      save(profile);
-      setForm(false);
-      if (action === "restore") { setNotice(translate("Restored into a separate profile.")); setRenaming({id:profile.id,value:profile.name}); }
-      else if (profile.backup) setRecovery(profile.id);
-    } catch (e) { if (seq === generation.current) setError(e instanceof Error ? e.message : translate("Could not open the profile.")); }
-    finally { if (seq === generation.current) setBusy(false); }
+  // Every personal profile runs in Processes as a ClawBrowser profile of its own, without a proxy
+  // (the real IP), holding the imported data. It is made right after the import; profiles
+  // imported before that get it the first time they are opened. Returns its name.
+  function ensureProcess(p: Profile, keepSelection: boolean) {
+    const running = processJobs.current.get(p.id);
+    if (running) return running;
+    const job = createProcess(p, keepSelection).finally(() => processJobs.current.delete(p.id));
+    processJobs.current.set(p.id, job);
+    return job;
   }
+  async function createProcess(p: Profile, keepSelection: boolean) {
+    const store = useStore.getState();
+    const prepared = await invoke<{name: string; existing: boolean}>("personal_profiles_process_prepare",{...scope,id:p.id});
+    let name = prepared.name;
+    if (!prepared.existing) {
+      const selected = store.selectedProfile;
+      name = await store.createManagedProfile(name, "", { direct: true, runtime: "clawbrowser" });
+      // Creating selects the new profile; a background creation leaves the person's choice alone.
+      if (keepSelection && selected !== name) useStore.getState().selectProfile(selected);
+      save(await invoke<Profile>("personal_profiles_process_link",{...scope,id:p.id,process:name}));
+    }
+    const workspace = useStore.getState().workspaces.find(w => w.id === workspaceId);
+    if (!workspace?.profileNames.includes(name) || workspace.profileToolsets?.[name] !== "clawbrowser") {
+      await useStore.getState().assignProfileToProject(name, "clawbrowser", workspaceId, true);
+    }
+    return name;
+  }
+  async function afterImport(profile: Profile) {
+    const seq = generation.current;
+    setProcessNote({state:"creating"});
+    try {
+      const name = await ensureProcess(profile, true);
+      if (seq === generation.current) setProcessNote({state:"done",name});
+    } catch (e) {
+      if (seq !== generation.current) return;
+      setProcessNote({state:"failed"});
+      setError(translate("Imported, but the profile could not be added to Processes: %1", e instanceof Error ? e.message : String(e)));
+    }
+  }
+  // Runs one action at a time: busy while it runs, its error shown unless the account or
+  // workspace changed meanwhile (then stale() is true and its result is dropped).
+  async function act(task: (stale: () => boolean) => Promise<void>, failure: string) {
+    const seq = generation.current, stale = () => seq !== generation.current;
+    setBusy(true); setError(""); setNotice("");
+    try { await task(stale); }
+    catch (e) { if (!stale()) setError(e instanceof Error ? e.message : failure); }
+    finally { if (!stale()) setBusy(false); }
+  }
+  // Shows the profile in Processes without starting it; the person starts it from its card.
+  const openInProcesses = (p: Profile) => act(async stale => {
+    const name = await ensureProcess(p, false);
+    if (!stale()) useStore.getState().focusLiveProfile("clawbrowser:" + name);
+  }, translate("Could not open the profile."));
+  const run = (action: "backup" | "restore", id?: string) => act(async stale => {
+    const profile = await invoke<Profile | null>("personal_profiles_" + action,{...scope,id});
+    if (stale() || !profile) return;
+    save(profile);
+    setForm(false);
+    if (action === "restore") { setNotice(translate("Restored into a separate profile.")); setRenaming({id:profile.id,value:profile.name}); void afterImport(profile); }
+    else if (profile.backup) setRecovery(profile.id);
+  }, action === "restore" ? translate("Could not restore the profile.") : translate("Could not create the encrypted archive."));
   // Safari keeps passwords in the iCloud Keychain, so they arrive as a CSV the person exports.
-  async function passwordStep(action: "open_passwords_app" | "import_passwords" | "trash_passwords_file", id: string) {
-    const seq = generation.current;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await invoke<{count: number; file: string} | boolean | null>("personal_profiles_" + action,{...scope,id});
-      if (seq !== generation.current) return;
-      if (action === "import_passwords" && result && typeof result === "object") setPasswords({id,...result});
-      if (action === "trash_passwords_file") { setPasswords({id}); if (result) setNotice(translate("The passwords file was moved to the Trash.")); }
-    } catch (e) { if (seq === generation.current) setError(e instanceof Error ? e.message : translate("Could not import passwords.")); }
-    finally { if (seq === generation.current) setBusy(false); }
-  }
-  async function rename() {
-    if (!renaming) return;
-    const seq = generation.current, {id,value} = renaming;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const profile = await invoke<Profile>("personal_profiles_rename",{...scope,id,name:value});
-      if (seq !== generation.current) return;
-      setProfiles(list => list.map(p => p.id === profile.id ? {...p,...profile} : p));
-      setRenaming(undefined);
-    } catch (e) { if (seq === generation.current) setError(e instanceof Error ? e.message : translate("Could not rename the profile.")); }
-    finally { if (seq === generation.current) setBusy(false); }
-  }
+  const passwordStep = (action: "open_passwords_app" | "import_passwords" | "trash_passwords_file", id: string) => act(async stale => {
+    const result = await invoke<{count: number; file: string} | boolean | null>("personal_profiles_" + action,{...scope,id});
+    if (stale()) return;
+    if (action === "import_passwords" && result && typeof result === "object") setPasswords({id,...result});
+    if (action === "trash_passwords_file") { setPasswords({id}); if (result) setNotice(translate("The passwords file was moved to the Trash.")); }
+  }, translate("Could not import passwords."));
+  const rename = () => renaming && act(async stale => {
+    const profile = await invoke<Profile>("personal_profiles_rename",{...scope,id:renaming.id,name:renaming.value});
+    if (stale()) return;
+    setProfiles(list => list.map(p => p.id === profile.id ? {...p,...profile} : p));
+    setRenaming(undefined);
+  }, translate("Could not rename the profile."));
   // The profile folder holds its encrypted archive, so both go to the Trash together.
-  async function remove(id: string) {
-    const seq = generation.current;
-    setBusy(true); setError(""); setNotice("");
+  const remove = (id: string) => act(async stale => {
     try {
       await invoke("personal_profiles_delete",{...scope,id});
-      if (seq !== generation.current) return;
-      setProfiles(list => list.filter(p => p.id !== id));
-      setConfirm(undefined);
-    } catch (e) { if (seq === generation.current) { setConfirm(undefined); setError(e instanceof Error ? e.message : translate("Could not delete.")); } }
-    finally { if (seq === generation.current) setBusy(false); }
-  }
+      if (!stale()) setProfiles(list => list.filter(p => p.id !== id));
+    } finally { if (!stale()) setConfirm(undefined); }
+  }, translate("Could not delete."));
   function openImport(source?: string) {
     setInitialSource(source);
-    setError("");
+    setError(""); setProcessNote(undefined);
     setForm(true);
   }
   const visible = sorted.slice(0, Math.max(shown, STEP));
@@ -146,10 +179,11 @@ export function PersonalProfiles({ owner }: { owner: string }) {
     {form && workspaceId && (
       <Dialog title={translate("Import browser data")} closeLabel={translate("Close import")}
         className="account-import-dialog" dismissible={!busy && !scanning} onClose={() => { setForm(false); setError(""); }}>
-        <PersonalImport workspaceId={workspaceId} owner={owner} initialSource={initialSource} disabled={busy}
+        <PersonalImport workspaceId={workspaceId} owner={owner} initialSource={initialSource} disabled={busy} processNote={processNote}
           onBusy={setScanning} onRestore={() => void run("restore")} onSaved={(profile,askName) => {
             save(profile); setError(""); setNotice("");
             if (askName) { setForm(false); setRenaming({id:profile.id,value:profile.name}); }
+            void afterImport(profile);
           }}/>
         {error && <p role="alert">{error}</p>}
       </Dialog>
@@ -173,12 +207,11 @@ export function PersonalProfiles({ owner }: { owner: string }) {
               </div>}
               {p.imported.length > 0 && <div className="personal-profile-chips">{dataChips(p).map(chip => <span key={chip}>{chip}</span>)}</div>}
             </div>
-            <button type="button" className={"personal-profile-backup" + (backedUp ? " is-saved" : "")} disabled={busy || scanning}
-              onClick={() => backedUp ? setRecovery(p.id) : void run("backup", p.id)}>
-              {backedUp ? <Lock size={13} aria-hidden="true"/> : <LockOpen size={13} aria-hidden="true"/>}
-              {backedUp ? translate("Backup") : translate("No backup")}
-            </button>
-            <Button className="personal-profile-open" disabled={busy || scanning} onClick={() => void run("open", p.id)}>{translate("Open")}</Button>
+            <Tooltip content={translate("Shows this profile in Processes. It runs in ClawBrowser on your real IP, with the imported data.")}>
+              <Button className="personal-profile-open" disabled={busy || scanning || !workspaceId} onClick={() => void openInProcesses(p)}>
+                {translate("Open in Processes")}
+              </Button>
+            </Tooltip>
             <MenuTrigger>
               <Pressable>
                 <IconButton appearance="plain" size="small" label={translate("Actions for %1", p.name)} hint={translate("Profile actions")}>

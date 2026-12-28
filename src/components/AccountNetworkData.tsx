@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { translate } from "../shared/lib/i18n";
 import { GitHubConnectButton, GitHubUnlinkButton } from "./GitHubConnectButton";
-import { Monitor, Network, RefreshCw } from "lucide-react";
+import { ExternalLink, Monitor, Network, RefreshCw } from "lucide-react";
 import { GithubMark } from "./CommunityControls";
 import { invoke } from "../electronBridge";
 import { GITHUB_STAR_OPENED, GITHUB_STAR_RETRY, type StarWatchState } from "../lib/githubStarWatcher";
@@ -28,27 +28,28 @@ function RewardGitHub({ owner }: { owner: string }) {
   const result = useStore(s => s.githubStarWatch);
   const login = status?.githubLogin || (status?.githubUserId ? "#" + status.githubUserId : "");
   const state = result?.owner === owner && result.login === login ? result.state : undefined;
+  const shown = status?.githubLogin ? "@" + login : login ? translate("GitHub account") : translate("Not connected");
+  const pending = !!login && !!state && state !== "checking" && state !== "claimed";
+  const watch = login && state ? starWatchLabel(state) : "";
+  // The star check stays in the GitHub row: its state is the hint of the icon actions
+  // (and announced to screen readers), the account menu comes last.
   return <div className="account-network-section">
     <div className="account-network-row"><GithubMark size={16} /><div><strong>GitHub</strong>
-      <small>{login ? (status?.githubLogin ? "@" + login : login) : translate("Not connected")}</small></div>
+      <small>{shown}</small>{watch && <span className="github-watch-status" role="status">{watch}</span>}</div>
       <div className="github-account-actions">
-        {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login}
-          onUnlink={status?.githubUserId ? () => setUnlinkId(status.githubUserId) : undefined} />}
+        {pending && status?.required && <IconButton label={translate("Open GitHub")} hint={watch} appearance="plain" size="small" onClick={() => {
+          window.dispatchEvent(new CustomEvent(GITHUB_STAR_OPENED, { detail: status.githubUserId }));
+          void invoke("open_external", { url: status.repoUrl });
+        }}><ExternalLink size={14} /></IconButton>}
+        {pending && <IconButton label={translate("Refresh")} hint={watch} appearance="plain" size="small"
+          onClick={() => window.dispatchEvent(new Event(GITHUB_STAR_RETRY))}><RefreshCw size={14} /></IconButton>}
         {status?.githubUserId && <GitHubUnlinkButton key={status.githubUserId} owner={owner}
           open={unlinkId === status.githubUserId} setOpen={open => setUnlinkId(open ? status.githubUserId : undefined)}
-          id={status.githubUserId} name={status.githubLogin ? "@" + login : login} />}
+          id={status.githubUserId} name={shown} />}
+        {!status?.claimed && !status?.revoked && <GitHubConnectButton owner={owner} login={login}
+          onUnlink={status?.githubUserId ? () => setUnlinkId(status.githubUserId) : undefined} />}
       </div>
     </div>
-    {login && state && <div className="github-watch-result">
-      <span role="status">{starWatchLabel(state)}</span>
-      {status?.required && state !== "checking" && state !== "claimed" && <Button onClick={() => {
-        window.dispatchEvent(new CustomEvent(GITHUB_STAR_OPENED, { detail: status.githubUserId }));
-        void invoke("open_external", { url: status.repoUrl });
-      }}>{translate("Open GitHub")}</Button>}
-      {state !== "checking" && state !== "claimed" &&
-        <IconButton label={translate("Refresh")} appearance="plain" size="small"
-          onClick={() => window.dispatchEvent(new Event(GITHUB_STAR_RETRY))}><RefreshCw size={14} /></IconButton>}
-    </div>}
   </div>;
 }
 

@@ -44,6 +44,9 @@
 .live-session-card-label { padding: 10px 12px; }
 .live-session-card-label small { color: var(--muted); }
 .live-session-card { position: relative; cursor: default; }
+.live-session-card.is-highlighted { box-shadow: 0 0 0 2px var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .live-session-card.is-highlighted { animation: live-card-highlight 1.2s ease-out 2; } }
+@keyframes live-card-highlight { 50% { box-shadow: 0 0 0 5px var(--accent-soft), 0 0 0 2px var(--accent); } }
 .live-session-open { display: grid; padding: 0; border: 0; min-width: 0; width: 100%; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .live-session-card-label { padding-right: 48px; }
 .profile-card-settings { position: absolute; bottom: 12px; right: 10px; color: var(--text); }
@@ -157,23 +160,22 @@
 .personal-profile-item.is-revealed { animation: personal-profile-reveal .32s ease-out both; overflow:hidden; }
 @keyframes personal-profile-reveal { from { opacity:0; max-height:0; transform:translateY(-4px); } to { opacity:1; max-height:240px; transform:none; } }
 @media (prefers-reduced-motion: reduce) { .personal-profile-item.is-revealed { animation:none; } }
-.personal-profile-row { padding:9px 2px; gap:10px; }
-.personal-profile-mark { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--surface-2); color:var(--text); }
+/* Actions line up with the name line, not with the middle of name and chips. */
+.personal-profile-row { align-items:flex-start; padding:9px 2px; gap:10px; }
+.personal-profile-row > .shared-icon-button { margin-top:1px; }
+.personal-profile-mark { flex:none; margin-top:-1px; display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--surface-2); color:var(--text); }
 .personal-profile-main { flex:1; min-width:0; display:grid; gap:4px; }
-.personal-profile-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.personal-profile-title { display:flex; align-items:center; gap:8px; min-width:0; min-height:30px; }
 .personal-profile-title strong { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .personal-profile-title small { flex:none; font-size:11.5px; color:var(--muted); white-space:nowrap; }
 .personal-profile-chips { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .personal-profile-chips span { padding:1px 6px; border-radius:5px; background:var(--surface-2); color:var(--text-secondary); font-size:11px; line-height:1.5; }
 .personal-profile-chips small { margin-right:2px; font-size:11px; color:var(--muted); }
-.personal-profile-rename { display:flex; align-items:center; gap:4px; }
-.personal-profile-rename input { flex:1; min-width:0; }
-.personal-profile-backup { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:0 7px; border:0; border-radius:7px; background:transparent; font:inherit; font-size:11.5px; color:var(--warn-text); cursor:pointer; }
-.personal-profile-backup.is-saved { color:var(--success-text); }
-.personal-profile-backup:hover:not(:disabled) { background:var(--surface-2); }
-.personal-profile-backup:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.personal-profile-backup:disabled { opacity:.6; cursor:default; }
-.personal-profile-open { flex:none; }
+.personal-profile-rename { display:flex; align-items:center; gap:2px; min-width:0; min-height:30px; }
+/* The field takes the name's place: same line height and type, so the chips below stay put. */
+.personal-profile-rename .shared-text-field { flex:0 1 320px; min-width:0; height:24px; min-height:24px; padding:0 7px; border-radius:6px; font-size:13px; font-weight:600; line-height:24px; }
+.personal-profile-rename .shared-icon-button { flex:none; width:24px; height:24px; }
+.personal-profile-row .personal-profile-open { flex:none; min-height:30px; padding:5px 12px; }
 .personal-profile-more { display:block; width:100%; min-height:32px; margin:0; padding:0; border:0; border-top:1px solid var(--line); background:transparent; font:inherit; font-size:12px; font-weight:500; color:var(--accent-text); cursor:pointer; }
 .personal-profile-more:hover { background:var(--surface-1); }
 .personal-profile-more:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
@@ -244,7 +246,17 @@ button.personal-recovery-path:focus-visible { outline:2px solid var(--accent); o
 .personal-profile-name { display:grid; gap:4px; font-size:12px; font-weight:600; --field-surface:var(--surface-3); --field-text:var(--text); }
 .personal-profile-name input { min-width:0; }
 .personal-import-footer { display:flex; align-items:center; gap:8px 12px; justify-content:space-between; flex-wrap:wrap; }
-.personal-import-footer p { flex:1 1 170px; font-size:11px; }
+.personal-import-footer p { flex:1 1 150px; font-size:11px; }
+/* One width for both labels, so the button does not jump while importing. */
+.personal-import .personal-import-submit { flex:none; width:236px; justify-content:center; }
+.personal-import-submit span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The check mark sits on the first line of a status that wraps. */
+.personal-import .personal-import-done { display:flex; align-items:flex-start; gap:6px; line-height:1.45; }
+.personal-import-done svg { flex:none; margin-top:2px; }
+.personal-import-process svg { color:var(--success-text); }
+.personal-import-process.is-failed svg { color:var(--warn-text); }
+@media (prefers-reduced-motion: no-preference) { .personal-import-process .lucide-loader { animation:personal-spin 1s linear infinite; } }
+@keyframes personal-spin { to { transform:rotate(360deg); } }
 .personal-import .shared-button { display:inline-flex; gap:6px; align-items:center; }
 .personal-import .shared-button svg { width:14px; height:14px; }
 @container account-import (max-width:600px) { .personal-source-layout { grid-template-columns:minmax(0,1fr); gap:12px; } }
@@ -254,6 +266,5 @@ button.personal-recovery-path:focus-visible { outline:2px solid var(--accent); o
 }
 @container account (max-width: 510px) {
   .account-profile-summary { gap: 10px; }
-  .personal-profile-title { flex-wrap:wrap; gap:0 8px; }
-  .personal-profile-backup { font-size:0; gap:0; padding:0 6px; }
+  .personal-profile-title { flex-wrap:wrap; gap:0 8px; min-height:0; padding-top:6px; }
 }

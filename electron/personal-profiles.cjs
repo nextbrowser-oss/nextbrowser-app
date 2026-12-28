@@ -8,6 +8,7 @@ const { openBrowser, findBrowser, importPage, passwordsPage } = require('./perso
 const { writeArchive, readArchive } = require('./personal-archive.cjs');
 const firefox = require('./personal-firefox.cjs');
 const safari = require('./personal-safari.cjs');
+const { exists, processSlug, processDataDir, processProfileExists, freeProcessName } = require('./personal-process.cjs');
 const { findSources, inspectSource, hasPortableData, categories, files } = require('./personal-sources.cjs');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -366,6 +367,28 @@ async function settledProfile(root,id) {
   return {dir,profile};
 }
 
+// Copies what was imported into the ClawBrowser profile before its first start. The encrypted
+// archive holds the import as it was made: a profile opened in Chrome since then has cookies
+// encrypted with Chrome's key, which ClawBrowser cannot read.
+async function seedProcessProfile(root,profile,dataDir) {
+  if (await exists(dataDir)) return false; // Started before: keep its data.
+  const dest = path.join(dataDir,'Default');
+  const kinds = profile.imported?.filter(kind => categories.includes(kind)) ?? [];
+  if (!kinds.length) { await fs.mkdir(dest,{recursive:true,mode:0o700}); return true; }
+  const stage = await fs.mkdtemp(path.join(root,'.process-'));
+  try {
+    let source = path.join(root,profile.id,'browser','Default');
+    const backup = describe(root,profile).backup;
+    if (backup && await statFile(backup.archivePath) && await statFile(backup.keyPath)) {
+      await readArchive(backup.archivePath,backup.keyPath,stage);
+      source = stage;
+    }
+    try { await snapshot(source,dest,kinds); }
+    catch (error) { await fs.rm(dataDir,{recursive:true,force:true}); throw error; }
+    return true;
+  } finally { await fs.rm(stage,{recursive:true,force:true}); }
+}
+
 const sourceCatalogues = new WeakMap();
 const importingSources = new Set();
 
@@ -451,7 +474,7 @@ function countPasswords(text) {
 }
 const passwordFiles = new WeakMap();
 
-async function personalCommand({base, scope, current, dialog, shell, command, args}) {
+async function personalCommand({base, runtimeRoot, scope, current, dialog, shell, command, args}) {
   if (!scope?.owner.startsWith('account/') || !current()) throw Error('Sign in to import personal profiles.');
   const root = ownerRoot(base,scope.owner);
   if (command.startsWith('personal_profiles_agent_')) {
@@ -460,6 +483,25 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
   if (command === 'personal_profiles_list') {
     const profiles = await Promise.all((await localProfiles(root)).map(profile => completeDetails(root,profile)));
     return current() ? profiles : [];
+  }
+  // The ClawBrowser profile that runs this personal profile in Processes, or a free name for one.
+  // The renderer creates it (no proxy, the real IP) after an import and assigns it to the workspace.
+  if (command === 'personal_profiles_process_prepare' && uuid.test(args.id)) {
+    if (!runtimeRoot) throw Error('Processes are not available.');
+    const {profile} = await settledProfile(root,args.id);
+    if (profile.process && await processProfileExists(runtimeRoot,profile.process)) return {name:profile.process,existing:true};
+    return {name:await freeProcessName(runtimeRoot,profile.name),existing:false};
+  }
+  // Links the created profile and copies the imported data into it before its first start.
+  if (command === 'personal_profiles_process_link' && uuid.test(args.id) && typeof args.process === 'string') {
+    if (!runtimeRoot) throw Error('Processes are not available.');
+    const {dir,profile} = await settledProfile(root,args.id);
+    if (processSlug(args.process) !== args.process || !await processProfileExists(runtimeRoot,args.process)) throw Error('The process profile was not created.');
+    if (!current()) throw Error('The active account changed.');
+    await seedProcessProfile(root,profile,processDataDir(runtimeRoot,args.process));
+    const linked = {...(await readProfile(dir)),process:args.process};
+    await saveMetadata(dir,linked);
+    return describe(root,linked);
   }
   if (command === 'personal_profiles_scan' || command === 'personal_profiles_choose_source') {
     let catalogue = sourceCatalogues.get(scope);
@@ -624,19 +666,10 @@ async function personalCommand({base, scope, current, dialog, shell, command, ar
     } catch (error) { await fs.rm(dir,{recursive:true,force:true}); throw error; }
     return profile;
   }
-  if (['personal_profiles_open','personal_profiles_native_import'].includes(command) && uuid.test(args.id)) {
-    const dir = path.join(root,args.id);
-    if (!await statFile(path.join(dir,'profile.json'))) throw Error('Personal profile not found.');
+  if (command === 'personal_profiles_native_import' && uuid.test(args.id)) {
+    const {dir,profile} = await settledProfile(root,args.id);
     if (!current()) throw Error('The active account changed.');
     const executable = await findBrowser();
-    const wizard = command === 'personal_profiles_native_import';
-    const profile = await readProfile(dir);
-    if (wizard && (wizardWindows.has(dir) || ongoingBackups.has(dir))) throw Error('A profile import or backup is already in progress.');
-    if (!current()) throw Error('The active account changed.');
-    if (!wizard) {
-      await openBrowser(path.join(dir,'browser'),undefined,executable,true);
-      return true;
-    }
     const pending = {...profile,pendingBackup:true};
     await saveMetadata(dir,pending);
     try {
