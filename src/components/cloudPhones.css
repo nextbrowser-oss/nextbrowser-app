@@ -1,0 +1,25 @@
+/* Processes: All / Browsers / Phones tabs, and portrait cards for cloud phones. */
+.live-sessions-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.live-kind-tabs.multilogin-chat-tabs { display: inline-grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.live-kind-tabs.multilogin-chat-tabs button { padding-inline: 12px; font-size: 12px; cursor: pointer; }
+
+/* Same card as a browser profile, with the screen in a phone's proportions. */
+.cloud-phone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 190px)); gap: 14px; }
+.live-section-title { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; color: var(--muted); }
+.live-section-title h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.live-sessions-header + .live-section-title { margin-top: 4px; }
+.cloud-phone-card .live-session-preview { aspect-ratio: 9 / 16; }
+.cloud-phone-card .live-session-preview img { object-fit: cover; }
+.cloud-phone-card .live-session-preview span { padding: 0 10px; text-align: center; }
+.cloud-phone-card .live-session-card-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The start/stop action sits on the screen's corner, so every line of the label has the card's full width. */
+.cloud-phone-card .live-session-card-label { padding-right: 12px; }
+.cloud-phone-card .profile-card-settings { top: 8px; right: 8px; bottom: auto; background: var(--glass-inverse-bg); color: var(--glass-inverse-text); }
+.cloud-phone-card .profile-card-settings:hover:not(:disabled) { background: var(--glass-inverse-solid); color: var(--glass-inverse-text); }
+.cloud-phone-card .cloud-phone-error { color: var(--red); }
+/* Same as Create profile in the header, on the right of its section. */
+.live-section-title .shared-icon-button { margin-inline-start: auto; color: var(--glass-inverse-text); }
+
+.cloud-phones-empty { display: grid; justify-items: center; gap: 8px; max-width: 360px; margin: 48px auto; color: var(--muted); text-align: center; }
+.cloud-phones-empty strong { color: var(--text); }
+.cloud-phones-empty p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }

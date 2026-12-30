@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockFrames, dockPanel, dropAt, livePanels, readDock, readDockFocus, resizeDock } from "./liveDock";
+import { dockFrames, dockPanel, dropAt, livePanels, liveShare, liveSplit, readDock, readDockFocus, readLiveShare, resizeDock, withLiveShare, type Dock } from "./liveDock";
 
 const initial = readDock(null, "59");
 const bounds = { left: 0, top: 0, width: 1209, height: 809 };
@@ -58,5 +58,30 @@ describe("Live workspace layout", () => {
     expect(dropAt(groups, "chat", 900, 400)).toEqual({ target: "projects", edge: "left" });
     expect(dropAt(groups, "live", 710, 1)).toBeUndefined();
     expect(dropAt(groups, "chat", -1, 100)).toBeUndefined();
+  });
+});
+
+describe("Live width per device", () => {
+  it("finds the split beside Live on either side and reads its share", () => {
+    expect(liveSplit(initial)).toEqual({ path: "", liveFirst: true });
+    expect(liveShare(initial)).toBe(59);
+    const mirrored: Dock = { axis: "x", percent: 70, first: { tabs: ["chat", "projects"] }, second: { tabs: ["live"] } };
+    expect(liveShare(mirrored)).toBe(30);
+    expect(liveShare(withLiveShare(mirrored, 40))).toBe(40);
+  });
+
+  it("changes only the Live split in a nested layout", () => {
+    const nested: Dock = { axis: "y", percent: 60, first: { tabs: ["chat"] },
+      second: { axis: "x", percent: 50, first: { tabs: ["projects"] }, second: { tabs: ["live"] } } };
+    expect(liveSplit(nested)).toEqual({ path: "1", liveFirst: false });
+    const next = withLiveShare(nested, 30);
+    expect(next).toMatchObject({ percent: 60, second: { percent: 70 } });
+  });
+
+  it("accepts only saved widths inside the resize limits", () => {
+    expect(readLiveShare("30")).toBe(30);
+    expect(readLiveShare(null)).toBeUndefined();
+    expect(readLiveShare("12")).toBeUndefined();
+    expect(readLiveShare("abc")).toBeUndefined();
   });
 });

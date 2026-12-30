@@ -94,6 +94,43 @@ export function resizeDock(node: Dock, path: string, percent: number): Dock {
   return { ...node, [child]: resizeDock(node[child], path.slice(1), percent) };
 }
 
+/** The split right beside the Live browser's own group, and whether Live is its first side. */
+export function liveSplit(node: Dock, path = ""): { path: string; liveFirst: boolean } | undefined {
+  if ("tabs" in node) return undefined;
+  const holdsLive = (child: Dock) => "tabs" in child && child.tabs.includes("live");
+  if (holdsLive(node.first)) return { path, liveFirst: true };
+  if (holdsLive(node.second)) return { path, liveFirst: false };
+  return liveSplit(node.first, path + "0") ?? liveSplit(node.second, path + "1");
+}
+
+function splitAt(node: Dock, path: string): Dock {
+  if (!path || "tabs" in node) return node;
+  return splitAt(path[0] === "0" ? node.first : node.second, path.slice(1));
+}
+
+/** The Live browser's share of its split, in percent. */
+export function liveShare(layout: Dock): number | undefined {
+  const split = liveSplit(layout);
+  const node = split && splitAt(layout, split.path);
+  if (!split || !node || "tabs" in node) return undefined;
+  return split.liveFirst ? node.percent : 100 - node.percent;
+}
+
+export function withLiveShare(layout: Dock, share: number): Dock {
+  const split = liveSplit(layout);
+  return split ? resizeDock(layout, split.path, split.liveFirst ? share : 100 - share) : layout;
+}
+
+/** A phone screen is narrow, so its Live browser starts narrower than a browser's. */
+export type LiveDevice = "browser" | "phone";
+export const DEFAULT_LIVE_SHARE: Record<LiveDevice, number> = { browser: 52, phone: 30 };
+export const liveShareKey = (device: LiveDevice) => `nextbrowser.liveDock.share.${device}`;
+
+export function readLiveShare(saved: string | null): number | undefined {
+  const share = Number(saved);
+  return saved !== null && Number.isInteger(share) && share >= 20 && share <= 80 ? share : undefined;
+}
+
 export function dockFrames(layout: Dock, bounds: Rect, browserOpen: boolean, focus: LivePanel[], projectsPinned = false, available: (panel: LivePanel) => boolean = () => true) {
   const groups: Group[] = [], dividers: Divider[] = [];
   const shown = (tab: LivePanel) => available(tab) && (tab !== "live" || browserOpen) && (tab !== "projects" || !projectsPinned);

@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "研究一个主题并收集资料来源",
   "Compare products and prices": "比较商品和价格",
   "Extract page data into a table": "将页面数据提取到表格中",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "点击左上角的标志打开聊天，然后点击标签页旁的“+”并选择“自动化”。"
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "点击左上角的标志打开聊天，然后点击标签页旁的“+”并选择“自动化”。",
+  "Error": "错误",
+  "Used in chat": "正在聊天中使用",
+  "Multilogin is not connected": "未连接 Multilogin",
+  "Connect your Multilogin account to see and start cloud phones.": "连接您的 Multilogin 账户以查看和启动云手机。",
+  "No cloud phones yet": "暂无云手机",
+  "Could not start this phone. Try again.": "无法启动此手机，请重试。",
+  "Could not load cloud phones.": "无法加载云手机。",
+  "Process type": "进程类型",
+  "Create cloud phone": "创建云手机",
+  "Use profile": "使用配置文件",
+  "Creating Multilogin cloud phone": "正在创建 Multilogin 云手机",
+  "Creating Multilogin profile": "正在创建 Multilogin 配置文件",
+  "Attaching Multilogin proxy": "正在连接 Multilogin 代理"
 }
