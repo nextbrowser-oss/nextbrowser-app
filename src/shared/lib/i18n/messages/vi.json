@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "Tìm hiểu một chủ đề và thu thập nguồn tham khảo",
   "Compare products and prices": "So sánh sản phẩm và giá cả",
   "Extract page data into a table": "Trích xuất dữ liệu trên trang vào bảng",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Nhấn vào logo ở trên cùng bên trái để mở trò chuyện. Nhấn dấu + cạnh các thẻ rồi chọn “Tự động hóa”."
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Nhấn vào logo ở trên cùng bên trái để mở trò chuyện. Nhấn dấu + cạnh các thẻ rồi chọn “Tự động hóa”.",
+  "Error": "Lỗi",
+  "Used in chat": "Đang dùng trong trò chuyện",
+  "Multilogin is not connected": "Chưa kết nối Multilogin",
+  "Connect your Multilogin account to see and start cloud phones.": "Kết nối tài khoản Multilogin để xem và khởi động điện thoại đám mây.",
+  "No cloud phones yet": "Chưa có điện thoại đám mây",
+  "Could not start this phone. Try again.": "Không thể khởi động điện thoại này. Hãy thử lại.",
+  "Could not load cloud phones.": "Không thể tải điện thoại đám mây.",
+  "Process type": "Loại tiến trình",
+  "Create cloud phone": "Tạo điện thoại đám mây",
+  "Use profile": "Dùng hồ sơ",
+  "Creating Multilogin cloud phone": "Đang tạo điện thoại đám mây Multilogin",
+  "Creating Multilogin profile": "Đang tạo hồ sơ Multilogin",
+  "Attaching Multilogin proxy": "Đang gắn proxy Multilogin"
 }

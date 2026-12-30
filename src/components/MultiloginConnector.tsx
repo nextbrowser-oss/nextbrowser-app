@@ -1,4 +1,5 @@
 import { translate } from "../shared/lib/i18n";
+import { rememberCloudPhones } from "./CloudPhones";
 import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "../electronBridge";
 import {
@@ -452,6 +453,7 @@ export function MultiloginConnector({
       setSelection(undefined);
     }
     setStatus(nextStatus);
+    rememberCloudPhones(nextStatus);
     setBearerToken("");
     setReconnecting(false);
     setLoginWindowOpen(false);
@@ -490,6 +492,7 @@ export function MultiloginConnector({
     invoke<MultiloginConnectionStatus>("multilogin_status")
       .then((nextStatus) => {
         if (!cancelled) setStatus(nextStatus);
+        rememberCloudPhones(nextStatus);
       })
       .catch((statusError) => {
         if (!cancelled) setError(errorMessage(statusError));
@@ -516,7 +519,9 @@ export function MultiloginConnector({
     setBusy(true);
     setError(undefined);
     try {
-      setStatus(await invoke<MultiloginConnectionStatus>("multilogin_folder_select", { kind, folderId }));
+      const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_folder_select", { kind, folderId });
+      setStatus(nextStatus);
+      rememberCloudPhones(nextStatus);
     } catch (selectError) {
       setError(errorMessage(selectError));
     } finally {
@@ -551,6 +556,7 @@ export function MultiloginConnector({
       clearAllMultiloginSelections();
       setSelection(undefined);
       setStatus(nextStatus);
+      rememberCloudPhones(nextStatus);
       setConfirmDisconnect(false);
       setDialogOpen(false);
     } catch (disconnectError) {

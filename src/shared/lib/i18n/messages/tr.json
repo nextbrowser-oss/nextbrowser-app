@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "Bir konuyu araştır ve kaynakları topla",
   "Compare products and prices": "Ürünleri ve fiyatları karşılaştır",
   "Extract page data into a table": "Sayfadaki verileri bir tabloya aktar",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Sohbeti açmak için sol üstteki logoya tıkla. Sekmelerin yanındaki + simgesine tıkla ve “Otomasyon”u seç."
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Sohbeti açmak için sol üstteki logoya tıkla. Sekmelerin yanındaki + simgesine tıkla ve “Otomasyon”u seç.",
+  "Error": "Hata",
+  "Used in chat": "Sohbette kullanılıyor",
+  "Multilogin is not connected": "Multilogin bağlı değil",
+  "Connect your Multilogin account to see and start cloud phones.": "Bulut telefonları görmek ve başlatmak için Multilogin hesabınızı bağlayın.",
+  "No cloud phones yet": "Henüz bulut telefon yok",
+  "Could not start this phone. Try again.": "Bu telefon başlatılamadı. Tekrar deneyin.",
+  "Could not load cloud phones.": "Bulut telefonlar yüklenemedi.",
+  "Process type": "İşlem türü",
+  "Create cloud phone": "Bulut telefon oluştur",
+  "Use profile": "Profili kullan",
+  "Creating Multilogin cloud phone": "Multilogin bulut telefonu oluşturuluyor",
+  "Creating Multilogin profile": "Multilogin profili oluşturuluyor",
+  "Attaching Multilogin proxy": "Multilogin proxy bağlanıyor"
 }

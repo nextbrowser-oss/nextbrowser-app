@@ -13,7 +13,8 @@ import { reportUserFacingError } from "../lib/errorReporting";
 import { SidebarNavigation, SidebarSettingsButton } from "./SidebarNavigation";
 import { HelpMenu } from "../features/help";
 import { PinnedMiniApps } from "./PinnedMiniApps";
-import { CREATE_LIVE_PROFILE_EVENT } from "./LiveSessions";
+import { CREATE_LIVE_PROFILE_EVENT, type CreateLiveProfileDetail } from "./LiveSessions";
+import { rememberCloudPhones } from "./CloudPhones";
 import { clawbrowserTargetKey, multiloginTargetKey } from "../lib/liveProfileSwitch";
 import { Icon, Spinner } from "./Icon";
 import { withLocalScripts } from "../skillsCatalog";
@@ -658,7 +659,10 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
     setMultiloginChecking(true);
     setMultiloginError(undefined);
     try {
-      setMultiloginStatus(await invoke<MultiloginConnectionStatus>("multilogin_status"));
+      const status = await invoke<MultiloginConnectionStatus>("multilogin_status");
+      setMultiloginStatus(status);
+      // Processes shows the same phones, including one just created here.
+      rememberCloudPhones(status);
     } catch (error) {
       // A failed check is an app problem, not a verdict on the connection, so
       // it leaves the state unknown and never routes anyone to the connector.
@@ -669,7 +673,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
     }
   };
 
-  const openProfileCreator = (options?: { toolset?: ProfileToolsetOption; forLive?: boolean }) => {
+  const openProfileCreator = (options?: { toolset?: ProfileToolsetOption; forLive?: boolean; kind?: MultiloginProfileKind }) => {
     if (!s.authed) {
       s.setDashboardKeyPromptOpen(true);
       return;
@@ -682,7 +686,7 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
     setProfilePersonalProxyId(s.personalProxies[0]?.id ?? "");
     setProfileToolset(toolset);
     setMultiloginMode("new");
-    setMultiloginKind("browser");
+    setMultiloginKind(options?.kind ?? "browser");
     setMultiloginQuery("");
     setMultiloginDraft(undefined);
     setProfileError(null);
@@ -722,7 +726,9 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
   const openProfileCreatorRef = useRef(openProfileCreator);
   useEffect(() => { openProfileCreatorRef.current = openProfileCreator; });
   useEffect(() => {
-    const create = () => openProfileCreatorRef.current({ forLive: true });
+    // Processes asks for a cloud phone on its Phones tab: open straight at a new Multilogin phone.
+    const create = (event: Event) => openProfileCreatorRef.current((event as CustomEvent<CreateLiveProfileDetail>).detail?.kind === "mobile"
+      ? { forLive: true, toolset: "multilogin", kind: "mobile" } : { forLive: true });
     window.addEventListener(CREATE_LIVE_PROFILE_EVENT, create);
     return () => window.removeEventListener(CREATE_LIVE_PROFILE_EVENT, create);
   }, []);
@@ -1772,8 +1778,8 @@ export function Sidebar({ onOpenSettings, settingsAttention, onOpenFaq, onFeedba
               >
                 {profileSaving ? <Spinner size={13} /> : <Icon name="plus" size={13} />}
                 {profileSaving
-                  ? profileCreationStage ?? translate("Creating…")
-                  : profileToolset === "multilogin" ? multiloginSubmitLabel(multiloginMode) : translate("Create profile")}
+                  ? translate(profileCreationStage ?? "Creating…")
+                  : translate(profileToolset === "multilogin" ? multiloginSubmitLabel(multiloginMode) : "Create profile")}
               </Button>
             </div>
           </form>

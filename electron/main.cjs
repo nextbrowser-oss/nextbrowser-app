@@ -4,6 +4,8 @@ const { MIN_WINDOW_SIZE, interfaceZoomShortcut, restoredWindowSize, fitWindowSiz
   windowChromeOptions, applyWindowChrome, applyWindowZoom, windowState, controlWindow, watchWindowState } = require("./window-chrome.cjs");
 const chromeWindows = new WeakSet();
 const miniAppMcp = require('./mini-apps/mcp.cjs');
+const { createCloudPhoneFrames } = require('./cloud-phone-frame.cjs');
+const cloudPhoneFrames = createCloudPhoneFrames();
 const harness2 = require('./harness2.cjs');
 function desktopAgentContext(agent, sender, workspaceId, plain = false) {
   const scope = !plain && workspaceId ? miniApps().agentScope(sender, workspaceId) : undefined;
@@ -2845,6 +2847,15 @@ async function invokeCommand(command, args = {}, sender) {
       );
       if (result.code !== 0) throw multiloginCommandError(result);
       return parseMultiloginFolders(result.stdout);
+    }
+    // A cloud phone card's preview: a small H.264 frame over ADB that `nbc mobile adb connect` already authenticated.
+    case "cloud_phone_frame": {
+      try {
+        return { data: (await cloudPhoneFrames.capture(String(args.serial ?? ""))).toString("base64") };
+      } catch (error) {
+        cloudPhoneFrames.forget(String(args.serial ?? ""));
+        throw error;
+      }
     }
     case "multilogin_folder_select": {
       await initializeMultiloginCredential();

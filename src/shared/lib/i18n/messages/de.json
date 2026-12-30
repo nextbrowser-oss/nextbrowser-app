@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "Recherchiere ein Thema und sammle Quellen",
   "Compare products and prices": "Vergleiche Produkte und Preise",
   "Extract page data into a table": "Übertrage die Daten der Seite in eine Tabelle",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Klicke oben links auf das Logo, um den Chat zu öffnen. Klicke neben den Tabs auf + und wähle „Automatisierung“."
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Klicke oben links auf das Logo, um den Chat zu öffnen. Klicke neben den Tabs auf + und wähle „Automatisierung“.",
+  "Error": "Fehler",
+  "Used in chat": "Im Chat verwendet",
+  "Multilogin is not connected": "Multilogin ist nicht verbunden",
+  "Connect your Multilogin account to see and start cloud phones.": "Verbinden Sie Ihr Multilogin-Konto, um Cloud-Telefone zu sehen und zu starten.",
+  "No cloud phones yet": "Noch keine Cloud-Telefone",
+  "Could not start this phone. Try again.": "Das Telefon konnte nicht gestartet werden. Versuchen Sie es erneut.",
+  "Could not load cloud phones.": "Cloud-Telefone konnten nicht geladen werden.",
+  "Process type": "Prozesstyp",
+  "Create cloud phone": "Cloud-Telefon erstellen",
+  "Use profile": "Profil verwenden",
+  "Creating Multilogin cloud phone": "Multilogin-Cloud-Telefon wird erstellt",
+  "Creating Multilogin profile": "Multilogin-Profil wird erstellt",
+  "Attaching Multilogin proxy": "Multilogin-Proxy wird verbunden"
 }

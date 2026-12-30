@@ -4,7 +4,9 @@
   --field-surface: var(--surface-2);
   --field-text: var(--dialog-text);
 }
-.profile-create-form { display: grid; gap: 14px; min-width: 0; }
+/* One column no wider than the dialog: a long unbroken line, such as a Multilogin
+   account and workspace, is cut with an ellipsis instead of widening every field. */
+.profile-create-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .profile-create-dialog .shared-dialog-body { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .profile-create-form .modal-field { display: grid; gap: 5px; margin: 0; min-width: 0; }
 .profile-create-form .profile-name-primary { padding: 0; border: 0; background: none; }

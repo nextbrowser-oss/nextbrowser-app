@@ -9,11 +9,19 @@ import { useStore } from "../store";
 import { openProfileActions } from "../lib/profileNavigation";
 import { clearMultiloginSelection, setMultiloginSelection } from "../lib/multiloginSelection";
 import { Icon } from "./Icon";
+import { CloudPhonesGrid, useCloudPhones, useCloudPhonesSnapshot } from "./CloudPhones";
+import { adbSerialFromConnect, cloudPhoneAdbConnectArgs, cloudPhoneStatus, forgetAdbSerial, knownAdbSerial, rememberAdbSerial, shouldConnectAdb } from "../lib/cloudPhones";
+import { base64Bytes, h264FrameDataUrl } from "../lib/h264Frame";
+import { invoke } from "../electronBridge";
+import type { MultiloginProfileSelection } from "../lib/multiloginSelection";
 import "./liveSessions.css";
 
 export const CREATE_LIVE_PROFILE_EVENT = "nextbrowser:create-live-profile";
 
+export type CreateLiveProfileDetail = { kind?: "mobile" };
+
 const createLiveProfile = () => window.dispatchEvent(new Event(CREATE_LIVE_PROFILE_EVENT));
+export const createCloudPhone = () => window.dispatchEvent(new CustomEvent<CreateLiveProfileDetail>(CREATE_LIVE_PROFILE_EVENT, { detail: { kind: "mobile" } }));
 function ScreenIcon({ session, size }: { session: LiveSessionOption; size: number }) {
   return <Glyph name={session.target.runtime === "multilogin" && session.target.selection.kind === "mobile" ? "phone" : "monitor"} size={size} />;
 }
@@ -44,8 +52,8 @@ function useVisibleProfiles(sessions: LiveSessionOption[], query: string) {
   }, [sessions, query, direction]);
 }
 
-function ProfileListTools({ query, onChange, onCreate, compact = false }: {
-  query: string; onChange: (query: string) => void; onCreate: () => void; compact?: boolean;
+function ProfileListTools({ query, onChange, onCreate, compact = false, phone = false }: {
+  query: string; onChange: (query: string) => void; onCreate: () => void; compact?: boolean; phone?: boolean;
 }) {
   const direction = useStore(s => s.profileNameSort);
   const toggleSort = useStore(s => s.toggleProfileNameSort);
@@ -54,7 +62,7 @@ function ProfileListTools({ query, onChange, onCreate, compact = false }: {
   return <div className="profile-list-tools">
     <div className="live-session-tools">
       <SessionSearch query={query} onChange={onChange} />
-      <IconButton data-learn="create-profile" label={translate("Create browser profile")} text={compact ? undefined : translate("Create profile")}
+      <IconButton data-learn="create-profile" label={translate(phone ? "Create cloud phone" : "Create browser profile")} text={compact ? undefined : translate(phone ? "Create cloud phone" : "Create profile")}
         appearance={compact ? "plain" : "glass"} size="small" onClick={onCreate}>
         <Icon name="plus" size={compact ? 15 : 14} />
       </IconButton>
@@ -76,12 +84,31 @@ function SessionRows({ sessions, onOpen }: { sessions: LiveSessionOption[]; onOp
   </div>;
 }
 
+const isPhone = (session: LiveSessionOption) => session.target.runtime === "multilogin" && session.target.selection.kind === "mobile";
+
+/** Browsers and cloud phones counted once: a loaded phone list replaces the workspace's phone session. */
+function useProcessTotals(sessions: LiveSessionOption[]) {
+  const phoneList = useCloudPhonesSnapshot().status;
+  const phones = phoneList?.connected ? phoneList.cloudPhones ?? [] : undefined;
+  const checked = useStore(s => s.multiloginStatuses);
+  return useMemo(() => {
+    const browsers = phones ? sessions.filter(session => !isPhone(session)) : sessions;
+    const runningPhones = phones?.filter(phone => cloudPhoneStatus(phone, checked[phone.id]) === "running").length ?? 0;
+    return {
+      browsers,
+      phoneCount: phones?.length,
+      total: browsers.length + (phones?.length ?? 0),
+      running: browsers.filter(session => session.running).length + runningPhones,
+    };
+  }, [sessions, phones, checked]);
+}
+
 export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: {
   sessions: LiveSessionOption[]; selected: boolean; onOverview: () => void; onOpen: (key: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const active = sessions.filter(session => session.running);
+  const totals = useProcessTotals(sessions);
   const filtered = useVisibleProfiles(sessions, query);
   const changeOpen = (next: boolean) => {
     setOpen(next);
@@ -94,7 +121,7 @@ export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: 
       aria-current={selected ? "page" : undefined} data-learn="nav-live" aria-label={translate("Open Processes")}
       onClick={() => { changeOpen(false); onOverview(); }}>
       <Glyph name="activity" />
-      {sessions.length > 0 && <span className="sidebar-destination-count" aria-hidden="true">{active.length}/{sessions.length}</span>}
+      {totals.total > 0 && <span className="sidebar-destination-count" aria-hidden="true">{totals.running}/{totals.total}</span>}
     </button>}>
     <div className="rail-popover-heading">{translate("Processes")}</div>
     <ProfileListTools query={query} onChange={setQuery} compact onCreate={() => { changeOpen(false); createLiveProfile(); }} />
@@ -106,6 +133,13 @@ export function LiveSessionsPopover({ sessions, selected, onOverview, onOpen }: 
 
 const PREVIEW_REFRESH_MS = 8_000;
 const PREVIEW_TIMEOUT_MS = 8_000;
+// A cloud phone's preview is a small H.264 frame straight from adb (~2 s) once
+// `mobile adb connect` has signed in. Without that it falls back to a full PNG
+// through nbc: 3–15 s with a Multilogin sign-in, so it gets more time and a calmer refresh.
+const PHONE_FRAME_REFRESH_MS = 5_000;
+const PHONE_PREVIEW_REFRESH_MS = 15_000;
+const PHONE_PREVIEW_TIMEOUT_MS = 30_000;
+const ADB_CONNECT_TIMEOUT_MS = 60_000;
 
 function previewArgs(target: LiveSessionOption["target"]) {
   if (target.runtime !== "multilogin") {
@@ -122,32 +156,61 @@ function previewArgs(target: LiveSessionOption["target"]) {
 
 type PreviewPayload = { data?: string; mobile_adb?: { output?: string } };
 
-function SessionPreview({ session }: { session: LiveSessionOption }) {
+export function SessionPreview({ session }: { session: LiveSessionOption }) {
   const [image, setImage] = useState<string>();
   const [failed, setFailed] = useState(false);
   const args = JSON.stringify(previewArgs(session.target));
+  const phone = session.target.runtime === "multilogin" && session.target.selection.kind === "mobile";
   useEffect(() => {
     let requestId: string | undefined;
     let timer: number | undefined;
     let disposed = false;
-    const capture = async () => {
-      if (document.hidden) return;
+    const shot = async () => {
       requestId = `live-preview-${crypto.randomUUID()}`;
       try {
-        const result = await nextctlRun(JSON.parse(args), undefined, { requestId, timeoutMs: PREVIEW_TIMEOUT_MS });
+        const result = await nextctlRun(JSON.parse(args), undefined, { requestId, timeoutMs: phone ? PHONE_PREVIEW_TIMEOUT_MS : PREVIEW_TIMEOUT_MS });
         const envelope = JSON.parse(result.stdout) as Envelope<PreviewPayload>;
         const png = (envelope.data?.data ?? envelope.data?.mobile_adb?.output)?.replace(/\s/g, "");
-        if (result.code !== 0 || !envelope.ok || !png?.startsWith("iVBORw0KGgo")) throw new Error("Preview unavailable");
-        if (!disposed) { setImage(`data:image/png;base64,${png}`); setFailed(false); }
+        return result.code === 0 && envelope.ok && png?.startsWith("iVBORw0KGgo") ? `data:image/png;base64,${png}` : undefined;
       } catch {
-        if (!disposed) setFailed(true);
+        return undefined;
       } finally {
         requestId = undefined;
       }
     };
+    // One Multilogin sign-in per phone: `mobile adb connect` authenticates ADB and names its address,
+    // then every frame comes straight from adb without nbc.
+    const phoneFrame = async (selection: MultiloginProfileSelection) => {
+      let serial = knownAdbSerial(selection.id);
+      if (!serial && shouldConnectAdb(selection.id)) {
+        const result = await nextctlRun(cloudPhoneAdbConnectArgs(selection), undefined, { timeoutMs: ADB_CONNECT_TIMEOUT_MS }).catch(() => undefined);
+        serial = result?.code === 0 ? adbSerialFromConnect(result.stdout) : undefined;
+        if (serial) rememberAdbSerial(selection.id, serial);
+      }
+      if (!serial || disposed) return undefined;
+      try {
+        const { data } = await invoke<{ data: string }>("cloud_phone_frame", { serial });
+        return await h264FrameDataUrl(base64Bytes(data));
+      } catch {
+        // The connection dropped; connect again on a later refresh.
+        forgetAdbSerial(selection.id);
+        return undefined;
+      }
+    };
+    let fast = false;
+    const capture = async () => {
+      if (document.hidden) return;
+      const { target } = session;
+      let url = target.runtime === "multilogin" && phone ? await phoneFrame(target.selection) : undefined;
+      fast = !!url;
+      if (!url && !disposed) url = await shot();
+      if (disposed) return;
+      if (url) { setImage(url); setFailed(false); }
+      else setFailed(true);
+    };
     const refresh = async () => {
       await capture();
-      if (!disposed) timer = window.setTimeout(refresh, PREVIEW_REFRESH_MS);
+      if (!disposed) timer = window.setTimeout(refresh, !phone ? PREVIEW_REFRESH_MS : fast ? PHONE_FRAME_REFRESH_MS : PHONE_PREVIEW_REFRESH_MS);
     };
     void refresh();
     return () => {
@@ -155,6 +218,8 @@ function SessionPreview({ session }: { session: LiveSessionOption }) {
       window.clearTimeout(timer);
       if (requestId) void cancelNextctlRun(requestId).catch(() => undefined);
     };
+    // `args` already names the session target that `capture` reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [args]);
 
   return <div className="live-session-preview">
@@ -165,17 +230,47 @@ function SessionPreview({ session }: { session: LiveSessionOption }) {
   </div>;
 }
 
+type LiveKind = "all" | "browsers" | "phones";
+
 export function LiveSessionsGrid({ sessions, onOpen }: { sessions: LiveSessionOption[]; onOpen: (key: string) => void }) {
   const [query, setQuery] = useState("");
-  const filtered = useVisibleProfiles(sessions, query);
+  const [kind, setKind] = useState<LiveKind>("all");
+  const phones = useCloudPhones();
+  // Once the phone list is loaded, phones get their own portrait cards instead of a browser-shaped one.
+  const { browsers, phoneCount, total } = useProcessTotals(sessions);
+  const filtered = useVisibleProfiles(browsers, query);
+  const tabs: { id: LiveKind; label: string; count?: number }[] = [
+    { id: "all", label: "All", count: total },
+    { id: "browsers", label: "Browsers", count: browsers.filter(session => !isPhone(session)).length },
+    { id: "phones", label: "Phones", count: phoneCount },
+  ];
+  const browserCards = kind === "browsers" ? filtered.filter(session => !isPhone(session)) : filtered;
+  const showPhones = kind === "phones" || (kind === "all" && !!phoneCount);
   return <section className="live-sessions-overview" aria-label={translate("Processes")}>
     <header className="live-sessions-header">
-      <h1>{translate("Processes")}</h1>
-      <ProfileListTools query={query} onChange={setQuery} onCreate={createLiveProfile} />
+      <div className="live-sessions-title">
+        <h1>{translate("Processes")}</h1>
+        <div className="multilogin-chat-tabs live-kind-tabs" role="tablist" aria-label={translate("Process type")}>
+          {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={kind === tab.id}
+            className={kind === tab.id ? "active" : ""} onClick={() => setKind(tab.id)}>
+            {translate(tab.label)}{tab.count !== undefined && <span>{tab.count}</span>}
+          </button>)}
+        </div>
+      </div>
+      <ProfileListTools query={query} onChange={setQuery} phone={kind === "phones" && phoneCount !== undefined}
+        onCreate={kind === "phones" && phoneCount !== undefined ? createCloudPhone : createLiveProfile} />
     </header>
-    {filtered.length > 0 ? <div className="live-sessions-grid">
-      {filtered.map(session => <ProfileCard key={session.key} session={session} onOpen={onOpen} />)}
-    </div> : <p className="live-session-empty">{query.trim() ? translate("No matching profiles") : translate("No profiles yet. Create a browser profile to get started.")}</p>}
+    {kind === "all" && showPhones && <div className="live-section-title"><h2>{translate("Browsers")}</h2></div>}
+    {kind !== "phones" && (browserCards.length > 0 ? <div className="live-sessions-grid">
+      {browserCards.map(session => <ProfileCard key={session.key} session={session} onOpen={onOpen} />)}
+    </div> : <p className="live-session-empty">{query.trim() ? translate("No matching profiles") : translate("No profiles yet. Create a browser profile to get started.")}</p>)}
+    {kind === "all" && showPhones && <div className="live-section-title">
+      <h2>{translate("Phones")}</h2>
+      <IconButton label={translate("Create cloud phone")} text={translate("Create cloud phone")} appearance="glass" size="small" onClick={createCloudPhone}>
+        <Icon name="plus" size={14} />
+      </IconButton>
+    </div>}
+    {showPhones && <CloudPhonesGrid data={phones} query={query} onOpen={onOpen} />}
   </section>;
 }
 

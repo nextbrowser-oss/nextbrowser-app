@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "テーマを調べて情報源を集めてください",
   "Compare products and prices": "商品と価格を比較してください",
   "Extract page data into a table": "ページのデータを表にまとめてください",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "左上のロゴでチャットを開き、タブの横の「+」をクリックして「自動化」を選択します。"
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "左上のロゴでチャットを開き、タブの横の「+」をクリックして「自動化」を選択します。",
+  "Error": "エラー",
+  "Used in chat": "チャットで使用中",
+  "Multilogin is not connected": "Multilogin が接続されていません",
+  "Connect your Multilogin account to see and start cloud phones.": "Multilogin アカウントを接続すると、クラウドフォンを表示・起動できます。",
+  "No cloud phones yet": "クラウドフォンはまだありません",
+  "Could not start this phone. Try again.": "この電話を起動できませんでした。もう一度お試しください。",
+  "Could not load cloud phones.": "クラウドフォンを読み込めませんでした。",
+  "Process type": "プロセスの種類",
+  "Create cloud phone": "クラウドフォンを作成",
+  "Use profile": "プロファイルを使用",
+  "Creating Multilogin cloud phone": "Multilogin クラウドフォンを作成中",
+  "Creating Multilogin profile": "Multilogin プロファイルを作成中",
+  "Attaching Multilogin proxy": "Multilogin プロキシを接続中"
 }

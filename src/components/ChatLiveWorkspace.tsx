@@ -1,6 +1,7 @@
 import { translate } from "../shared/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefCallback } from "react";
-import { dockFrames, dockPanel, dockTarget, isChatPanel, isSessionPanel, dropAt, isMiniPanel, limitSplit, miniPanel, panelIds, resizeDock, type Divider, type Dock, type Edge, type LivePanel, type Rect } from "../lib/liveDock";
+import { DEFAULT_LIVE_SHARE, dockFrames, dockPanel, dockTarget, isChatPanel, isSessionPanel, dropAt, isMiniPanel, limitSplit, liveShare, liveShareKey, liveSplit, miniPanel, panelIds, readLiveShare, resizeDock, withLiveShare, type Divider, type Dock, type Edge, type LiveDevice, type LivePanel, type Rect } from "../lib/liveDock";
+import { settingsStorage } from "../lib/settingsStorage";
 import { X } from "lucide-react";
 import { useStore } from "../store";
 import type { useSessionDock } from "../lib/sessionDock";
@@ -45,6 +46,30 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
   const appByPanel = new Map(apps.map(app => [miniPanel(app.id), app]));
   const opened = panelIds(layout).filter(isMiniPanel).filter(panel => appByPanel.has(panel));
   const currentProfile = liveSessions.find(item => item.key === liveKey);
+  const device: LiveDevice = currentProfile?.target.runtime === "multilogin" && currentProfile.target.selection.kind === "mobile" ? "phone" : "browser";
+  // A phone and a browser each keep their own Live width: switching between them
+  // saves the width being left and restores the one for the device opened.
+  const shownDevice = useRef<LiveDevice>();
+  useEffect(() => {
+    if (!currentProfile) return;
+    const before = shownDevice.current;
+    shownDevice.current = device;
+    if (before === device) return;
+    const current = liveShare(layout);
+    if (before && current !== undefined) settingsStorage.setItem(liveShareKey(before), String(current));
+    // Browsers keep today's layout until a width is saved for them; a phone starts narrow.
+    const wanted = readLiveShare(settingsStorage.getItem(liveShareKey(device)))
+      ?? (device === "phone" || before ? DEFAULT_LIVE_SHARE[device] : undefined);
+    if (wanted !== undefined && wanted !== current) setLayout(withLiveShare(layout, wanted));
+    // Only a change of device applies a width; resizing saves it below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device, currentProfile?.key]);
+  /** Applies a resize and remembers it for the current device when it moved the Live split. */
+  const commitSize = (next: Dock, path: string) => {
+    setLayout(next);
+    const share = liveSplit(next)?.path === path ? liveShare(next) : undefined;
+    if (currentProfile && share !== undefined) settingsStorage.setItem(liveShareKey(device), String(share));
+  };
   const name = (panel: LivePanel) => {
     if (isMiniPanel(panel)) return appByPanel.get(panel)?.name ?? panel.slice(5);
     if (panel === "live" && currentProfile) return currentProfile.label;
@@ -232,7 +257,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
       const { axis, path, percent, span } = start.divider;
       const delta = axis === "x" ? x - start.x : y - start.y;
       const next = resizeDock(layout, path, percent + 100 * delta / Math.max(1, span));
-      if (finish) setLayout(next); else setResizing(next);
+      if (finish) commitSize(next, path); else setResizing(next);
     } else if (start.moved || Math.hypot(x - start.x, y - start.y) >= 5) {
       start.moved = true;
       suppressClick.current = true;
@@ -293,7 +318,7 @@ export function ChatLiveWorkspace({ visible, live, browserOpen, onToggle, liveSe
           if (![less, more, "Home", "End"].includes(event.key)) return;
           event.preventDefault();
           const next = event.key === "Home" ? 20 : event.key === "End" ? 80 : limitSplit(divider.percent + (event.key === less ? -2 : 2));
-          setLayout(resizeDock(layout, divider.path, next));
+          commitSize(resizeDock(layout, divider.path, next), divider.path);
         }} />;
     })}
     <div className="live-side-pane">

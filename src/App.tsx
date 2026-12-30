@@ -21,6 +21,7 @@ import { isMiniPanel, miniPanel, panelIds, type Edge } from "./lib/liveDock";
 import { useSessionDock } from "./lib/sessionDock";
 import { SessionMiniApps } from "./components/SessionMiniApps";
 import { LiveSessionsGrid, LiveSessionsPopover } from "./components/LiveSessions";
+import { loadCloudPhones } from "./components/CloudPhones";
 import { useLiveSessions } from "./lib/useLiveSessions";
 import { UsageView } from "./components/UsageView";
 import { GuideView } from "./components/GuideView";
@@ -894,6 +895,8 @@ export function App() {
       : translate("Checking account access");
   const startupError = useStore((s) => s.startupError);
   const feedbackAvailable = authed && !checking && !startupError;
+  // Cloud phones load once startup ends, so Processes shows them without a second count.
+  useEffect(() => { if (!checking && !startupError) void loadCloudPhones(); }, [checking, startupError]);
   // Background sync happens constantly and isn't something the user needs
   // to watch; logout is the one time a sync becomes visible, since it's what
   // the sign-out flow is waiting on.

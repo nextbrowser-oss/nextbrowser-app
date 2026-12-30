@@ -2430,5 +2430,18 @@
   "Research a topic and collect sources": "Изучи тему и собери источники",
   "Compare products and prices": "Сравни товары и цены",
   "Extract page data into a table": "Собери данные со страницы в таблицу",
-  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Нажмите логотип слева вверху, чтобы открыть чат. Нажмите «+» рядом с вкладками и выберите «Автоматизация»."
+  "Click the logo at the top left to open chat, then click + next to the tabs and choose “Automation”.": "Нажмите логотип слева вверху, чтобы открыть чат. Нажмите «+» рядом с вкладками и выберите «Автоматизация».",
+  "Error": "Ошибка",
+  "Used in chat": "Используется в чате",
+  "Multilogin is not connected": "Multilogin не подключён",
+  "Connect your Multilogin account to see and start cloud phones.": "Подключите аккаунт Multilogin, чтобы видеть и запускать облачные телефоны.",
+  "No cloud phones yet": "Облачных телефонов пока нет",
+  "Could not start this phone. Try again.": "Не удалось запустить телефон. Попробуйте ещё раз.",
+  "Could not load cloud phones.": "Не удалось загрузить облачные телефоны.",
+  "Process type": "Тип процессов",
+  "Create cloud phone": "Создать облачный телефон",
+  "Use profile": "Использовать профиль",
+  "Creating Multilogin cloud phone": "Создаём облачный телефон Multilogin",
+  "Creating Multilogin profile": "Создаём профиль Multilogin",
+  "Attaching Multilogin proxy": "Подключаем прокси Multilogin"
 }
