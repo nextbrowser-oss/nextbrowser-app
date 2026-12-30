@@ -364,3 +364,111 @@ test("verifyMultiloginSessionToken throws after the attempts are exhausted", asy
     /answered 403/,
   );
 });
+
+test("reads a Cognito session from macOS WebKit storage", async () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const now = Date.now();
+  const token = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 3600 });
+  await withSessionDir(async (dir) => {
+    const originDir = path.join(dir, "top", "frame");
+    const storageDir = path.join(originDir, "LocalStorage");
+    await fs.mkdir(storageDir, { recursive: true });
+    await fs.writeFile(path.join(originDir, "origin"), "http://wails.localhost");
+    const db = new DatabaseSync(path.join(storageDir, "localstorage.sqlite3"));
+    db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB NOT NULL)");
+    db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)").run(KEY, Buffer.from(token, "utf16le"));
+    db.close();
+    const got = await getMultiloginSessionToken({
+      platform: "darwin",
+      webkitDir: dir,
+      fetchImpl: async () => ({}),
+      now: () => now,
+    });
+    assert.equal(got, token);
+  });
+});
+
+test("finds the macOS session through the installed app bundle", async () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const now = Date.now();
+  const token = idToken({ username: "google_123", exp: Math.floor(now / 1000) + 3600 });
+  await withSessionDir(async (home) => {
+    const app = path.join(home, "Applications", "Multilogin X.app");
+    await fs.mkdir(path.join(app, "Contents"), { recursive: true });
+    await fs.writeFile(
+      path.join(app, "Contents", "Info.plist"),
+      "<plist><dict><key>CFBundleIdentifier</key><string>com.example.multilogin</string></dict></plist>",
+    );
+    const originDir = path.join(home, "Library", "WebKit", "com.example.multilogin", "WebsiteData", "top", "frame");
+    const storageDir = path.join(originDir, "LocalStorage");
+    await fs.mkdir(storageDir, { recursive: true });
+    await fs.writeFile(path.join(originDir, "origin"), "http://wails.localhost");
+    const db = new DatabaseSync(path.join(storageDir, "localstorage.sqlite3"));
+    db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB NOT NULL)");
+    db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)").run(KEY, Buffer.from(token, "utf16le"));
+    db.close();
+    const got = await getMultiloginSessionToken({
+      platform: "darwin",
+      homeDir: home,
+      fetchImpl: async () => ({}),
+      now: () => now,
+    });
+    assert.equal(got, token);
+  });
+});
+
+test("uses the documented wails token when no Cognito session exists", async () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const now = Date.now();
+  const token = jwt({ exp: Math.floor(now / 1000) + 1800, email: "user@example.dev" });
+  await withSessionDir(async (dir) => {
+    const originDir = path.join(dir, "top", "frame");
+    const storageDir = path.join(originDir, "LocalStorage");
+    await fs.mkdir(storageDir, { recursive: true });
+    await fs.writeFile(path.join(originDir, "origin"), "wails");
+    const db = new DatabaseSync(path.join(storageDir, "localstorage.sqlite3"));
+    db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB NOT NULL)");
+    db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)").run("token", Buffer.from(token, "utf16le"));
+    db.close();
+    const got = await getMultiloginSessionToken({
+      platform: "darwin",
+      webkitDir: dir,
+      fetchImpl: async () => ({}),
+      now: () => now,
+    });
+    assert.equal(got, token);
+  });
+});
+
+test("refreshes an expired wails API token", async () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const now = Date.now();
+  const expired = jwt({ exp: Math.floor(now / 1000) - 100, email: "user@example.dev" });
+  const fresh = jwt({ exp: Math.floor(now / 1000) + 1800, email: "user@example.dev" });
+  await withSessionDir(async (dir) => {
+    const originDir = path.join(dir, "top", "frame");
+    const storageDir = path.join(originDir, "LocalStorage");
+    await fs.mkdir(storageDir, { recursive: true });
+    await fs.writeFile(path.join(originDir, "origin"), "wails");
+    const db = new DatabaseSync(path.join(storageDir, "localstorage.sqlite3"));
+    db.exec("CREATE TABLE ItemTable (key TEXT UNIQUE, value BLOB NOT NULL)");
+    const insert = db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)");
+    insert.run("token", Buffer.from(expired, "utf16le"));
+    insert.run("refresh_token", Buffer.from("old.refresh", "utf16le"));
+    insert.run("email", Buffer.from("user@example.dev", "utf16le"));
+    db.close();
+    const calls = [];
+    const got = await getMultiloginSessionToken({
+      platform: "darwin",
+      webkitDir: dir,
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return { status: 200, ok: true, json: async () => ({ data: { token: fresh, refresh_token: "new.refresh" } }) };
+      },
+      now: () => now,
+    });
+    assert.equal(got, fresh);
+    assert.equal(calls[0].url, "https://api.multilogin.com/user/refresh_token");
+    assert.equal(JSON.parse(calls[0].options.body).refresh_token, "old.refresh");
+  });
+});

@@ -1,13 +1,14 @@
-// Multilogin Desktop keeps the signed-in account's Cognito session inside the WebView2 profile it
-// creates for itself: %APPDATA%\Multilogin.exe\EBWebView\Default\Local Storage\leveldb, origin
-// http://wails.localhost. Amplify stores one key per field of the session:
+// Multilogin Desktop keeps the signed-in account in private web storage:
+// - Windows uses a WebView2 LevelDB at %APPDATA%\Multilogin.exe\EBWebView\Default\Local Storage\leveldb.
+// - macOS uses WKWebView SQLite storage under ~/Library/WebKit.
+// Both layouts originate at http://wails.localhost. Amplify stores one key per field of the session:
 //   CognitoIdentityServiceProvider.<clientId>.<username>.idToken / .accessToken / .refreshToken
-//   plus .LastAuthUser naming the active identity.
+//   plus .LastAuthUser naming the active identity. Some versions also expose the documented wails
+//   `token` attribute, which is accepted as an API-token fallback.
 //
 // Nothing here is a documented Multilogin API - the app has no HTTP endpoint that hands the token
-// out (the Go backend only serves the in-page desktop:// scheme). The storage is the only place a
-// third-party process can read it from, so this module reads it directly and refreshes the bearer
-// through Cognito when the stored idToken has expired.
+// out (the Go backend only serves the in-page desktop:// scheme). The storage is read directly and
+// the bearer is refreshed through Cognito when the stored idToken has expired.
 //
 // The leveldb is read without a database library: entries are scanned positionally by their key
 // tails, which survives block boundaries, compaction and in-flight writes, and every candidate is
@@ -19,6 +20,8 @@
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { findMultiloginWebKitSession, readWebKitSession } = require("./multilogin-webkit-session.cjs");
+const { normalizeBearerToken } = require("./multilogin-credential.cjs");
 
 // The public web client Multilogin's own frontend signs in through. Keep in sync with
 // multilogin-credential.cjs; the aud claim of every session token carries this value.
@@ -189,7 +192,7 @@ function tokenSession(token, expectedUse) {
   if (audience !== MULTILOGIN_COGNITO_CLIENT_ID) return null;
   if (claims.token_use !== expectedUse) return null;
   if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp)) return null;
-  return { token, claims, username: usernameOf(claims), exp: claims.exp };
+  return { token, claims, username: usernameOf(claims), exp: claims.exp, kind: "cognito" };
 }
 
 // Picks the active identity: LastAuthUser names it, and among the matching tokens the newest
@@ -202,6 +205,24 @@ function selectBestSession(scanned, lastAuthUser, now) {
   const matching = lastAuthUser ? identities.filter((session) => session.username === lastAuthUser) : [];
   const pool = matching.length ? matching : identities;
   return pool.reduce((a, b) => (b.exp > a.exp ? b : a));
+}
+
+function apiTokenSession(value) {
+  let token;
+  try { token = normalizeBearerToken(value); }
+  catch { return null; }
+  const claims = decodeClaims(token) || {};
+  const exp = typeof claims.exp === "number" && Number.isFinite(claims.exp) ? claims.exp : 0;
+  return { token, claims, username: usernameOf(claims), exp, kind: "api" };
+}
+
+function selectApiTokens(values) {
+  let best = null;
+  for (const value of values) {
+    const session = apiTokenSession(value);
+    if (session && (!best || session.exp > best.exp)) best = session;
+  }
+  return best;
 }
 
 async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
@@ -231,6 +252,37 @@ async function refreshMultiloginBearer({ refreshToken, fetchImpl, timeoutMs }) {
   const body = await response.json().catch(() => null);
   const idToken = body?.AuthenticationResult?.IdToken;
   return typeof idToken === "string" && idToken.trim() ? idToken.trim() : null;
+}
+
+async function refreshMultiloginApiToken({ token, refreshToken, email, fetchImpl, timeoutMs }) {
+  if (!refreshToken) return null;
+  let response;
+  try {
+    response = await fetchImpl(`${MULTILOGIN_API_BASE}/user/refresh_token`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ...(email ? { email } : {}), refresh_token: refreshToken }),
+    });
+  } catch (error) {
+    if (error?.name === "AbortError" || error?.name === "TimeoutError") {
+      throw new Error("Multilogin took too long to refresh the session. Check your connection, then try again.");
+    }
+    throw error;
+  }
+  if (response.status === 400 || response.status === 401) return null;
+  if (!response.ok) throw new Error("Multilogin is unavailable. Try again later.");
+  const body = await response.json().catch(() => null);
+  const fresh = body?.data?.token || body?.token;
+  if (typeof fresh !== "string") return null;
+  const session = apiTokenSession(fresh);
+  if (!session) return null;
+  return { token: session.token, exp: session.exp, username: session.username };
 }
 
 // LastAuthUser names the active identity, but a table value run can overshoot its end by a couple
@@ -263,33 +315,56 @@ async function getMultiloginSession(options = {}) {
   const homeDir = options.homeDir || os.homedir();
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const now = options.now ? options.now() : Date.now();
-  const leveldbDir = options.leveldbDir || (await findMultiloginSessionDir({ platform, homeDir, env: options.env }));
-  if (!leveldbDir) return null;
-
-  let files;
-  try {
-    files = (await fs.readdir(leveldbDir))
-      .map(sessionFileOrder)
-      .filter(Boolean)
-      .sort((a, b) => a.number - b.number);
-  } catch {
-    return null;
-  }
-
-  // Every source contributes its candidates: a superseded or torn generation can never mask a
-  // good one, because selection re-checks expiries and contents across the whole pool.
   let scanned = {};
-  for (const { file } of files) {
-    const part = await scanSessionFile(path.join(leveldbDir, file));
-    if (!part) continue;
-    for (const [field, values] of Object.entries(part)) {
-      scanned[field] = [...(scanned[field] || []), ...values];
+  const useWebKit = Boolean(options.webkitDir) || (platform === "darwin" && !options.leveldbDir);
+  if (useWebKit) {
+    const webkit = options.webkitDir
+      ? await readWebKitSession(options.webkitDir)
+      : await findMultiloginWebKitSession({ homeDir, env: options.env });
+    scanned = webkit || {};
+  } else {
+    const leveldbDir = options.leveldbDir || (await findMultiloginSessionDir({ platform, homeDir, env: options.env }));
+    if (!leveldbDir) return null;
+
+    let files;
+    try {
+      files = (await fs.readdir(leveldbDir))
+        .map(sessionFileOrder)
+        .filter(Boolean)
+        .sort((a, b) => a.number - b.number);
+    } catch {
+      return null;
+    }
+
+    // Every source contributes its candidates: a superseded or torn generation can never mask a
+    // good one, because selection re-checks expiries and contents across the whole pool.
+    for (const { file } of files) {
+      const part = await scanSessionFile(path.join(leveldbDir, file));
+      if (!part) continue;
+      for (const [field, values] of Object.entries(part)) {
+        scanned[field] = [...(scanned[field] || []), ...values];
+      }
     }
   }
 
   const identities = (scanned.idToken || []).map((token) => tokenSession(token, "id")).filter(Boolean);
-  const best = selectBestSession(scanned, pickLastAuthUser(scanned.LastAuthUser || [], identities), now);
+  const best = selectBestSession(scanned, pickLastAuthUser(scanned.LastAuthUser || [], identities), now)
+    || selectApiTokens(scanned.apiToken || []);
   if (!best) return null;
+  if (best.kind === "api") {
+    if (!best.exp || best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) {
+      return { token: best.token, exp: best.exp, username: best.username };
+    }
+    const refreshed = await refreshMultiloginApiToken({
+      token: best.token,
+      refreshToken: scanned.apiRefreshToken?.at(-1) || "",
+      email: scanned.email?.at(-1) || best.username,
+      fetchImpl,
+      timeoutMs: MULTILOGIN_SESSION_TIMEOUT_MS,
+    });
+    if (!refreshed) return null;
+    return refreshed;
+  }
   if (best.exp * 1000 > now + SESSION_EXPIRY_MARGIN_MS) {
     return { token: best.token, exp: best.exp, username: best.username };
   }
