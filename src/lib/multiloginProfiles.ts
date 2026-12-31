@@ -38,6 +38,8 @@ export interface MultiloginFolder {
 
 export interface MultiloginConnectionStatus {
   connected: boolean;
+  /** Local installation hint only. It does not establish an authenticated session. */
+  desktopInstalled?: boolean;
   account?: MultiloginAccount;
   folders?: { browser?: string; mobile?: string };
   valid: boolean;

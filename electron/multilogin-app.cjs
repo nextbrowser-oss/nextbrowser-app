@@ -50,21 +50,21 @@ function multiloginAppRoots({ platform, homeDir, env = {} }) {
   return ["/opt", "/usr/lib"];
 }
 
-function looksLikeApp(target, entry, platform) {
+async function looksLikeApp(target, entry, platform) {
   if (platform === "darwin") return entry.isDirectory() && /\.app$/i.test(entry.name);
   if (platform === "win32") return entry.isFile() && /\.exe$/i.test(entry.name);
   if (!entry.isFile()) return false;
   try {
-    fs.accessSync(target, fs.constants.X_OK);
+    await fs.promises.access(target, fs.constants.X_OK);
     return true;
   } catch {
     return false;
   }
 }
 
-function readEntries(dir) {
+async function readEntries(dir) {
   try {
-    return fs.readdirSync(dir, { withFileTypes: true });
+    return await fs.promises.readdir(dir, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -74,37 +74,37 @@ function namedForMultilogin(entry) {
   return MULTILOGIN_NAME.test(entry.name) && !SUPPORT_BINARY.test(entry.name);
 }
 
-function findInInstallDir(dir, platform, depth) {
-  const entries = readEntries(dir);
+async function findInInstallDir(dir, platform, depth) {
+  const entries = await readEntries(dir);
   for (const entry of entries) {
     const target = path.join(dir, entry.name);
-    if (namedForMultilogin(entry) && looksLikeApp(target, entry, platform)) return target;
+    if (namedForMultilogin(entry) && await looksLikeApp(target, entry, platform)) return target;
   }
   if (depth <= 0) return null;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const nested = findInInstallDir(path.join(dir, entry.name), platform, depth - 1);
+    const nested = await findInInstallDir(path.join(dir, entry.name), platform, depth - 1);
     if (nested) return nested;
   }
   return null;
 }
 
-function findInRoot(root, platform) {
-  for (const entry of readEntries(root)) {
+async function findInRoot(root, platform) {
+  for (const entry of await readEntries(root)) {
     if (!namedForMultilogin(entry)) continue;
     const target = path.join(root, entry.name);
-    if (looksLikeApp(target, entry, platform)) return target;
+    if (await looksLikeApp(target, entry, platform)) return target;
     if (entry.isDirectory()) {
-      const nested = findInInstallDir(target, platform, 1);
+      const nested = await findInInstallDir(target, platform, 1);
       if (nested) return nested;
     }
   }
   return null;
 }
 
-function installedApp(candidate, platform) {
+async function installedApp(candidate, platform) {
   try {
-    const stats = fs.statSync(candidate);
+    const stats = await fs.promises.stat(candidate);
     if (platform === "darwin" && /\.app$/i.test(candidate)) return stats.isDirectory();
     return stats.isFile();
   } catch {
@@ -125,28 +125,28 @@ function windowsInstallPathsFromRegistry(output) {
   return [...new Set(paths)];
 }
 
-function findViaRegistry(queryRegistry, platform) {
+async function findViaRegistry(queryRegistry, platform) {
   if (platform !== "win32" || typeof queryRegistry !== "function") return null;
   let output = "";
   try {
-    output = queryRegistry();
+    output = await queryRegistry();
   } catch {
     return null;
   }
   for (const candidate of windowsInstallPathsFromRegistry(output)) {
-    if (/\.exe$/i.test(candidate) && installedApp(candidate, platform)) return candidate;
-    const nested = findInInstallDir(candidate, platform, 1);
+    if (/\.exe$/i.test(candidate) && await installedApp(candidate, platform)) return candidate;
+    const nested = await findInInstallDir(candidate, platform, 1);
     if (nested) return nested;
   }
   return null;
 }
 
-function resolveMultiloginApp(options) {
+async function resolveMultiloginApp(options) {
   for (const candidate of multiloginAppCandidates(options)) {
-    if (installedApp(candidate, options.platform)) return candidate;
+    if (await installedApp(candidate, options.platform)) return candidate;
   }
   for (const root of multiloginAppRoots(options)) {
-    const found = findInRoot(root, options.platform);
+    const found = await findInRoot(root, options.platform);
     if (found) return found;
   }
   return findViaRegistry(options.queryRegistry, options.platform);

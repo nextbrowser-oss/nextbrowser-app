@@ -1,5 +1,5 @@
 import { translate } from "../shared/lib/i18n";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "../electronBridge";
 import {
   clearAllMultiloginSelections,
@@ -11,20 +11,21 @@ import {
 } from "../lib/multiloginSelection";
 import {
   multiloginProfileSelected,
+  multiloginAccountLabel,
   multiloginWorkspaceLabel,
   previewMultiloginConnectionStatus,
   type MultiloginConnectionStatus,
   type MultiloginFolder,
   type MultiloginProfileSummary,
 } from "../lib/multiloginProfiles";
-import { MULTILOGIN_DOWNLOAD_URL, openMultiloginApp } from "../lib/multiloginApp";
+import { MULTILOGIN_DOWNLOAD_URL, multiloginConnectLabel, openMultiloginApp } from "../lib/multiloginApp";
 import { MULTILOGIN_TOKEN_EXPIRED, userFacingMultiloginError } from "../lib/userFacingMultiloginError";
 import { getPreviewMode } from "../preview";
 import { Button } from "../shared/ui";
 import { Icon, Spinner } from "./Icon";
 
 const MULTILOGIN_URL = "https://app.multilogin.com";
-const MULTILOGIN_TOKEN_GUIDE_URL = "https://multilogin.com/help/en_US/help/retrieving-the-token";
+const MULTILOGIN_TOKEN_GUIDE_URL = "https://multilogin.com/help/retrieving-the-token";
 
 export type { MultiloginConnectionStatus, MultiloginProfileSummary } from "../lib/multiloginProfiles";
 
@@ -63,7 +64,18 @@ interface MultiloginConnectorViewProps {
   onRetryStatus?: () => void;
   loginWindowOpen?: boolean;
   onOpenLogin?: () => void;
-  onCompleteLogin?: () => void;
+  /** The detected-account sync stage shown in place of the connect button while it runs. */
+  syncStage?: "attempt" | "token" | "done";
+  /** "row": a one-line status and button (the account page) instead of the card. */
+  variant?: "card" | "row";
+}
+
+function syncStageLabel(stage: "attempt" | "token" | "done"): string {
+  return stage === "attempt"
+    ? translate("Sync attempt in progress")
+    : stage === "token"
+      ? translate("Token received, awaiting verification...")
+      : translate("Sync completed successfully");
 }
 
 function connectionLabel(status: MultiloginConnectionStatus | null, checking: boolean): string {
@@ -112,12 +124,18 @@ export function MultiloginConnectorView({
   onRetryStatus,
   loginWindowOpen,
   onOpenLogin,
-  onCompleteLogin,
+  syncStage,
+  variant = "card",
 }: MultiloginConnectorViewProps) {
   const workspaceLabel = multiloginWorkspaceLabel(status?.account);
   const kindFolders = folders.filter((folder) => folder.kind === profileKind);
   const connected = Boolean(status?.connected && status.valid);
   const needsReconnect = Boolean(status?.connected && !status.valid);
+  // Email and password, or the other methods: one at a time.
+  const [otherMethods, setOtherMethods] = useState(Boolean(loginWindowOpen));
+  useEffect(() => {
+    if (!dialogOpen) setOtherMethods(false);
+  }, [dialogOpen]);
   useEffect(() => {
     if (!dialogOpen) return;
     const dismiss = (event: KeyboardEvent) => {
@@ -139,7 +157,28 @@ export function MultiloginConnectorView({
 
   return (
     <>
-      <div className="connector-card">
+      {variant === "row" && (
+        <div className="account-network-row multilogin-account-row">
+          <img className="multilogin-account-row-icon" src="./multilogin-icon.svg" alt="" />
+          <span className="multilogin-account-row-copy">
+            <strong>Multilogin</strong>
+            <small className={`connector-status${connected ? " is-connected" : needsReconnect || visibleError ? " is-warning" : ""}`}>
+              {checking ? <Spinner size={10} /> : <span className="connector-status-dot" />}
+              {translate(statusLabel)}
+              {connected && status?.account && <span className="multilogin-account-row-account"> · {multiloginAccountLabel(status.account)}</span>}
+            </small>
+            {status && !status.secureStorageAvailable && <small className="error">{translate("Unlock your system credential store, then reopen Nextbrowser.")}</small>}
+          </span>
+          {syncStage ? (
+            <span className="multilogin-sync-stage muted small">{translate(syncStageLabel(syncStage))}</span>
+          ) : (
+            <Button className={connected ? undefined : "primary"} disabled={checking || busy || (!status?.secureStorageAvailable && !visibleError)} onClick={onOpen}>
+              {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : multiloginConnectLabel(status)}
+            </Button>
+          )}
+        </div>
+      )}
+      {variant === "card" && <div className="connector-card">
         <span className="connector-logo">
           <img src="./multilogin-icon.svg" alt="" />
         </span>
@@ -153,14 +192,18 @@ export function MultiloginConnectorView({
           {!checking && <span className="connector-status-dot" />}
           {statusLabel}
         </span>
-        <button
-          type="button"
-          className={connected ? "secondary connector-action" : "primary connector-action"}
-          disabled={checking || (!status?.secureStorageAvailable && !visibleError)}
-          onClick={onOpen}
-        >
-          {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : translate("Connect")}
-        </button>
+        {syncStage ? (
+          <span className="multilogin-sync-stage muted small">{translate(syncStageLabel(syncStage))}</span>
+        ) : (
+          <button
+            type="button"
+            className={connected ? "secondary connector-action" : "primary connector-action"}
+            disabled={checking || busy || (!status?.secureStorageAvailable && !visibleError)}
+            onClick={onOpen}
+          >
+            {connected ? translate("Manage") : needsReconnect ? translate("Reconnect") : translate("Connect")}
+          </button>
+        )}
         {status && !status.secureStorageAvailable && (
           <span className="error small connector-card-error">{translate("Unlock your system credential store, then reopen Nextbrowser.")}</span>
         )}
@@ -175,7 +218,7 @@ export function MultiloginConnectorView({
             )}
           </span>
         )}
-      </div>
+      </div>}
 
       {dialogOpen && (
         <div className="modal-overlay connector-modal-overlay" onMouseDown={() => !busy && onClose()}>
@@ -330,7 +373,7 @@ export function MultiloginConnectorView({
               </div>
             ) : (
               <>
-                <form className="multilogin-password-form" onSubmit={event => {
+                {!otherMethods && <form className="multilogin-password-form multilogin-method-panel multilogin-method-panel--back" onSubmit={event => {
                   event.preventDefault();
                   const email = event.currentTarget.elements.namedItem("email") as HTMLInputElement;
                   const password = event.currentTarget.elements.namedItem("password") as HTMLInputElement;
@@ -346,15 +389,18 @@ export function MultiloginConnectorView({
                     <Button type="submit" className="primary" disabled={busy || checking || !status?.secureStorageAvailable}>{busy ? translate("Connecting…") : translate("Sign in and connect")}</Button>
                     <button type="button" className="connector-text-link" onClick={onDownload}>{translate("Download Multilogin")}</button>
                   </div>
-                </form>
-                <details className="multilogin-other-methods">
-                  <summary>{translate("Other ways to connect")}</summary>
+                </form>}
+                <button type="button" className="multilogin-method-toggle" aria-expanded={otherMethods} disabled={busy} onClick={() => setOtherMethods(!otherMethods)}>
+                  {otherMethods
+                    ? <><Icon name="chevron.left" size={12} /> {translate("Sign in with email and password")}</>
+                    : <>{translate("Other ways to connect")} <Icon name="chevron.right" size={12} /></>}
+                </button>
+                {otherMethods && <div className="multilogin-method-panel">
                   {onOpenLogin && <div className="connector-sign-in">
                     <strong>{translate("Connect without copying a token")}</strong>
-                    <p className="muted small">{translate("Sign in to Multilogin, select the workspace you want to use, then return here to connect.")}</p>
+                    <p className="muted small">{translate("Sign in in the window that opens. Your current workspace connects automatically.")}</p>
                     <div className="row">
                       <button type="button" className={loginWindowOpen ? "secondary" : "primary"} disabled={busy} onClick={onOpenLogin}>{loginWindowOpen ? translate("Reopen Multilogin sign-in") : translate("Open Multilogin sign-in")}</button>
-                      {loginWindowOpen && <button type="button" className="primary" disabled={busy} onClick={onCompleteLogin}>{busy ? translate("Connecting…") : translate("Connect selected workspace")}</button>}
                     </div>
                   </div>}
                   <form onSubmit={onConnect}>
@@ -383,12 +429,12 @@ export function MultiloginConnectorView({
                       </button>
                     </div>
                   </form>
-                </details>
+                </div>}
                 {visibleError && <div className="error small connector-error" role="alert">{translate(visibleError)}</div>}
               </>
             )}
 
-            {connected && !reconnecting && visibleError && <div className="error small connector-error">{visibleError}</div>}
+            {connected && !reconnecting && visibleError && <div className="error small connector-error">{translate(visibleError)}</div>}
           </div>
         </div>
       )}
@@ -406,12 +452,14 @@ export function MultiloginConnector({
   autoOpen,
   onConnected,
   onDismiss,
+  variant = "card",
 }: {
   workspace?: { id: string; name: string };
   onSelectAsAgentDefault?: () => void;
   autoOpen?: boolean;
   onConnected?: () => void;
   onDismiss?: () => void;
+  variant?: "card" | "row";
 }) {
   const preview = getPreviewMode();
   const previewWorkspace = preview ? { id: "preview", name: "Current workspace" } : undefined;
@@ -429,6 +477,9 @@ export function MultiloginConnector({
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [profileKind, setProfileKind] = useState<MultiloginProfileKind>("browser");
   const [loginWindowOpen, setLoginWindowOpen] = useState(false);
+  // The detected-account flow reports its stages; the row shows them in place of the connect
+  // button while the connection runs, then hands over to the connected view.
+  const [syncStage, setSyncStage] = useState<"attempt" | "token" | "done" | undefined>(undefined);
   const [selection, setSelection] = useState<MultiloginProfileSelection>();
 
   useEffect(() => () => { void invoke("multilogin_login_cancel").catch(() => {}); }, []);
@@ -458,15 +509,42 @@ export function MultiloginConnector({
     if (nextStatus.connected && nextStatus.valid) onConnected?.();
   };
 
-  const finishLogin = async (credentials?: { email: string; password: string }) => {
+  // The sign-in window connects by itself once the person is signed in, then
+  // closes (electron/multilogin-login.cjs). The ref keeps the handler current.
+  const acceptConnectionRef = useRef(acceptConnection);
+  acceptConnectionRef.current = acceptConnection;
+  useEffect(() => window.nextbrowser?.on("multilogin-login:state", (payload) => {
+    const event = payload as { state?: string; status?: MultiloginConnectionStatus; error?: string } | undefined;
+    const connecting = event?.state === "connecting";
+    setBusy(connecting);
+    if (connecting) return setError(undefined);
+    setLoginWindowOpen(false);
+    if (event?.state === "connected" && event.status) acceptConnectionRef.current(event.status);
+    if (event?.state === "failed") setError(userFacingMultiloginError(event.error ?? ""));
+  }), []);
+
+  // The detected-account connection pushes its stages to this window; the row shows them while
+  // the flow runs instead of the connect button.
+  useEffect(() => window.nextbrowser?.on("multilogin-session:progress", (payload) => {
+    const state = (payload as { state?: string } | undefined)?.state;
+    if (state === "attempt" || state === "token") { setSyncStage(state); setError(undefined); }
+    else if (state === "verified") setSyncStage("done");
+  }), []);
+
+  // Let the success message be read before the connected view takes over.
+  useEffect(() => {
+    if (syncStage !== "done") return undefined;
+    const timer = setTimeout(() => setSyncStage(undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [syncStage]);
+
+  const finishLogin = async (credentials: { email: string; password: string }) => {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const nextStatus = credentials
-        ? await invoke<MultiloginConnectionStatus>("multilogin_login_password", credentials)
-        : await invoke<MultiloginConnectionStatus>("multilogin_login_complete");
-      if (credentials && loginWindowOpen) await invoke("multilogin_login_cancel").catch(() => {});
+      const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_login_password", credentials);
+      if (loginWindowOpen) await invoke("multilogin_login_cancel").catch(() => {});
       acceptConnection(nextStatus);
     } catch (loginError) { setError(userFacingMultiloginError(errorMessage(loginError))); }
     finally { setBusy(false); }
@@ -483,11 +561,14 @@ export function MultiloginConnector({
     if (nextSelection) setProfileKind(nextSelection.kind);
   }, [selectionWorkspace?.id]);
 
+  // A status row needs only the saved connection; the profile list (an nbc
+  // call against the Multilogin API) loads once the dialog opens.
+  const fullStatus = variant === "card" || dialogOpen;
   useEffect(() => {
     if (preview) return undefined;
     let cancelled = false;
     setChecking(true);
-    invoke<MultiloginConnectionStatus>("multilogin_status")
+    invoke<MultiloginConnectionStatus>(fullStatus ? "multilogin_status" : "multilogin_local_status")
       .then((nextStatus) => {
         if (!cancelled) setStatus(nextStatus);
       })
@@ -498,7 +579,7 @@ export function MultiloginConnector({
         if (!cancelled) setChecking(false);
       });
     return () => { cancelled = true; };
-  }, [preview, statusRetry]);
+  }, [preview, statusRetry, fullStatus]);
 
   // Folders are only needed once the dialog is open, and only for a live connection.
   useEffect(() => {
@@ -536,7 +617,28 @@ export function MultiloginConnector({
       await invoke("multilogin_login_cancel").catch(() => {});
       acceptConnection(nextStatus);
     } catch (connectError) {
-      setError(errorMessage(connectError));
+      setError(userFacingMultiloginError(errorMessage(connectError)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The detected-account action connects in one click: the bearer comes out of the
+  // Desktop app's own session, so there is no form to fill. When nothing can be
+  // connected this way (no signed-in session in Multilogin), the manual dialog
+  // opens with the reason, which is also where a retry can pick another method.
+  const connectDetected = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const nextStatus = await invoke<MultiloginConnectionStatus>("multilogin_connect_detected");
+      await invoke("multilogin_login_cancel").catch(() => {});
+      acceptConnection(nextStatus);
+    } catch (detectedError) {
+      setError(userFacingMultiloginError(errorMessage(detectedError)));
+      setSyncStage(undefined);
+      setDialogOpen(true);
     } finally {
       setBusy(false);
     }
@@ -607,10 +709,15 @@ export function MultiloginConnector({
       onDownload={() => openExternal(MULTILOGIN_DOWNLOAD_URL)}
       loginWindowOpen={loginWindowOpen}
       onOpenLogin={() => void openLogin()}
-      onCompleteLogin={() => void finishLogin()}
+      syncStage={syncStage}
       selection={selection}
       workspaceName={selectionWorkspace?.name}
-      onOpen={() => { setDialogOpen(true); setError(undefined); }}
+      onOpen={() => {
+        // The detected-account button connects directly; every other state opens the dialog.
+        if (status?.desktopInstalled && !status.connected) { void connectDetected(); return; }
+        setDialogOpen(true);
+        setError(undefined);
+      }}
       onClose={closeDialog}
       onBearerTokenChange={setBearerToken}
       onConnect={(event) => void connect(event)}
@@ -631,6 +738,7 @@ export function MultiloginConnector({
       onSelectProfile={selectProfile}
       onClearSelection={clearSelection}
       onRetryStatus={() => { setError(undefined); setStatusRetry((count) => count + 1); }}
+      variant={variant}
     />
   );
 }

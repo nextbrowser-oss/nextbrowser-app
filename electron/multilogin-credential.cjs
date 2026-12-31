@@ -1,6 +1,5 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
 const { userError } = require("./user-error.cjs");
 
 const MULTILOGIN_AUTOMATION_TOKEN_URL = "https://api.multilogin.com/workspace/automation_token?expiration_period=no_exp";
@@ -8,23 +7,64 @@ const MULTILOGIN_REQUEST_TIMEOUT_MS = 20_000;
 const MULTILOGIN_CREDENTIAL_VERSION = 1;
 const { sanitizeMultiloginAccount, sanitizeMultiloginFolders } = require("./multilogin-account.cjs");
 
+// app.multilogin.com signs in through AWS Cognito (USER_PASSWORD_AUTH on its
+// public web client) and calls the API with the Cognito ID token as bearer.
+// The legacy /user/signin endpoint does not know accounts created since.
+const MULTILOGIN_COGNITO_ENDPOINT = "https://cognito-idp.eu-central-1.amazonaws.com/";
+const MULTILOGIN_COGNITO_CLIENT_ID = "11bidrrscoabcd565g7a7m163p";
+
+// A request with no HTTP answer: offline, DNS, or a proxy or VPN that is down.
+function requestError(error) {
+  if (typeof error?.status === "number" || error?.expected) return error;
+  if (error?.name === "AbortError" || error?.name === "TimeoutError") {
+    return userError("Multilogin took too long to respond. Check your connection, then try again.");
+  }
+  if (error instanceof TypeError) return userError("Can't reach Multilogin. Check your internet or VPN connection.");
+  return error;
+}
+
 async function signInMultilogin({ email, password }, fetchImpl = globalThis.fetch) {
   if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
     throw userError("Enter your Multilogin email and password.");
   }
-  // The provider's User Sign In API requires the UTF-8 password's MD5 digest.
-  const response = await fetchImpl("https://api.multilogin.com/user/signin", {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(MULTILOGIN_REQUEST_TIMEOUT_MS),
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({ email: email.trim(), password: createHash("md5").update(password).digest("hex") }),
-  });
-  if (response.status === 429) throw userError("Too many sign-in attempts. Try again later.");
-  if (!response.ok && response.status >= 500) throw userError("Multilogin is unavailable. Try again later.");
-  const body = response.ok ? await response.json().catch(() => null) : null;
-  if (typeof body?.data?.token !== "string" || !body.data.token.trim()) {
-    throw userError("Multilogin could not sign you in. Check your details or choose another sign-in method.");
+  let response;
+  try {
+    response = await fetchImpl(MULTILOGIN_COGNITO_ENDPOINT, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(MULTILOGIN_REQUEST_TIMEOUT_MS),
+      headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": "AWSCognitoIdentityProviderService.InitiateAuth" },
+      body: JSON.stringify({
+        AuthFlow: "USER_PASSWORD_AUTH",
+        ClientId: MULTILOGIN_COGNITO_CLIENT_ID,
+        AuthParameters: { USERNAME: email.trim(), PASSWORD: password },
+      }),
+    });
+  } catch (error) {
+    throw requestError(error);
   }
-  return normalizeBearerToken(body.data.token);
+  if (response.status >= 500) throw userError("Multilogin is unavailable. Try again later.");
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    // "NotAuthorizedException" or "com.amazonaws...#NotAuthorizedException".
+    const code = String(body?.__type || "").split("#").pop();
+    const reason = String(body?.message || "");
+    if (/TooManyRequests|LimitExceeded/.test(code) || /attempts exceeded/i.test(reason)) {
+      throw userError("Too many sign-in attempts. Try again later.");
+    }
+    // Cognito does not say whether the account exists, so this is also a
+    // Google, Apple or Facebook account that has no password.
+    if (code === "NotAuthorizedException" || code === "UserNotFoundException") {
+      throw userError("Wrong email or password. Signed up with Google, Apple or Facebook? Use Other ways to connect.");
+    }
+    if (code === "UserNotConfirmedException") throw userError("Confirm your email in Multilogin, then try again.");
+    if (code === "PasswordResetRequiredException") throw userError("Reset your Multilogin password, then try again.");
+    throw userError(`Multilogin refused the sign-in (${code || response.status}).`);
+  }
+  // A challenge (2FA code, new password) needs Multilogin's own screens.
+  const idToken = body?.AuthenticationResult?.IdToken;
+  if (body?.ChallengeName || typeof idToken !== "string" || !idToken.trim()) {
+    throw userError("This account needs an extra verification step. Use Other ways to connect.");
+  }
+  return normalizeBearerToken(idToken);
 }
 
 function normalizeBearerToken(value) {
@@ -51,14 +91,17 @@ function automationTokenFromResponse(body) {
 }
 
 // The status lets error reporting tell an expired or limited token (401, 403)
-// from a Multilogin API that changed.
-function exchangeError(status) {
+// from a Multilogin API that changed. An expired pasted token and an expired
+// sign-in session need different next steps.
+function exchangeError(status, method) {
   const messages = {
-    401: "The bearer token expired. Copy a fresh token from Multilogin and try again.",
-    403: "This Multilogin account cannot create automation tokens.",
+    401: method === "token" ? "The API token expired. Copy a new one from Multilogin." : "The Multilogin session expired. Sign in again.",
+    403: "This Multilogin plan or workspace role can't create automation tokens.",
+    429: "Multilogin is limiting requests. Wait a few minutes, then try again.",
     400: "Multilogin rejected the no-expiration token request.",
   };
-  return Object.assign(new Error(messages[status] || `Multilogin token request failed (${status}).`), { status });
+  const fallback = status >= 500 ? "Multilogin is unavailable. Try again later." : "Multilogin couldn't connect this account. Try again later.";
+  return Object.assign(new Error(messages[status] || fallback), { status });
 }
 
 async function exchangeAutomationToken({
@@ -66,6 +109,7 @@ async function exchangeAutomationToken({
   fetchImpl = globalThis.fetch,
   endpoint = MULTILOGIN_AUTOMATION_TOKEN_URL,
   timeoutMs = MULTILOGIN_REQUEST_TIMEOUT_MS,
+  method = "token",
 } = {}) {
   const token = normalizeBearerToken(bearerToken);
   const controller = new AbortController();
@@ -80,7 +124,7 @@ async function exchangeAutomationToken({
       },
       signal: controller.signal,
     });
-    if (!response.ok) throw exchangeError(response.status);
+    if (!response.ok) throw exchangeError(response.status, method);
     let body;
     try {
       body = await response.json();
@@ -89,8 +133,7 @@ async function exchangeAutomationToken({
     }
     return automationTokenFromResponse(body);
   } catch (error) {
-    if (error?.name === "AbortError") throw new Error("Multilogin token request timed out.");
-    throw error;
+    throw requestError(error);
   } finally {
     clearTimeout(timer);
   }
@@ -99,7 +142,19 @@ async function exchangeAutomationToken({
 async function secureStorageAvailable(safeStorage, platform = process.platform) {
   if (typeof safeStorage?.isAsyncEncryptionAvailable === "function") {
     try {
-      return await safeStorage.isAsyncEncryptionAvailable();
+      if (!await safeStorage.isAsyncEncryptionAvailable()) return false;
+      if (platform === "darwin" && typeof safeStorage.encryptStringAsync === "function") {
+        // Electron can report async encryption as available for an unsigned macOS
+        // bundle even when its keychain cannot actually encrypt. Exercise both
+        // directions instead of trusting the availability flag alone.
+        const probe = "nextbrowser-safe-storage-probe";
+        const encrypted = await safeStorage.encryptStringAsync(probe);
+        if (typeof safeStorage.decryptStringAsync === "function") {
+          const decrypted = await safeStorage.decryptStringAsync(encrypted);
+          if (!decrypted?.isTemporarilyUnavailable && decrypted?.result !== probe) return false;
+        }
+      }
+      return true;
     } catch {
       return false;
     }
@@ -149,7 +204,8 @@ function createMultiloginCredentialStore({
       if (typeof safeStorage.decryptStringAsync === "function") {
         const decrypted = await safeStorage.decryptStringAsync(encrypted);
         if (decrypted?.isTemporarilyUnavailable) {
-          throw new Error("Secure credential storage is temporarily unavailable. Unlock it and try again.");
+          // A locked keychain: the caller loads again on the next status check.
+          throw Object.assign(new Error("Secure credential storage is temporarily unavailable. Unlock it and try again."), { transient: true });
         }
         const token = String(decrypted?.result || "").trim();
         if (!token) throw new Error("The saved Multilogin credential could not be unlocked. Reconnect Multilogin.");
@@ -208,7 +264,26 @@ function createMultiloginCredentialStore({
       return stored;
     },
 
-    async save(token, account, folders) {
+    // Which kind of token the payload holds, and when a bearer expires (0 = unknown). Payloads
+    // written before bearer support carry no kind and read back as the automation default.
+    async loadMeta() {
+      let raw;
+      try {
+        raw = await fsImpl.readFile(filePath, "utf8");
+      } catch {
+        return undefined;
+      }
+      try {
+        const payload = JSON.parse(raw);
+        if (payload?.kind !== "bearer") return { kind: "automation", exp: 0 };
+        const exp = Number(payload.tokenExp);
+        return { kind: "bearer", exp: Number.isFinite(exp) && exp > 0 ? exp : 0 };
+      } catch {
+        return undefined;
+      }
+    },
+
+    async save(token, account, folders, meta) {
       await requireSecureStorage(safeStorage, platform);
       const normalized = String(token || "").trim();
       if (!normalized) throw new Error("Multilogin automation token is empty.");
@@ -217,7 +292,10 @@ function createMultiloginCredentialStore({
         : safeStorage.encryptString(normalized);
       const encryptedToken = encrypted.toString("base64");
       const stored = sanitizeMultiloginAccount(account);
-      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, account: stored, folders: sanitizeMultiloginFolders(folders) })}\n`;
+      const session = meta?.kind === "bearer"
+        ? { kind: "bearer", ...(Number.isFinite(Number(meta.exp)) ? { tokenExp: Number(meta.exp) } : {}) }
+        : {};
+      const payload = `${JSON.stringify({ version: MULTILOGIN_CREDENTIAL_VERSION, encryptedToken, account: stored, folders: sanitizeMultiloginFolders(folders), ...session })}\n`;
       const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
       await fsImpl.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
       await fsImpl.writeFile(tempPath, payload, { encoding: "utf8", mode: 0o600 });

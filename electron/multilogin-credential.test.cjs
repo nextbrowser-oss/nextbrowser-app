@@ -39,21 +39,57 @@ test("normalizes a copied Multilogin bearer token", () => {
   assert.throws(() => normalizeBearerToken("abc def"), /invalid format/);
 });
 
-test("sign-in uses the official API, then passes just the workspace token to the existing exchange", async () => {
+test("sign-in uses Multilogin's Cognito pool and returns the ID token as the bearer", async () => {
   const token = await signInMultilogin({ email: " test@example.org ", password: "hello" }, async (url, options) => {
-    assert.equal(url, "https://api.multilogin.com/user/signin");
+    assert.equal(url, "https://cognito-idp.eu-central-1.amazonaws.com/");
     assert.equal(options.method, "POST");
     assert.equal(options.redirect, "error");
-    assert.deepEqual(JSON.parse(options.body), { email: "test@example.org", password: "5d41402abc4b2a76b9719d911017c592" });
-    return response(200, { data: { token: "signed-in", refresh_token: "unused" } });
+    assert.equal(options.headers["x-amz-target"], "AWSCognitoIdentityProviderService.InitiateAuth");
+    assert.deepEqual(JSON.parse(options.body), {
+      AuthFlow: "USER_PASSWORD_AUTH",
+      ClientId: "11bidrrscoabcd565g7a7m163p",
+      AuthParameters: { USERNAME: "test@example.org", PASSWORD: "hello" },
+    });
+    return response(200, { AuthenticationResult: { IdToken: "id-token", AccessToken: "unused", RefreshToken: "unused" } });
   });
-  assert.equal(token, "signed-in");
+  assert.equal(token, "id-token");
 });
 
 test("a rejected sign-in or an additional authentication challenge never starts a connection", async () => {
-  for (const [code, message] of [[401, /another sign-in method/], [200, /another sign-in method/], [429, /later/], [503, /unavailable/]]) {
-    await assert.rejects(signInMultilogin({ email: "test@example.org", password: "example" },
-      async () => response(code, { data: { challenge: "required" } })), message);
+  const credentials = { email: "test@example.org", password: "example" };
+  const cases = [
+    [400, { __type: "NotAuthorizedException", message: "Incorrect username or password." }, /Wrong email or password.*Other ways to connect/],
+    [400, { __type: "UserNotFoundException" }, /Wrong email or password/],
+    [400, { __type: "NotAuthorizedException", message: "Password attempts exceeded" }, /Too many/],
+    [400, { __type: "TooManyRequestsException" }, /Too many/],
+    [400, { __type: "UserNotConfirmedException" }, /Confirm your email/],
+    [400, { __type: "PasswordResetRequiredException" }, /Reset your Multilogin password/],
+    [400, { __type: "com.amazonaws#InvalidParameterException" }, /refused the sign-in \(InvalidParameterException\)/],
+    [200, { ChallengeName: "SOFTWARE_TOKEN_MFA", Session: "s" }, /extra verification step/],
+    [503, {}, /unavailable/],
+  ];
+  for (const [code, body, message] of cases) {
+    await assert.rejects(signInMultilogin(credentials, async () => response(code, body)),
+      (error) => error.expected && message.test(error.message), JSON.stringify(body));
+  }
+});
+
+test("network failures name the connection, not the email and password", async () => {
+  const credentials = { email: "test@example.org", password: "example" };
+  await assert.rejects(signInMultilogin(credentials, async () => { throw new TypeError("fetch failed"); }), /internet or VPN/);
+  await assert.rejects(signInMultilogin(credentials, async () => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }); }), /too long/);
+  await assert.rejects(exchangeAutomationToken({ bearerToken: "abc", fetchImpl: async () => { throw new TypeError("fetch failed"); } }), /internet or VPN/);
+});
+
+test("an expired pasted token and an expired session name different next steps", async () => {
+  const exchange = (method) => exchangeAutomationToken({ bearerToken: "abc", method, fetchImpl: async () => response(401, {}) });
+  await assert.rejects(exchange("token"), (error) => error.status === 401 && /Copy a new one/.test(error.message));
+  await assert.rejects(exchange("browser"), /session expired\. Sign in again/);
+  await assert.rejects(exchangeAutomationToken({ bearerToken: "abc", fetchImpl: async () => response(429, {}) }),
+    (error) => error.status === 429 && /limiting requests/.test(error.message));
+  for (const [status, message] of [[502, /unavailable/], [404, /couldn't connect this account/]]) {
+    await assert.rejects(exchangeAutomationToken({ bearerToken: "abc", fetchImpl: async () => response(status, {}) }),
+      (error) => error.status === status && message.test(error.message));
   }
 });
 
@@ -151,6 +187,22 @@ test("uses async availability when the legacy synchronous provider is unavailabl
   assert.equal(await store.load(), "async-secret");
 });
 
+test("detects an async encryption failure despite a positive availability flag", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-async-failure-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "multilogin.json");
+  const safeStorage = fakeSafeStorage();
+  safeStorage.encryptStringAsync = async () => {
+    throw new Error("Error while encrypting the text provided to safeStorage.encryptStringAsync.");
+  };
+  safeStorage.decryptStringAsync = async () => ({ result: "nextbrowser-safe-storage-probe" });
+  const store = createMultiloginCredentialStore({ safeStorage, filePath, platform: "darwin" });
+
+  assert.equal(await store.available(), false);
+  await assert.rejects(store.save("secret"), /Secure credential storage is unavailable/);
+  await assert.rejects(fs.access(filePath));
+});
+
 test("reports temporary async keychain unavailability without losing the credential", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-temporary-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -161,7 +213,7 @@ test("reports temporary async keychain unavailability without losing the credent
   const store = createMultiloginCredentialStore({ safeStorage, filePath, platform: "darwin" });
 
   await store.save("preserved-secret");
-  await assert.rejects(store.load(), /temporarily unavailable/);
+  await assert.rejects(store.load(), (error) => error.transient && /temporarily unavailable/.test(error.message));
   assert.equal((await fs.stat(filePath)).isFile(), true);
 });
 
@@ -175,4 +227,20 @@ test("rejects Linux plaintext fallback storage", async () => {
     platform: "linux",
   });
   await assert.rejects(store.save("secret"), /Secure credential storage is unavailable/);
+});
+
+test("remembers which kind of token it stored and when a bearer expires", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-meta-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "multilogin.json");
+  const store = createMultiloginCredentialStore({ safeStorage: fakeSafeStorage(), filePath, platform: "win32" });
+  await store.save("session-token", { email: "p@example.org" }, undefined, { kind: "bearer", exp: 1_900_000_000 });
+  assert.equal(await store.load(), "session-token");
+  assert.deepEqual(await store.loadMeta(), { kind: "bearer", exp: 1_900_000_000 });
+  // A payload written before bearer support carries no kind and reads back as automation.
+  const legacy = JSON.parse(await fs.readFile(filePath, "utf8"));
+  delete legacy.kind;
+  delete legacy.tokenExp;
+  await fs.writeFile(filePath, `${JSON.stringify(legacy)}\n`);
+  assert.deepEqual(await store.loadMeta(), { kind: "automation", exp: 0 });
 });
