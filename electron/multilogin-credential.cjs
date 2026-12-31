@@ -142,7 +142,19 @@ async function exchangeAutomationToken({
 async function secureStorageAvailable(safeStorage, platform = process.platform) {
   if (typeof safeStorage?.isAsyncEncryptionAvailable === "function") {
     try {
-      return await safeStorage.isAsyncEncryptionAvailable();
+      if (!await safeStorage.isAsyncEncryptionAvailable()) return false;
+      if (platform === "darwin" && typeof safeStorage.encryptStringAsync === "function") {
+        // Electron can report async encryption as available for an unsigned macOS
+        // bundle even when its keychain cannot actually encrypt. Exercise both
+        // directions instead of trusting the availability flag alone.
+        const probe = "nextbrowser-safe-storage-probe";
+        const encrypted = await safeStorage.encryptStringAsync(probe);
+        if (typeof safeStorage.decryptStringAsync === "function") {
+          const decrypted = await safeStorage.decryptStringAsync(encrypted);
+          if (!decrypted?.isTemporarilyUnavailable && decrypted?.result !== probe) return false;
+        }
+      }
+      return true;
     } catch {
       return false;
     }

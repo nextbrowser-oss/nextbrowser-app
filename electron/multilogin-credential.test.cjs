@@ -187,6 +187,22 @@ test("uses async availability when the legacy synchronous provider is unavailabl
   assert.equal(await store.load(), "async-secret");
 });
 
+test("detects an async encryption failure despite a positive availability flag", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-async-failure-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "multilogin.json");
+  const safeStorage = fakeSafeStorage();
+  safeStorage.encryptStringAsync = async () => {
+    throw new Error("Error while encrypting the text provided to safeStorage.encryptStringAsync.");
+  };
+  safeStorage.decryptStringAsync = async () => ({ result: "nextbrowser-safe-storage-probe" });
+  const store = createMultiloginCredentialStore({ safeStorage, filePath, platform: "darwin" });
+
+  assert.equal(await store.available(), false);
+  await assert.rejects(store.save("secret"), /Secure credential storage is unavailable/);
+  await assert.rejects(fs.access(filePath));
+});
+
 test("reports temporary async keychain unavailability without losing the credential", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "nextbrowser-multilogin-temporary-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
